@@ -27,6 +27,25 @@ ani runtime kontraktu.**
 - Gates nezměněny (naposledy ověřeno u [2.9]: pytest 571 passed / 18 deselected,
   Ruff clean, mypy 0/74, verify 11/11).
 
+## [I1-I5] - 2026-11-20
+
+První implementační iterace kalibračního vlákna. **Žádná změna schématu,
+detektoru, engine politiky ani MCP toolů.** Report-only vrstva nad compactem 2.9.
+
+- Nový `services/insight_cards.py`: deterministické karty (metrika + N + dimenze
+  + práh), exactly-sourced drill-down (`example_ply`/SAN/cp), vyvážené
+  highlighty se 1/2 + 1/2 a dedup dimenzí. Žádné peers/ELO (D42/D44);
+  jediná reference = vlastní hra (ACPL fáze vs ACPL hry).
+- `n` se nikdy nedopočítává: bez `analysis.moves_analyzed` zůstává `null` a
+  karta je v `insufficient`. U fází se kvůli absentujícímu per-ply phase údaji
+  neuvádí žádný ply (zabráněno fabricovanému drill-downu).
+- Integrace v `tools/coaching_single_game.py`: dlouhá sekce do detailed/both
+  reportu; krátká varianta do compactu jen pokud se vejde do 900 znaků.
+- Nový `scripts/insight_cards.py` (read-only nad cache) + 8 testů
+  (`tests/test_insight_cards.py`). Ověřeno na 3 cache hrách a živém MCP běhu.
+- Gates: pytest 568 passed / 2 warnings, Ruff clean (src/tests), mypy 0/75,
+  `verify_docs_trimming.py` 11/11.
+
 ## [2.9] - 2026-11-19
 
 Additive contract iteration over frozen 2.8, driven by the 3.LLM handoff and

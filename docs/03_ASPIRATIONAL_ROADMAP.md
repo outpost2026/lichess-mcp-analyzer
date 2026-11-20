@@ -85,6 +85,13 @@ platnosti. Jediná věcná změna je **D42-D45** (AUDIT §16).
 | I2 | `escape_rate` (luck): "soupeř nepotrestal moji chybu" | Lichess má `luck` jako prvotřídní metriku; spočítatelné z `win_prob`, anonymous-bezpečné | Moje chyba (cpl > prah) + soupeřův actual >> best -> escape; `%` + `n` | Nová osa, doplňuje `decisive_moves` | M | stredni-vysoké (P~0.6, hypoteza) | 1-2 iterace | D43: hypotéza, validace >=3 her; bez signalu DROP |
 | I3 | Sémantické srovnání `%clk` s Lichess definicí (increment) | D23 implementován, ale Lichess parita neověřena (EVIDENCE §11) | Inspekce `parse_clock_data()`, měřicí skript, bez změny kontraktu | Věrohodnost existující metriky | S | střední | 0,5 iterace | Zápis rozdílu/potvrzení do evidence |
 
+**Stav 2026-11-20:** I1 + I4 + I5 **IMPLEMENTOVÁNO** jako report-only vrstva
+(`services/insight_cards.py`, `scripts/insight_cards.py`, integrace do
+`tools/coaching_single_game.py`; `CHANGELOG [I1-I5]`). Ověřeno na 3 cache hrách
+a živém MCP běhu (`n=21` měřených tahů v detailed reportu). Krátká compact varianta
+se připojí jen pokud se vejde do 900 znaků — v aktuálním payloadu se nevejde,
+takže compact zůstává beze změny; dlouhá sekce je v detailed/both.
+
 **Pořadí H1:** I1+I4+I5 (jeden celek) -> I3 (paralelně) -> I2 (až po přijetí I1).
 
 ### H2 - měřením gated vrstva (2-4 iterace)

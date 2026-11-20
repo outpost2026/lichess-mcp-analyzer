@@ -1,0 +1,173 @@
+"""I1/I4/I5: report-only Insight cards over compact 2.9."""
+
+import json
+
+from lichess_analyzer_mcp.services.insight_cards import (
+    MIN_FLAG_OBSERVATIONS,
+    build_insight_cards,
+    render_insight_section,
+)
+
+
+def _compact() -> dict:
+    return {
+        "v": "2.9",
+        "game": {
+            "id": "test1234",
+            "color": "white",
+            "result": "1-0",
+            "opening": "Test",
+            "depth": 14,
+        },
+        "summary": {
+            "src": "test",
+            "acpl": 100.0,
+            "acc": 85.0,
+            "phases": {
+                "opening": [40.0, 2],
+                "middlegame": [300.0, 4],
+                "endgame": [None, 0],
+            },
+        },
+        "phase_method": "ply_segment",
+        "flags": [
+            {
+                "ply": 9,
+                "move": "d3",
+                "class": "blunder",
+                "cp": 338.0,
+                "game_impact": "equal_to_losing",
+            },
+            {
+                "ply": 23,
+                "move": "Rxf6",
+                "class": "blunder",
+                "cp": 448.0,
+                "game_impact": "winning_to_losing",
+            },
+            {
+                "ply": 41,
+                "move": "Nxd6+",
+                "class": "blunder",
+                "cp": 60.0,
+                "game_impact": "winning_to_winning",
+            },
+            {
+                "ply": 49,
+                "move": "Qe4",
+                "class": "mistake",
+                "cp": 90.0,
+                "game_impact": "winning_to_winning",
+            },
+            {
+                "ply": 55,
+                "move": "Kf2",
+                "class": "inaccuracy",
+                "cp": 20.0,
+                "game_impact": "winning_to_winning",
+            },
+        ],
+        "decisive_moves": [
+            {"ply": 23, "move": "Rxf6", "cp": 448.0, "game_impact": "winning_to_losing"}
+        ],
+        "momentum_moves": [
+            {"ply": 41, "move": "Nxd6+", "cp": 60.0, "game_impact": "winning_to_winning"}
+        ],
+        "piece_reads": {
+            "23": [{"role": "queen", "sq": "h4"}],
+            "41": [{"role": "knight", "sq": "d6"}],
+            "49": [{"role": "queen", "sq": "e4"}],
+        },
+        "patterns": [],
+        "patterns_meta": {},
+        "confidence_dims": {},
+        "pipeline": {},
+        "precision": {"basis": "not_calibrated"},
+    }
+
+
+def test_n_is_honest_when_denominator_absent():
+    insights = build_insight_cards(_compact())
+    global_cards = {c["id"]: c for c in insights["cards"] if c["id"].startswith("global_")}
+    assert global_cards["global_acpl"]["n"] is None
+    assert global_cards["global_acpl"]["value"] == 100.0
+    assert global_cards["global_acpl"]["sufficient"] is False
+    assert {i["id"] for i in insights["insufficient"]} >= {"global_acpl", "global_accuracy"}
+
+
+def test_global_n_uses_measured_moves():
+    insights = build_insight_cards(_compact(), moves_analyzed=37)
+    acpl = next(c for c in insights["cards"] if c["id"] == "global_acpl")
+    assert acpl["n"] == 37
+    assert acpl["sufficient"] is True
+    assert acpl["direction"] == "info"  # no cohort baseline (D42)
+
+
+def test_drill_down_uses_exact_ply_from_compact():
+    insights = build_insight_cards(_compact(), moves_analyzed=37)
+    decisive = next(c for c in insights["cards"] if c["id"] == "decisive_moves")
+    momentum = next(c for c in insights["cards"] if c["id"] == "momentum_moves")
+    assert decisive["example"] == {"ply": 23, "move": "Rxf6", "cp": 448.0, "scope": "exact"}
+    assert momentum["example"]["move"] == "Nxd6+"
+
+
+def test_phase_self_baseline_direction():
+    insights = build_insight_cards(_compact(), moves_analyzed=37)
+    phases = {c["id"]: c for c in insights["cards"] if c["dimension"] == "phase"}
+    assert phases["phase_middlegame"]["direction"] == "issue"
+    assert phases["phase_middlegame"]["value"] == 300.0
+    assert phases["phase_opening"]["direction"] == "strength"
+    assert phases["phase_middlegame"]["example"]["ply"] is None  # no fabricated phase ply
+    assert "phase_endgame" not in phases  # 0 flags -> not published
+
+
+def test_highlights_are_balanced_and_deduplicated():
+    insights = build_insight_cards(_compact(), moves_analyzed=37)
+    highlights = insights["highlights"]
+    assert set(highlights) == {"strengths", "issues"}
+    assert highlights["strengths"] and highlights["issues"]
+    for side in highlights.values():
+        dims = [c["dimension"] for c in side]
+        assert len(dims) == len(set(dims))
+        assert all(c["n"] is not None and c["n"] >= 1 for c in side)
+
+
+def test_low_n_is_not_graded():
+    payload = _compact()
+    payload["flags"] = payload["flags"][:2]
+    payload["decisive_moves"] = []
+    payload["momentum_moves"] = []
+    payload["piece_reads"] = {}
+    payload["summary"]["phases"]["opening"] = [40.0, 1]
+    payload["summary"]["phases"]["middlegame"] = [300.0, 1]
+    insights = build_insight_cards(payload, moves_analyzed=2)
+    assert insights["highlights"] == {"strengths": [], "issues": []}
+    assert {i["id"] for i in insights["insufficient"]} >= {"global_acpl", "phase_middlegame"}
+    assert MIN_FLAG_OBSERVATIONS == 3
+
+
+def test_zero_decisive_is_a_strength_and_piece_keys_are_parsed():
+    payload = _compact()
+    payload["decisive_moves"] = []
+    payload["momentum_moves"] = []
+    payload["piece_reads"] = {"51": [{"role": "monster", "pc": "q", "th": "Qxg5"}]}
+    insights = build_insight_cards(payload, moves_analyzed=37)
+    decisive = next(c for c in insights["cards"] if c["id"] == "decisive_moves")
+    assert decisive["label"] == "No decisive collapses"
+    assert decisive["direction"] == "strength"
+    assert not any(c["id"] == "momentum_moves" for c in insights["cards"])
+    piece = next(c for c in insights["cards"] if c["id"] == "piece_focus")
+    assert piece["value"] == "monster"
+    assert piece["example"] == {"ply": 51, "move": "Qxg5", "cp": None, "scope": "exact"}
+
+
+def test_deterministic_and_json_serializable():
+    payload = _compact()
+    first = build_insight_cards(payload, moves_analyzed=37)
+    second = build_insight_cards(payload, moves_analyzed=37)
+    assert first == second
+    assert json.loads(json.dumps(first)) == first
+    section = render_insight_section(first)
+    assert "## Insight Cards" in section
+    assert "Strengths" in section and "Issues" in section
+    assert all(ord(ch) < 0x2000 for ch in section)  # no emoji / supplementary symbols

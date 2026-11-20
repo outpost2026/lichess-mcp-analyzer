@@ -206,7 +206,8 @@ Plány a záměry jsou v `docs/03_ASPIRATIONAL_ROADMAP.md`, decisiony D42-D45 v
 | Odvozena ústřední asymetrie | Lichess = 982 her + ELO; my = 1 anonymní hra. Cíl = jeho forma na našem cache, ne jeho rozsah. |
 | Komparace s původními roadmapami | AUDIT §6, PATTERN §12, HANDOFF §5, EVIDENCE §11 - viz `03_ASPIRATIONAL_ROADMAP.md` §2. Žádný rozpor se starými decisiony. |
 | Nové záměry | H1 (I1/I4/I5/I2/I3), H2 (I6-I9), H3 (A1-A5). Nejvyšší EROI: I1+I4+I5 jako report-only vrstva. |
-| Změna repozitáře | Pouze dokumentace (6 souborů). Žádný kód, schéma, detektor, tool ani contract bump. Gates nezměněny. |
+| Změna repozitáře | Dokumentace (6 souborů) + I1/I4/I5 implementace (`services/insight_cards.py`, `scripts/insight_cards.py`, integrace do `tools/coaching_single_game.py`, 8 testů). Žádný schema/detector/tool/contract bump. `CHANGELOG [DOCS-CALIBRATION]` a `[I1-I5]`. |
+| Implementační důkaz | 3 cache hry + živý MCP běh: detailed report nese Insight sekci s `n=21` měřených tahů; compact zůstává bez sekce kvůli 900znakovému budgetu. Gates: pytest 568, Ruff/mypy clean, verify 11/11. |
 
 **Pro další agenta:** pokud dostane úkol "implementovat tutor/insights", nezačínej
 od nuly - načti `03_ASPIRATIONAL_ROADMAP.md` §3 a ověř, zda I1 uzavřel acceptance

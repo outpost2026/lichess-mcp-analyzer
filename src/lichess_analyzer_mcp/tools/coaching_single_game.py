@@ -1,6 +1,7 @@
 import json
 import os
 import time
+from typing import Any, cast
 
 from lichess_analyzer_mcp.app import app
 from lichess_analyzer_mcp.config.depth import (
@@ -827,11 +828,17 @@ async def build_response(
         },
     }
 
-    # FIX-017: compact 2.7 is the default; schema 1.2 is opt-in as "detailed".
+    # FIX-017: compact is the default; schema 1.2 is opt-in as "detailed".
     if output_format in ("compact", "both"):
         from lichess_analyzer_mcp.services.compact_serializer import (
+            MAX_REPORT_CHARS,
             to_compact_v2,
             validate_compact,
+        )
+        from lichess_analyzer_mcp.services.insight_cards import (
+            build_insight_cards,
+            render_compact_insight_section,
+            render_insight_section,
         )
 
         compact = to_compact_v2(
@@ -841,6 +848,31 @@ async def build_response(
             pv_unavailable=pv_unavailable,
         )
         validate_compact(compact)
+
+        # I1/I4/I5: report-only Insight cards over compact 2.9. No new field,
+        # no schema bump, no new tool - only a markdown section. The compact
+        # budget is 900 chars, so the short variant is attached only when it
+        # fits entirely; otherwise the original report is left untouched.
+        moves_n = analysis_block.get("moves_analyzed")
+        insights = build_insight_cards(
+            compact, moves_analyzed=moves_n if isinstance(moves_n, int) else None
+        )
+        long_section = render_insight_section(insights)
+        if long_section:
+            resp = cast(dict[str, Any], response)
+            report_value = resp.get("report")
+            base_report = report_value.rstrip() if isinstance(report_value, str) else ""
+            new_report = f"{base_report}\n\n{long_section}" if base_report else long_section
+            resp["report"] = new_report
+            meta = resp.get("report_meta")
+            if isinstance(meta, dict):
+                meta["chars"] = len(new_report)
+                meta["full_chars"] = len(new_report)
+            short_section = render_compact_insight_section(insights)
+            base_compact = (compact.get("report") or "").rstrip()
+            if base_compact and len(base_compact) + len(short_section) + 2 <= MAX_REPORT_CHARS:
+                compact["report"] = f"{base_compact}\n\n{short_section}"
+                validate_compact(compact)
         if output_format == "compact":
             return compact
         return {"compact": compact, "detailed": response}
