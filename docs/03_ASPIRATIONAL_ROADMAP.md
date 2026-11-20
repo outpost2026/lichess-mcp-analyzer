@@ -3,7 +3,7 @@ title: Aspirační roadmapa - kalibrační vlákno 2026-11-20
 status: AKTIVNI (living document, ne jednorazovy plan)
 repo: outpost2026/lichess-mcp-analyzer
 contracts: compact 2.9 | detailed 1.2 | cross-game 1.4 | game_full 1.0
-decisions: D42-D45 (autorita v AUDIT_INTEGRATION §16)
+decisions: D42-D46 (autorita v AUDIT_INTEGRATION §16 / §16.1)
 last_calibration: 2026-11-20
 ---
 
@@ -69,7 +69,7 @@ za hranou - D42.
 
 **Výsledek komparace:** žádný rozpor s kanonickými rozhodnutími. Nový plán
 přidává *formu* a jednu novou metriku; veškeré staré decisiony zůstávají v
-platnosti. Jediná věcná změna je **D42-D45** (AUDIT §16).
+platnosti. Jediná věcná změna je **D42-D46** (AUDIT §16 / §16.1).
 
 ---
 
@@ -102,6 +102,13 @@ takže compact zůstává beze změny; dlouhá sekce je v detailed/both.
 | I7 | Uzavření Q4 experimentu | D4 gate otevřen (N>=30, lift>=1.4, >=2 analýzy, FP strop) | Měření na akumulovaných hrách; default zůstává OFF | Closure smyčky | S-M | střední (rozhodovací) | 1 iterace | Explicitní promote/drop; bump `DETECTOR_VERSION` jen při promotu |
 | I8 | Re-measurement D41 | Původní 20 her / 162 flagů / 1 flip (0.62 %) bylo provizorní | Stejný `scripts/measure_d1_phase_mode.py`, větší vzorek | Nízké-střední | S | nízké-střední | 0,5 iterace | D41a: znovu po změně detektoru R / prahů / clock sémantiky |
 | I9 | `cplBucket` histogram | Insights jej má; levná agregace existujících cpl | Histogram v report-only vrstvě | Malý, levný | S | nízké-střední | volitelné | Bez nového schématu |
+
+**Stav 2026-11-20:** I3 **DONE** - `scripts/measure_clock_semantics.py`, výsledek
+v `data/runs/clock_semantics_2026-11-20.json` a v `EVIDENCE_DIGEST` §11. Parita
+potvrzena jen pro 0 inkrement; žádná změna kontraktu. I7 **DONE jako decision
+nepromocí** - `scripts/measure_q4_experiment.py`, N=118 / 58 her splněno, ale
+lift a FP nevyhodnotitelné; **D46** ponechává Q4 za flagem (AUDIT §16.1).
+I8 (D41 re-measurement) zůstává otevřené.
 
 ### H3 - aspirace (research, decision-gated, nezávazné)
 

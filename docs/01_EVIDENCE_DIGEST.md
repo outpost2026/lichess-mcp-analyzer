@@ -153,11 +153,15 @@
 | VERIFY-1..9: nevyřešené rozpory cp loss 950 vs 778 a 1386 vs 1423 (stav k 2026-07-25) | `01_DBCL_unity_synthesis.md` §10 L452–464 |
 
 > **Current pointer 2026-11-20 (historická evidence, ne aktuální schedule):**
-> `%clk` parser je implementován (D23, `CHANGELOG [D23]` + `[CLOCK-API]`), ale
-> Lichess parita zůstává neověřena - přiřazeno k I3 v
-> `docs/03_ASPIRATIONAL_ROADMAP.md`. Položky Q3/Q4, `paired_blunder`, U1/U2
-> zůstávají gated (>=3 her); Q4 běží jako experiment za flagem
-> (`CHANGELOG [Q4-EXP]`), D4 gate je otevřený a je sledován v I7/I2 téhož souboru.
+> `%clk` parser je implementován (D23, `CHANGELOG [D23]` + `[CLOCK-API]`).
+> I3 měření (`scripts/measure_clock_semantics.py` ->
+> `data/runs/clock_semantics_2026-11-20.json`): 2 clock-aware PGN, oba 600+0;
+> `remaining/initial*100` reprodukuje kotvy 100 % (full clock) a 0 % (flagging),
+> ale **inkrement nelze ověřit** (žádné PGN s inkrementem). D23 navíc publikuje
+> surový čas, ne procento - parita je tedy jen částečná, bez změny kontraktu.
+> Položky Q3, `paired_blunder`, U1/U2 zůstávají gated (>=3 her). Q4 byl změřen
+> (`scripts/measure_q4_experiment.py`): 118 hitů / 58 her, ale lift a FP nejsou
+> vyhodnotitelné; decision D46 jej ponechává experimentem za flagem.
 
 ---
 

@@ -409,3 +409,23 @@ runtime, schémata, detektor ani admitční gate.
 
 Aktuální plán, pořadí a gates jsou v `docs/03_ASPIRATIONAL_ROADMAP.md`;
 current state v `docs/SESSION_HANDOFF_2026-11-17.md`.
+
+### 16.1 Rozhodnutí D46 (2026-11-20) - uzavření Q4 experimentu (I7)
+
+**Podklad:** `scripts/measure_q4_experiment.py` ->
+`data/runs/Q4_experiment_measurement_2026-11-20.json` (gitignored).
+99 d14 cache her, 709 flagovaných tahů, vše s naměřeným best.
+
+| Metrika | Hodnota | Gate |
+|---|---|---|
+| Q4 hits | 118 (16,64 % flagovaných tahů) | N >= 30 **splněno** |
+| Hry s Q4 | 58 / 99 | >= 10 her **splněno** |
+| Forcing best | 206 / 709 | kontext, ne lift |
+| Lift >= 1,4 | **nevyhodnotitelné** - žádné labelované výsledky ani kontrolní kohorta | nesplněno |
+| FP strop | **nevyhodnotitelné** - žádná FP ground truth | nesplněno |
+
+| ID | Rozhodnutí | Dopad |
+|---|---|---|
+| **D46** | Q4 zůstává **experimentem za flagem** (`LICHESS_EXPERIMENTAL_Q4`, výchozí OFF). Gates N a počet her jsou splněny, ale D4 gate **není uzavřen**, protože lift a FP nejsou měřitelné z dostupné cache. Žádný nový pattern ID, žádný bump `DETECTOR_VERSION`, žádná změna schémat. | I7 uzavřeno jako *rozhodnutí o nepromocí*; kandidát lze znovu otevřít jen s labelovaným datasetem nebo kontrolní kohortou. |
+
+Poznámka k opravě staršího tvrzení: dřívější handoff uváděl, že většina engine best tahů v Q4 případech je tichá. Měření na 99 hrách ukazuje forcing best u 206/709 flagů a Q4 u 118 z nich - kandidát je častý, ale to samo o sobě neprokazuje koučovací hodnotu (D4).

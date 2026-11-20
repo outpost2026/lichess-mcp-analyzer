@@ -27,6 +27,24 @@ ani runtime kontraktu.**
 - Gates nezměněny (naposledy ověřeno u [2.9]: pytest 571 passed / 18 deselected,
   Ruff clean, mypy 0/74, verify 11/11).
 
+## [I3-I7] - 2026-11-20
+
+Měřicí vlákno: `%clk` sémantika a uzavření Q4 experimentu. **Žádná změna kódu,
+schémat, detektoru ani runtime kontraktu.**
+
+- `scripts/measure_clock_semantics.py`: 2 clock-aware PGN (oba 600+0).
+  `remaining/initial*100` reprodukuje kotvy 100 % / 0 %, ale D23 publikuje
+  surový čas a inkrement nelze ověřit (žádné PGN s inkrementem) -> částečná
+  parita, bez contract bumpu (`data/runs/clock_semantics_2026-11-20.json`).
+- `scripts/measure_q4_experiment.py`: 99 d14 cache her, 709 flagů, 118 Q4 hitů
+  v 58 hrách. Gates N>=30 a >=10 her splněny, ale lift a FP nejsou z cache
+  vyhodnotitelné -> **D46: Q4 zůstává experimentem za flagem**, žádný nový
+  pattern ID ani `DETECTOR_VERSION` bump (`data/runs/Q4_experiment_measurement_2026-11-20.json`).
+- Oprava staršího tvrzení: forcing best není vzácnost (206/709 flagů); četnost
+  sama o sobě D4 gate neuzavírá.
+- Docs: `AUDIT_INTEGRATION` §16.1 (D46), `EVIDENCE_DIGEST` §11 current pointer,
+  roadmapa status I3/I7, `00_DOCS_CONTRACT` autorita D1-D46.
+
 ## [I1-I5] - 2026-11-20
 
 První implementační iterace kalibračního vlákna. **Žádná změna schématu,
