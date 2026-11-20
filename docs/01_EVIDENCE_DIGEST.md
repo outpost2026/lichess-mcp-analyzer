@@ -152,6 +152,13 @@
 | Anti-patterny v naracích: „Hra ? v zahájení ?, ACPL ?."; „Kritický moment: (žádné)"; `fallback (data dump)` + echo promptu; leakovaný CoT; „data nejsou k dispozici" | `coaching_report_*.md` (viz `02_COACHING_EXEMPLARS.md` §D) |
 | VERIFY-1..9: nevyřešené rozpory cp loss 950 vs 778 a 1386 vs 1423 (stav k 2026-07-25) | `01_DBCL_unity_synthesis.md` §10 L452–464 |
 
+> **Current pointer 2026-11-20 (historická evidence, ne aktuální schedule):**
+> `%clk` parser je implementován (D23, `CHANGELOG [D23]` + `[CLOCK-API]`), ale
+> Lichess parita zůstává neověřena - přiřazeno k I3 v
+> `docs/03_ASPIRATIONAL_ROADMAP.md`. Položky Q3/Q4, `paired_blunder`, U1/U2
+> zůstávají gated (>=3 her); Q4 běží jako experiment za flagem
+> (`CHANGELOG [Q4-EXP]`), D4 gate je otevřený a je sledován v I7/I2 téhož souboru.
+
 ---
 
 *Extrakce provedena 2026-11-18 z 75 archivovaných artefaktů. Každý fakt má zdrojový anchor výše; před použitím v novém rozhodnutí ověř proti kanonickým souborům a deterministickým datům.*

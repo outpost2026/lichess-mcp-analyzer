@@ -8,6 +8,25 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [DOCS-CALIBRATION] - 2026-11-20
+
+Documentation-only vlákno: externí kalibrace (Lichess Tutor + Insights UI)
+a komparace s původními roadmapami. **Žádná změna kódu, schémat, detektoru
+ani runtime kontraktu.**
+
+- Nový kanonicky zdroj `docs/03_ASPIRATIONAL_ROADMAP.md`: komparace
+  `AUDIT_INTEGRATION` §6, `PATTERN_DISCOVERY` §12, `SESSION_HANDOFF` §5 a
+  `EVIDENCE_DIGEST` §11 s výstupy kalibračního vlákna; záměry H1/H2/H3,
+  hranice, závislosti a review triggery.
+- `AUDIT_INTEGRATION` §16 registruje decide **D42-D45** (změna plánu potřebuje
+  ID dle §10 pravidla 7); §12 dostává stavový banner k D23.
+- `SESSION_HANDOFF` §8 zachycuje current thread; `00_DOCS_CONTRACT` rozšiřuje
+  read order a autoritu; `01_EVIDENCE_DIGEST` §11 dostává current pointer.
+- `scripts/verify_docs_trimming.py`: aktivní sada docs 9 -> 10 (nový aspirační
+  soubor); výsledek 11/11 PASS, ASCII check master repa OK.
+- Gates nezměněny (naposledy ověřeno u [2.9]: pytest 571 passed / 18 deselected,
+  Ruff clean, mypy 0/74, verify 11/11).
+
 ## [2.9] - 2026-11-19
 
 Additive contract iteration over frozen 2.8, driven by the 3.LLM handoff and

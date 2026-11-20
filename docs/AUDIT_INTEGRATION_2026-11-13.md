@@ -325,6 +325,13 @@ evidence, ne autorita.
 
 > **Poznámka k D13:** `quiet_blunder` platí až > 200 cp (`QUIET_BLUNDER_CP = 200` v kódu),
 > nikoli „fen 100". **D23** zůstává otevřené (viz `docs/01_EVIDENCE_DIGEST.md` §11).
+>
+> **Stavový banner 2026-11-20 (nemění decide, jen jeho stav):** D23 byl
+> implementován 2026-11-18 (`CHANGELOG [D23]`), export Lichess PGN byl opraven
+> 2026-11-19 (`CHANGELOG [CLOCK-API]`, `clocks=True`). Původní věta výše je
+> historické znění decide; aktuální stav drží `SESSION_HANDOFF` a `CHANGELOG`.
+> Lichess parita `%clk` zůstává neověřena a je přiřazena k I3 v
+> `docs/03_ASPIRATIONAL_ROADMAP.md`.
 
 ## Appendix — jak nálezy znovu ověřit
 
@@ -383,3 +390,22 @@ ještě koncovku nedělá; oba výklady jsou obhajitelné.
 | **D41a** | Měření je reproducibility artefakt v gitignored `data/runs`; pokud se změní detektor R nebo prahy, je nutné jej spustit znovu. | Zabraňuje „zastaralému decisionu" bez důkazu. |
 
 Souhrn aktuálního stavu a předávací artifact: `docs/SESSION_HANDOFF_2026-11-17.md`.
+
+---
+
+## 16. Rozhodnutí D42-D45 (2026-11-20) - kalibrační vlákno
+
+Podklady: `docs/03_ASPIRATIONAL_ROADMAP.md` §1-§2 (Lichess Tutor + Insights UI,
+přímá interakce s nástrojem) a komparace s §6, `PATTERN_DISCOVERY` §12,
+`SESSION_HANDOFF` §5, `EVIDENCE_DIGEST` §11. Žádné z rozhodnutí níže nemění
+runtime, schémata, detektor ani admitční gate.
+
+| ID | Rozhodnutí | Dopad |
+|---|---|---|
+| **D42** | Přijímáme *epistemickou formu* Tutor/Insights (metrika + N + dimenze + práh + drill-down) jako report-only vrstvu nad deterministickým cache. Sociální a kohortní vrstva (peers, ELO, `performance`, `ratingDiff`, teacher, multi-user) zůstává mimo rozsah. | Záměry I1, I4, I5, I9. Žádná nová verze schématu, žádný nový MCP tool, žádné nové pattern ID. |
+| **D43** | `escape_rate` (Lichess `luck`) je **hypotéza a metrika**, ne nový pattern. Platí pro ni D4 gate a validace na >=3 hrách; bez signálu se záměr dropne. T3.3 `interaction` events zůstávají pozastaveny - I2 je odvozená veličina z `win_prob`, ne nový detektor. | Záměr I2. `DETECTOR_VERSION` se nemění, dokud nebude prokázán pattern. |
+| **D44** | A2 (rolling self-baseline) **nahrazuje, neobnovuje** ELO ETL. Referencí je vlastní historie her bez identity a bez ratingu; ELO zůstává v DEFER, protože nemá ground truth. | Záměr A2. Nesmí vzniknout rating-derived pole v kompaktu ani v reportu. |
+| **D45** | A3 (SRS labely) a A4 (single-game drill) jsou odděleny od cross-game P5 (lesson compiler + A/B měřený outcome). P5 zůstává ve svém tracku s jednotkou `event`; A4 pracuje s jednotkou `game` a nesmí fabrikovat obtížnost úlohy. | Záměry A3/A4. Zabraňuje dvěma pravdám o "tréninkovém loopu". |
+
+Aktuální plán, pořadí a gates jsou v `docs/03_ASPIRATIONAL_ROADMAP.md`;
+current state v `docs/SESSION_HANDOFF_2026-11-17.md`.

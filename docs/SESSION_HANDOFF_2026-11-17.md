@@ -7,6 +7,8 @@ contracts: compact 2.9 | detailed 1.2 | cross-game 1.4 | game_full 1.0
 detector: DBCL-20261117-dev
 last_feature_release: 2.15
 last_consolidation: 2.16
+last_calibration: 2026-11-20
+aspirations: docs/03_ASPIRATIONAL_ROADMAP.md (decisions D42-D45 v AUDIT §16)
 ---
 
 # Session handoff — aktuální stav pipeline
@@ -116,6 +118,11 @@ Podklady: `AUDIT_INTEGRATION` §6/§12, `PATTERN_DISCOVERY_METHODOLOGY` §11-§1
 | 6 | ~~D23/T-16 `%clk` parser~~ **DONE 2026-11-18** (`[D23]`): `parse_clock_data()`, interní coaching data, prompt + deterministický report nesou `clock_data_unavailable`, když chybí | ~~P2/P3~~ | 4 testy v `tests/test_clock_parser.py`; žádná změna schémat; gates 563/18 |
 | 7 | ~~D1 default phase mode~~ **DONE 2026-11-18** (`D41` v `AUDIT_INTEGRATION` §15): 20 her / 162 flagů / **1 flip (0,62 %)** → `ply_segment` zůstává default, `material` opt-in | ~~P3~~ | `scripts/measure_d1_phase_mode.py` + `data/runs/D1_phase_measurement_2026-11-18.json`; žádná změna schémat ani `DETECTOR_VERSION` |
 
+**Stav 2026-11-20:** položky #1-#7 jsou DONE (viz `CHANGELOG [REVIEW-FIX]`,
+`[D23]`, `[Q4-EXP]`, `[D41]`, `[2.9]`). Otevřené smyčky se nadále sledují v
+`docs/03_ASPIRATIONAL_ROADMAP.md`: Q4 D4 gate (I7), D41a re-measurement (I8),
+T3.3 measurement spec, P2 `precision` model a cross-game P3-P7.
+
 ### Verifikovaná cross-game evidence (2026-11-18, vlna 2)
 
 Vlastní čtení JSON `v2xHpqXG` (Stafford, 39 ply → `h64`) a `7l9g62Eo` (Bird, `h256`) proti kódu:
@@ -146,6 +153,7 @@ Vlastní čtení JSON `v2xHpqXG` (Stafford, 39 ply → `h64`) a `7l9g62Eo` (Bird
 | `CHANGELOG.md` | Historie releasů [2.1]–[2.16], přijaté/zamítnuté změny |
 | `README.md` | Proč, jak to funguje, 18 toolů, CLI příklady |
 | `docs/SESSION_HANDOFF_2026-11-17.md` | **Tento dokument** — current state |
+| `docs/03_ASPIRATIONAL_ROADMAP.md` | Aspirační roadmapa 2026-11-20 — záměry H1/H2/H3, komparace původních roadmap, hranice (D42-D45) |
 | `docs/COMPACT_JSON_FOR_LLM.md` | Runtime kontrakt compact 2.9 + Appendix A (`game_full` 1.0) |
 | `docs/CLI_USAGE.md` | CLI, MCP tool volání, výstupní cesty |
 | `docs/AUDIT_INTEGRATION_2026-11-13.md` | Závazná rozhodnutí D1–D40 (§14 = D38–D40) |
@@ -182,3 +190,24 @@ Schémata: `schemas/single_game_v2_compact_2.9.json` (current),
   potvrzení.
 - Každý nový nález formulovat jako hypotézu a validovat na historickém vzorku
   (min. 3 hry, u behaviorálních patternů dle §9 handoffu 2.7).
+
+---
+
+## 8. Kalibrační vlákno 2026-11-20 (Tutor + Insights) — CURRENT THREAD
+
+Tato sekce je **předávací artifact pro další session**; ověřená fakta, ne plány.
+Plány a záměry jsou v `docs/03_ASPIRATIONAL_ROADMAP.md`, decisiony D42-D45 v
+`AUDIT_INTEGRATION` §16.
+
+| Co se stalo | Výsledek / zdroj |
+|---|---|
+| Prozkoumán Lichess Tutor (source + přihlášené UI) | 5 úhlů, metrika + N + grade, conversion/resourcefulness, peer srovnání, vyvážené highlighty. Sociální vrstva odmítnuta (D42). |
+| Prozkoumány Lichess Insights (přímá interakce, `/insights/Systeq/...`) | 14 metrik x 16 dimenzí; `accuracy/variant`: Blitz 83.7 % / 481, Rapid 69.9 % / 7 046; `awareness/phase` 71.2/70.2/65.9 %; `luck/phase` 28.8/30.7/32.4 %; `clockPercent/phase` 94.42/67.51/32.6. |
+| Odvozena ústřední asymetrie | Lichess = 982 her + ELO; my = 1 anonymní hra. Cíl = jeho forma na našem cache, ne jeho rozsah. |
+| Komparace s původními roadmapami | AUDIT §6, PATTERN §12, HANDOFF §5, EVIDENCE §11 - viz `03_ASPIRATIONAL_ROADMAP.md` §2. Žádný rozpor se starými decisiony. |
+| Nové záměry | H1 (I1/I4/I5/I2/I3), H2 (I6-I9), H3 (A1-A5). Nejvyšší EROI: I1+I4+I5 jako report-only vrstva. |
+| Změna repozitáře | Pouze dokumentace (6 souborů). Žádný kód, schéma, detektor, tool ani contract bump. Gates nezměněny. |
+
+**Pro další agenta:** pokud dostane úkol "implementovat tutor/insights", nezačínej
+od nuly - načti `03_ASPIRATIONAL_ROADMAP.md` §3 a ověř, zda I1 uzavřel acceptance
+criterion. Nový pattern bez D4 gate nebo rating-derived pole je nepřípustné.
