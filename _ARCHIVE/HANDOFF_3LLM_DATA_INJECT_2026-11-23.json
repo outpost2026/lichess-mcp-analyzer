@@ -1,0 +1,830 @@
+{
+  "artifact": {
+    "id": "HANDOFF_3LLM_DATA_INJECT_2026-11-23",
+    "generated": "2026-11-23",
+    "format": "json",
+    "purpose": "Deterministic data inject for an external LLM that sees only single-game compact JSON outputs and has no repository access.",
+    "integrity_rule": "Every stated value is copied from a cited deterministic source (JSON key, code path:line, schema, CHANGELOG, or canonical rule). No inference, no cross-game synthesis, no speculation.",
+    "owner_repo": "outpost2026/lichess-mcp-analyzer",
+    "compact_version": "2.9",
+    "detector_version": "DBCL-20261117-dev"
+  },
+  "consumer_constraints": {
+    "visible_input": "single_game_*.json, compact 2.9, white and/or black perspective",
+    "not_visible": [
+      "source code",
+      "cross-game pattern store and evidence corpus",
+      "PGN, FEN, engine multipv internals",
+      "account history, rating, opponent history",
+      "canonical documents and decision log"
+    ],
+    "why_cross_analysis_is_biased": "A single-game compact payload has no cohort denominator, no labelled outcomes and no cross-game pattern register. Frequency, lift and false-positive claims cannot be derived from it.",
+    "prohibited_inferences": [
+      "Using game.result to suppress or downgrade a measured flag (DATA-FABRICATION-001).",
+      "Treating pv_played as the actual game continuation or as evidence of Q4.",
+      "Assuming decisive_moves has a fixed limit from an observed item count.",
+      "Claiming pattern frequency, lift or stability from one compact JSON.",
+      "Deriving rating, strength grade or peer comparison from ACPL."
+    ],
+    "canonical_rules": [
+      "C:\\Users\\PC\\Documents\\Repozitar_Dev\\_github\\AGENTS.md §6 DATA-FABRICATION-001",
+      "docs/AUDIT_INTEGRATION_2026-11-13.md §7: admission N>=30, lift>=1.4, >=2 analyses; D4 gate",
+      "docs/AUDIT_INTEGRATION_2026-11-13.md §16.1 D46: Q4 remains experimental, default OFF",
+      "docs/SESSION_HANDOFF_2026-11-17.md §5: prior 3.LLM gambit/outcome-leakage correction"
+    ]
+  },
+  "runtime_truth": {
+    "compact_schema_2_9": {
+      "evidence": "schemas/single_game_v2_compact_2.9.json:7-20 (required keys), :944-950 (phase def)",
+      "required_top_level": [
+        "v",
+        "game",
+        "summary",
+        "phase_method",
+        "flags",
+        "patterns",
+        "patterns_meta",
+        "confidence_dims",
+        "pipeline",
+        "precision",
+        "decisive_moves",
+        "momentum_moves"
+      ],
+      "fields_absent_from_schema": [
+        "mate_transitions",
+        "decisive_moves_meta",
+        "piece_reads.at",
+        "piece_reads.threat_resolved"
+      ],
+      "decisive_moves_maxItems": null,
+      "note": "Absence verified by grep -r in src/ (0 matches) and by schema required list."
+    },
+    "decisive_moves_rule": {
+      "evidence": "src/lichess_analyzer_mcp/services/compact_serializer.py:391-423",
+      "impacts": [
+        "winning_to_losing",
+        "equal_to_losing",
+        "equal_to_mate",
+        "winning_to_mate",
+        "losing_to_mate"
+      ],
+      "cap": null,
+      "sort": "descending by cp",
+      "version_note": "2.9 intentionally added winning_to_mate and losing_to_mate; see CHANGELOG.md [2.9] lines 18-23."
+    },
+    "momentum_moves_rule": {
+      "evidence": "src/lichess_analyzer_mcp/services/compact_serializer.py:400,426-445",
+      "condition": "game_impact == winning_to_winning AND (mate_missed > 0 OR cp > 500)",
+      "momentum_cp_threshold": 500,
+      "cap": null
+    },
+    "mate_semantics": {
+      "evidence": "src/lichess_analyzer_mcp/services/game_impact.py:13-20,25,28,36",
+      "mate_cp_threshold": 9000,
+      "game_impact_dead_zone_cp": 100,
+      "mate_after_values": [
+        "for",
+        "against"
+      ],
+      "mate_missed_definition": "engine best line mates for the mover while the played move does not",
+      "orthogonal_fields": [
+        "mate_after",
+        "mate_missed"
+      ]
+    },
+    "pv_played_semantics": {
+      "evidence": "src/lichess_analyzer_mcp/services/game_impact.py:18-20; :117 ; compact_serializer.py:45,759-761",
+      "definition": "engine continuation AFTER the played move, from the same multipv search",
+      "is_not": "opponent's actual reply; actual game history",
+      "keying": "global ply numbers, not colour-scoped"
+    },
+    "piece_reads_shape": {
+      "evidence": "schemas/single_game_v2_compact_2.9.json:568-585; src/services/piece_reads.py",
+      "shape": "object keyed by ply string; value is list of 1..2 entries with sq, pc, role, th",
+      "absent_fields": [
+        "at",
+        "threat_resolved"
+      ]
+    },
+    "precision_state": {
+      "evidence": "compact JSON precision block in all observations below",
+      "basis": "not_calibrated",
+      "phase_values": null
+    },
+    "gambit_detector_state": {
+      "evidence": "src/services/pattern_detector.py:546 (Q1 Desperate Gambit Mode); compact_serializer.py:155; grep -i gambit src/",
+      "existing_pattern": "Q1 desperate_gambit (losing-position gambit mode)",
+      "opening_entry_detector": null,
+      "note": "No detector classifies a book/gambit opening entry such as Stafford 2...Nc6."
+    },
+    "our_current_iteration_status": {
+      "evidence": "CHANGELOG.md [I1-I5], [I3-I7], [ITER-1-P0], [ITER-2-P1], [ITER-3-REAUDIT]",
+      "shipped": [
+        "I1/I4/I5 report-only Insight cards with n, example_ply, balanced highlights",
+        "I3 clock semantics measurement (partial parity, zero-increment only)",
+        "I7/D46 Q4 remains experimental; N=118/58 games met but lift and FP not evaluable",
+        "ITER-1: no win_prob_delta instruction; clock cache fallback; Insight cards in compact report",
+        "ITER-2: game-specific training and honest strengths; warning note; rank note",
+        "ITER-3: warning explanation is type-specific"
+      ],
+      "no_schema_bump_since": "2.9"
+    }
+  },
+  "prior_3llm_claim_verdicts": [
+    {
+      "id": "V28",
+      "claim": "momentum_moves from winning_to_winning AND (cp>500 OR mate_missed>0)",
+      "verdict": "CONFIRMED",
+      "evidence": "compact_serializer.py:400,426-445; mGb6sf1L black plies 66/72/74 in observations"
+    },
+    {
+      "id": "V29",
+      "claim": "mate_transitions[] not implemented",
+      "verdict": "CONFIRMED_ABSENT",
+      "evidence": "grep -r mate_transitions src/ => 0 matches; schema 2.9 required keys :7-20"
+    },
+    {
+      "id": "V30",
+      "claim": "decisive_moves_meta not emitted",
+      "verdict": "CONFIRMED_ABSENT",
+      "evidence": "grep -r decisive_moves_meta src/ => 0 matches"
+    },
+    {
+      "id": "V31",
+      "claim": "decisive_moves includes losing_to_mate",
+      "verdict": "CONFIRMED_INTENTIONAL_NOT_DRIFT",
+      "evidence": "compact_serializer.py:391-399; CHANGELOG.md [2.9] lines 18-23"
+    },
+    {
+      "id": "V32",
+      "claim": "decisive_moves limit is 5",
+      "verdict": "REFUTED",
+      "evidence": "_decisive_moves has no cap; schema 2.9 has no maxItems for decisive_moves; 5 is observed count"
+    },
+    {
+      "id": "F5",
+      "claim": "mate_after and mate_missed are orthogonal",
+      "verdict": "CONFIRMED",
+      "evidence": "mGb6sf1L white p61 mate_after=against/mate_missed=null; black p66 mate_after=null/mate_missed=3"
+    },
+    {
+      "id": "F7",
+      "claim": "ACPL inflation from mate cp",
+      "verdict": "CONFIRMED_VALUES",
+      "evidence": "mGb6sf1L white endgame ACPL 1290.1, black 1844.2; report line 'Fázově nejslabší: endgame' present in both"
+    },
+    {
+      "id": "F8",
+      "claim": "Stafford p6 Nc6 is in decisive_moves",
+      "verdict": "CONFIRMED_FACT; PROPOSED_SUPPRESSION_REJECTED",
+      "evidence": "mGb6sf1L black p6 in decisive_moves; SESSION_HANDOFF §5 outcome-leakage correction; AGENTS.md §6"
+    },
+    {
+      "id": "F9_V37",
+      "claim": "pv_played tracks actual game continuation / Q4 signal",
+      "verdict": "REFUTED",
+      "evidence": "game_impact.py:18-20 explicitly defines pv_played as engine continuation, not opponent reply or game history"
+    },
+    {
+      "id": "V35",
+      "claim": "gambit detection absent",
+      "verdict": "PARTIALLY_CONFIRMED",
+      "evidence": "Q1 desperate_gambit exists; no opening-entry detector in src/"
+    },
+    {
+      "id": "V38",
+      "claim": "pv_played keyed by global ply",
+      "verdict": "CONFIRMED_STRUCTURE; SEMANTICS_CORRECTED",
+      "evidence": "mGb6sf1L white pv_played keys 21,45,79 (79 is a black flag); values are engine PV"
+    },
+    {
+      "id": "V39",
+      "claim": "piece_reads entries have sq,pc,role,th; no at",
+      "verdict": "CONFIRMED",
+      "evidence": "mGb6sf1L black piece_reads['66'] has two entries; no at/threat_resolved keys"
+    },
+    {
+      "id": "PATTERN_REGISTER",
+      "claim": "U 17/17, R 9/17, B conf 0.95, Q4 8/17",
+      "verdict": "NOT_VERIFIABLE_FROM_COMPACT_JSON",
+      "evidence": "requires cross-game pattern store, not present in single-game compact output"
+    }
+  ],
+  "game_observations": [
+    {
+      "game": "mGb6sf1L",
+      "file": "single_game_mGb6sf1L_20261123_193534.json",
+      "color": "white",
+      "v": "2.9",
+      "result": "0-1",
+      "opening": "C42 Petrov's Defense: Stafford Gambit",
+      "username_present": true,
+      "acpl": 521.1,
+      "acc": 86.4,
+      "acc_warning": "contains_mate_level_outlier",
+      "phases": {
+        "opening": [
+          23.0,
+          2
+        ],
+        "middlegame": [
+          84.3,
+          6
+        ],
+        "endgame": [
+          1290.1,
+          6
+        ]
+      },
+      "flags": 14,
+      "rank_null": 11,
+      "decisive": [
+        {
+          "ply": 61,
+          "move": "Rd2",
+          "cp": 9475,
+          "game_impact": "losing_to_mate",
+          "mate_after": null,
+          "mate_missed": null
+        },
+        {
+          "ply": 69,
+          "move": "Rg2",
+          "cp": 9075,
+          "game_impact": "losing_to_mate",
+          "mate_after": null,
+          "mate_missed": null
+        },
+        {
+          "ply": 47,
+          "move": "Rfd1",
+          "cp": 417,
+          "game_impact": "equal_to_losing",
+          "mate_after": null,
+          "mate_missed": null
+        },
+        {
+          "ply": 39,
+          "move": "Rd3",
+          "cp": 359,
+          "game_impact": "winning_to_losing",
+          "mate_after": null,
+          "mate_missed": null
+        },
+        {
+          "ply": 21,
+          "move": "e5",
+          "cp": 190,
+          "game_impact": "equal_to_losing",
+          "mate_after": null,
+          "mate_missed": null
+        }
+      ],
+      "momentum": [],
+      "mate_after_flags": [
+        {
+          "ply": 61,
+          "mate_after": "against"
+        },
+        {
+          "ply": 69,
+          "mate_after": "against"
+        }
+      ],
+      "mate_missed_flags": [],
+      "gambit_shape_flags": [],
+      "piece_reads_keys": [
+        "61"
+      ],
+      "piece_reads_at_ply_66": null,
+      "pv_played_keys": [
+        "21",
+        "45",
+        "79"
+      ],
+      "pv_played_21": [
+        "Qxe5",
+        "g3",
+        "Be7"
+      ],
+      "precision": {
+        "opening": null,
+        "middlegame": null,
+        "endgame": null,
+        "basis": "not_calibrated"
+      },
+      "detector": "DBCL-20261117-dev",
+      "llm_status": "failed",
+      "report_chars": 877
+    },
+    {
+      "game": "mGb6sf1L",
+      "file": "single_game_mGb6sf1L_20261123_193534.json",
+      "color": "black",
+      "v": "2.9",
+      "result": "0-1",
+      "opening": "C42 Petrov's Defense: Stafford Gambit",
+      "username_present": true,
+      "acpl": 716.0,
+      "acc": 87.6,
+      "acc_warning": "contains_mate_level_outlier",
+      "phases": {
+        "opening": [
+          27.9,
+          3
+        ],
+        "middlegame": [
+          46.4,
+          4
+        ],
+        "endgame": [
+          1844.2,
+          6
+        ]
+      },
+      "flags": 13,
+      "rank_null": 7,
+      "decisive": [
+        {
+          "ply": 44,
+          "move": "Rh7",
+          "cp": 309,
+          "game_impact": "winning_to_losing",
+          "mate_after": null,
+          "mate_missed": null
+        },
+        {
+          "ply": 22,
+          "move": "Qe7",
+          "cp": 226,
+          "game_impact": "winning_to_losing",
+          "mate_after": null,
+          "mate_missed": null
+        },
+        {
+          "ply": 6,
+          "move": "Nc6",
+          "cp": 104,
+          "game_impact": "equal_to_losing",
+          "mate_after": null,
+          "mate_missed": null
+        },
+        {
+          "ply": 38,
+          "move": "f5",
+          "cp": 91,
+          "game_impact": "equal_to_losing",
+          "mate_after": null,
+          "mate_missed": null
+        }
+      ],
+      "momentum": [
+        {
+          "ply": 66,
+          "move": "Rxh1+",
+          "cp": 9241,
+          "game_impact": "winning_to_winning",
+          "mate_after": null,
+          "mate_missed": 3
+        },
+        {
+          "ply": 74,
+          "move": "Rf1+",
+          "cp": 9176,
+          "game_impact": "winning_to_winning",
+          "mate_after": null,
+          "mate_missed": 10
+        },
+        {
+          "ply": 72,
+          "move": "Qxg2+",
+          "cp": 8917,
+          "game_impact": "winning_to_winning",
+          "mate_after": null,
+          "mate_missed": 3
+        }
+      ],
+      "mate_after_flags": [],
+      "mate_missed_flags": [
+        {
+          "ply": 66,
+          "mate_missed": 3,
+          "mate_via": "Qxd1+"
+        },
+        {
+          "ply": 72,
+          "mate_missed": 3,
+          "mate_via": "Rh3+"
+        },
+        {
+          "ply": 74,
+          "mate_missed": 10,
+          "mate_via": "Qh2+"
+        }
+      ],
+      "gambit_shape_flags": [
+        {
+          "ply": 6,
+          "move": "Nc6",
+          "cp": 104,
+          "class": "inaccuracy",
+          "why": "quiet_positional",
+          "game_impact": "equal_to_losing",
+          "in_decisive": true
+        }
+      ],
+      "piece_reads_keys": [
+        "66"
+      ],
+      "piece_reads_at_ply_66": [
+        {
+          "sq": "c1",
+          "pc": "q",
+          "role": "monster",
+          "th": "Qxd1+"
+        },
+        {
+          "sq": "h8",
+          "pc": "r",
+          "role": "monster",
+          "th": "Rh2+"
+        }
+      ],
+      "pv_played_keys": [
+        "14",
+        "20",
+        "22",
+        "60",
+        "66",
+        "72"
+      ],
+      "pv_played_21": null,
+      "precision": {
+        "opening": null,
+        "middlegame": null,
+        "endgame": null,
+        "basis": "not_calibrated"
+      },
+      "detector": "DBCL-20261117-dev",
+      "llm_status": "failed",
+      "report_chars": 836
+    },
+    {
+      "game": "LScOAGTq",
+      "file": "single_game_LScOAGTq_20261123_185256.json",
+      "color": "white",
+      "v": "2.9",
+      "result": "0-1",
+      "opening": "C31 King's Gambit Declined: Falkbeer Countergambit, Staunton Line",
+      "username_present": true,
+      "acpl": 138.9,
+      "acc": 93.4,
+      "acc_warning": "contains_mate_level_outlier",
+      "phases": {
+        "opening": [
+          31.1,
+          3
+        ],
+        "middlegame": [
+          38.1,
+          2
+        ],
+        "endgame": [
+          180.6,
+          14
+        ]
+      },
+      "flags": 19,
+      "rank_null": 14,
+      "decisive": [
+        {
+          "ply": 169,
+          "move": "Ke1",
+          "cp": 8950,
+          "game_impact": "losing_to_mate",
+          "mate_after": null,
+          "mate_missed": null
+        },
+        {
+          "ply": 77,
+          "move": "Kg3",
+          "cp": 467,
+          "game_impact": "winning_to_losing",
+          "mate_after": null,
+          "mate_missed": null
+        },
+        {
+          "ply": 105,
+          "move": "Rb7+",
+          "cp": 375,
+          "game_impact": "equal_to_losing",
+          "mate_after": null,
+          "mate_missed": null
+        },
+        {
+          "ply": 25,
+          "move": "Ng3",
+          "cp": 340,
+          "game_impact": "equal_to_losing",
+          "mate_after": null,
+          "mate_missed": null
+        },
+        {
+          "ply": 87,
+          "move": "h4",
+          "cp": 103,
+          "game_impact": "equal_to_losing",
+          "mate_after": null,
+          "mate_missed": null
+        },
+        {
+          "ply": 79,
+          "move": "Kf4",
+          "cp": 59,
+          "game_impact": "equal_to_losing",
+          "mate_after": null,
+          "mate_missed": null
+        }
+      ],
+      "momentum": [],
+      "mate_after_flags": [
+        {
+          "ply": 169,
+          "mate_after": "against"
+        }
+      ],
+      "mate_missed_flags": [],
+      "gambit_shape_flags": [],
+      "piece_reads_keys": [
+        "77"
+      ],
+      "piece_reads_at_ply_66": null,
+      "pv_played_keys": [
+        "7",
+        "77",
+        "87",
+        "101",
+        "105"
+      ],
+      "pv_played_21": null,
+      "precision": {
+        "opening": null,
+        "middlegame": null,
+        "endgame": null,
+        "basis": "not_calibrated"
+      },
+      "detector": "DBCL-20261117-dev",
+      "llm_status": "failed",
+      "report_chars": 828
+    },
+    {
+      "game": "LScOAGTq",
+      "file": "single_game_LScOAGTq_20261123_185256.json",
+      "color": "black",
+      "v": "2.9",
+      "result": "0-1",
+      "opening": "C31 King's Gambit Declined: Falkbeer Countergambit, Staunton Line",
+      "username_present": true,
+      "acpl": 43.5,
+      "acc": 93.5,
+      "acc_warning": "contains_blunder",
+      "phases": {
+        "opening": [
+          16.0,
+          2
+        ],
+        "middlegame": [
+          14.3,
+          1
+        ],
+        "endgame": [
+          54.9,
+          17
+        ]
+      },
+      "flags": 20,
+      "rank_null": 15,
+      "decisive": [
+        {
+          "ply": 76,
+          "move": "Re7",
+          "cp": 494,
+          "game_impact": "winning_to_losing",
+          "mate_after": null,
+          "mate_missed": null
+        }
+      ],
+      "momentum": [
+        {
+          "ply": 160,
+          "move": "Rh3+",
+          "cp": 610,
+          "game_impact": "winning_to_winning",
+          "mate_after": null,
+          "mate_missed": null
+        }
+      ],
+      "mate_after_flags": [],
+      "mate_missed_flags": [],
+      "gambit_shape_flags": [
+        {
+          "ply": 6,
+          "move": "e4",
+          "cp": 73,
+          "class": "inaccuracy",
+          "why": "quiet_positional",
+          "game_impact": "equal_to_equal",
+          "in_decisive": false
+        }
+      ],
+      "piece_reads_keys": [
+        "104"
+      ],
+      "piece_reads_at_ply_66": null,
+      "pv_played_keys": [
+        "78",
+        "84",
+        "88",
+        "92",
+        "164"
+      ],
+      "pv_played_21": null,
+      "precision": {
+        "opening": null,
+        "middlegame": null,
+        "endgame": null,
+        "basis": "not_calibrated"
+      },
+      "detector": "DBCL-20261117-dev",
+      "llm_status": "failed",
+      "report_chars": 836
+    },
+    {
+      "game": "cTw13sTY",
+      "file": "single_game_cTw13sTY_20261123_130100.json",
+      "color": "white",
+      "v": "2.9",
+      "result": "0-1",
+      "opening": "B01 Scandinavian Defense",
+      "username_present": true,
+      "acpl": 282.3,
+      "acc": 91.0,
+      "acc_warning": "contains_mate_level_outlier",
+      "phases": {
+        "opening": [
+          50.1,
+          5
+        ],
+        "middlegame": [
+          11.7,
+          2
+        ],
+        "endgame": [
+          657.6,
+          4
+        ]
+      },
+      "flags": 11,
+      "rank_null": 7,
+      "decisive": [
+        {
+          "ply": 81,
+          "move": "Kxh5",
+          "cp": 9998,
+          "game_impact": "equal_to_mate",
+          "mate_after": null,
+          "mate_missed": null
+        },
+        {
+          "ply": 57,
+          "move": "Ne8",
+          "cp": 584,
+          "game_impact": "winning_to_losing",
+          "mate_after": null,
+          "mate_missed": null
+        },
+        {
+          "ply": 17,
+          "move": "Bh4",
+          "cp": 139,
+          "game_impact": "equal_to_losing",
+          "mate_after": null,
+          "mate_missed": null
+        },
+        {
+          "ply": 35,
+          "move": "Nh4",
+          "cp": 67,
+          "game_impact": "equal_to_losing",
+          "mate_after": null,
+          "mate_missed": null
+        }
+      ],
+      "momentum": [],
+      "mate_after_flags": [
+        {
+          "ply": 81,
+          "mate_after": "against"
+        }
+      ],
+      "mate_missed_flags": [],
+      "gambit_shape_flags": [],
+      "piece_reads_keys": [
+        "81"
+      ],
+      "piece_reads_at_ply_66": null,
+      "pv_played_keys": [
+        "3",
+        "11",
+        "37",
+        "55"
+      ],
+      "pv_played_21": null,
+      "precision": {
+        "opening": null,
+        "middlegame": null,
+        "endgame": null,
+        "basis": "not_calibrated"
+      },
+      "detector": "DBCL-20261117-dev",
+      "llm_status": "failed",
+      "report_chars": 838
+    },
+    {
+      "game": "cTw13sTY",
+      "file": "single_game_cTw13sTY_20261123_130100.json",
+      "color": "black",
+      "v": "2.9",
+      "result": "0-1",
+      "opening": "B01 Scandinavian Defense",
+      "username_present": true,
+      "acpl": 48.9,
+      "acc": 92.7,
+      "acc_warning": "contains_blunder",
+      "phases": {
+        "opening": [
+          44.0,
+          3
+        ],
+        "middlegame": [
+          46.3,
+          6
+        ],
+        "endgame": [
+          54.0,
+          3
+        ]
+      },
+      "flags": 12,
+      "rank_null": 10,
+      "decisive": [
+        {
+          "ply": 72,
+          "move": "h5",
+          "cp": 461,
+          "game_impact": "equal_to_losing",
+          "mate_after": null,
+          "mate_missed": null
+        },
+        {
+          "ply": 44,
+          "move": "Nd7",
+          "cp": 59,
+          "game_impact": "equal_to_losing",
+          "mate_after": null,
+          "mate_missed": null
+        }
+      ],
+      "momentum": [],
+      "mate_after_flags": [],
+      "mate_missed_flags": [],
+      "gambit_shape_flags": [],
+      "piece_reads_keys": [
+        "12"
+      ],
+      "piece_reads_at_ply_66": null,
+      "pv_played_keys": [
+        "42",
+        "44"
+      ],
+      "pv_played_21": null,
+      "precision": {
+        "opening": null,
+        "middlegame": null,
+        "endgame": null,
+        "basis": "not_calibrated"
+      },
+      "detector": "DBCL-20261117-dev",
+      "llm_status": "failed",
+      "report_chars": 855
+    }
+  ],
+  "handling_rules_for_consumer": [
+    "Report facts as key=value from game_observations; do not reinterpret them.",
+    "When a value is null, print null; never substitute an estimate.",
+    "Do not propose schema changes: schema 2.9 is the current contract.",
+    "Do not treat an observed count as a configured limit.",
+    "Do not infer cross-game pattern frequency from these single-game payloads.",
+    "If asked for a recommendation, separate 'measured in JSON' from 'not available in JSON'."
+  ]
+}

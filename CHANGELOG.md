@@ -27,6 +27,21 @@ ani runtime kontraktu.**
 - Gates nezměněny (naposledy ověřeno u [2.9]: pytest 571 passed / 18 deselected,
   Ruff clean, mypy 0/74, verify 11/11).
 
+## [HANDOFF-3LLM] - 2026-11-23
+
+Nový externí datový injekt pro 3.llm (bez přístupu k repu, pouze single-game
+compact JSON). Uložen v `_ARCHIVE/HANDOFF_3LLM_DATA_INJECT_2026-11-23.json`
+dle P2; odkaz v `SESSION_HANDOFF` §6 a `00_DOCS_CONTRACT` §4.
+
+- JSON obsahuje pouze deterministická data: runtime truth s kotvami
+  (`path:line`), 13 verifikovaných verdiktů nároků předchozího handoffu
+  (CONFIRMED / REFUTED / NOT_VERIFIABLE) a 6 perspektiv z 3 nedávných her
+  (`mGb6sf1L`, `LScOAGTq`, `cTw13sTY`) přímo z compact 2.9 JSON.
+- Explicitní `consumer_constraints` a `prohibited_inferences`: žádné cross-game
+  frekvence, žádné ELO, `game.result` nesmí potlačit flag, `pv_played` není
+  historie partie (D32), observed count != limit.
+- Žádná změna kódu, schématu nebo detektoru.
+
 ## [ITER-3-REAUDIT] - 2026-11-23
 
 Re-audit nově přidaných compact JSON (`LScOAGTq`, `cTw13sTY`). Opraven
