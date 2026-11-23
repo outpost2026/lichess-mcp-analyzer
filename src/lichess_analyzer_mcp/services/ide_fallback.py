@@ -34,7 +34,7 @@ def _clip(text: str, limit: int = 200) -> str:
     return window
 
 
-def _critical_moments(value: str, max_items: int = 3) -> str:
+def _critical_moments(value: str, max_items: int = 2) -> str:
     """Compact, structure-safe summary of flagged moves from the prompt.
 
     The prompt contains one line per move with prose and (for flagged moves)
@@ -113,6 +113,40 @@ def _bullet_value(prompt: str, label_prefix: str) -> str:
     return ""
 
 
+def _training_lines(moments: str, phase_line: str) -> list[str]:
+    """Game-specific drills built only from fields published in the prompt."""
+    lines = []
+    for part in [p.strip() for p in moments.split("; ") if p.strip()][:2]:
+        if part.startswith("ply "):
+            lines.append(f"- Přehraj {part}: porovnej sehraný tah s `best` z flagů.")
+    weak_part, _, _clean = phase_line.partition(" | čisté fáze: ")
+    weak_part = weak_part.strip()
+    if weak_part and weak_part.lower() != "žádná slabá fáze":
+        first = weak_part.split(";")[0].strip()
+        if first:
+            lines.append(f"- Fázový drill: {first} (podle ACPL per fáze).")
+    if not lines:
+        lines.append("- Konkrétní drill nelze odvozit: v datech není dost měřených chyb.")
+    return lines
+
+
+def _strength_lines(phase_line: str, blunder_count: int | None) -> list[str]:
+    """Player strengths from measured data; never a claim about the pipeline."""
+    _weak, _, clean_part = phase_line.partition(" | čisté fáze: ")
+    lines = [
+        f"- Čisté fáze: {phase.strip()} (0 chyb v datech)."
+        for phase in clean_part.split(",")
+        if phase.strip()
+    ]
+    if blunder_count == 0:
+        lines.append("- Bez blunderů v naměřených datech; zbylé chyby jsou nepřesnosti.")
+    if not lines:
+        lines.append(
+            "- Z těchto dat nelze prokázat konkrétní sílu hráče; neuvádíme nepodložené hodnocení."
+        )
+    return lines
+
+
 def generate_ide_report(prompt: str, system_prompt: str = "") -> tuple[str, dict]:
     """Vygeneruj coaching report deterministicky — IDE fallback.
 
@@ -132,6 +166,10 @@ def generate_ide_report(prompt: str, system_prompt: str = "") -> tuple[str, dict
     moments = _critical_moments(blunder_section)
     count_m = re.search(r"Počet chyb:\s*(\d+)\s*blunder", prompt, re.I)
     blunder_count = int(count_m.group(1)) if count_m else None
+    warning_m = re.search(r"Accuracy warning:\s*([^\n]+)", prompt, re.I)
+    acc_warning = warning_m.group(1).strip() if warning_m else ""
+    rank_m = re.search(r"Rank unavailable:\s*(\d+)", prompt, re.I)
+    rank_unknown = int(rank_m.group(1)) if rank_m else 0
 
     # Fázový breakdown
     phase_m = re.search(r"Fázový breakdown[:\s]+([^\n]+)", prompt, re.I)
@@ -146,7 +184,7 @@ def generate_ide_report(prompt: str, system_prompt: str = "") -> tuple[str, dict
         "_Tento report sestavila pipeline deterministicky z dat. Nebyl generován jazykovým modelem — externí poskytovatel nebyl dostupný. Deterministická data níže jsou autoritativní._",
         "",
         "## Summary",
-        f"Hra {result} v zahájení {opening}, ACPL {acpl}. Pipeline detekovala chyby viz data níže.",
+        f"Hra {result}, {opening}, ACPL {acpl}.",
         "",
         "## Priority Issues (z dat)",
     ]
@@ -159,29 +197,28 @@ def generate_ide_report(prompt: str, system_prompt: str = "") -> tuple[str, dict
     clock_m = re.search(r"Časová data[^\n]*: ([^\n]+)", prompt, re.I)
     if clock_m:
         lines.append(f"- Časová data: {clock_m.group(1).strip()}")
+    if acc_warning and acc_warning.lower() != "none":
+        lines.append(
+            f"- Accuracy warning: {acc_warning} — lineární accuracy může skrývat matový výkyv."
+        )
+    if rank_unknown:
+        lines.append(
+            f"- Rank nezměřen: {rank_unknown} z flagů (best znám, pořadí sehraného tahu ne)."
+        )
     if phase_line:
-        # FIX-021: the phase breakdown already separates weak phases from clean
-        # ones ("... | čisté fáze: opening"). A clean phase must never be
-        # presented as weakest, and an all-clean game says so explicitly.
-        weak_part, _, clean_part = phase_line.partition(" | čisté fáze: ")
+        # FIX-021: a clean phase must never be presented as weakest. Clean
+        # phases are reported in Strengths, not repeated here (high SNR).
+        weak_part, _, _clean_part = phase_line.partition(" | čisté fáze: ")
         weak_part = weak_part.strip()
-        clean_part = clean_part.strip()
         if weak_part and weak_part.lower() != "žádná slabá fáze":
             lines.append(f"- Fázově nejslabší: {weak_part}")
         else:
             lines.append("- Žádná slabá fáze — všechny fáze bez chyb.")
-        if clean_part:
-            lines.append(f"- Čisté fáze: {clean_part}")
+    lines += ["", "## Training Recommendations (deterministické)"]
+    lines += _training_lines(moments, phase_line)
+    lines += ["", "## Strengths"]
+    lines += _strength_lines(phase_line, blunder_count)
     lines += [
-        "",
-        "## Training Recommendations (deterministické)",
-        "- Opakuj fázový breakdown: posiluj fázi s nejvyšší ACPL",
-        "- Pro každý `centipawn_loss >100` přehraj engine line top3 z BlunderFactSheet",
-        "- Repertoire: zkontroluj zahájení s ACPL >40",
-        "",
-        "## Strengths",
-        "- Report postaven na Stockfish + pattern detection — bez halucinace",
-        "- Endgame/Opening ACPL lze porovnat napříč hrami",
         "",
         "## Next Session Focus",
         "- 1 konkrétní chyba s největším game_impact (decisive_moves)",

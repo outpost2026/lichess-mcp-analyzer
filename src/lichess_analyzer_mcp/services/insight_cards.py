@@ -329,19 +329,19 @@ def render_insight_section(insights: dict[str, Any]) -> str:
 
 def render_compact_insight_section(insights: dict[str, Any]) -> str:
     """Short variant for the 900-char compact report budget. No emoji."""
-    lines = ["### Insight cards (report-only, N-aware)"]
+    lines = ["### Insight cards (N-aware)"]
     for side in ("strengths", "issues"):
         picked = (insights.get("highlights") or {}).get(side) or []
         label = "Strength" if side == "strengths" else "Issue"
         if picked:
-            for card in picked:
-                lines.append(f"- {label}: {card['label']} {_fmt_value(card)} (n={card['n']}).")
+            card = picked[0]
+            lines.append(f"- {label}: {card['label']} {_fmt_value(card)} (n={card['n']}).")
         else:
-            lines.append(f"- {label}: none publishable at current thresholds.")
+            lines.append(f"- {label}: none publishable.")
     insufficient = insights.get("insufficient") or []
     if insufficient:
-        names = ", ".join(item["label"] for item in insufficient)
-        lines.append(f"- Not graded (insufficient n): {names}.")
+        names = ", ".join(item["label"] for item in insufficient[:3])
+        lines.append(f"- Not graded: {names}.")
     return "\n".join(lines)
 
 

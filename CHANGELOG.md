@@ -27,6 +27,24 @@ ani runtime kontraktu.**
 - Gates nezměněny (naposledy ověřeno u [2.9]: pytest 571 passed / 18 deselected,
   Ruff clean, mypy 0/74, verify 11/11).
 
+## [ITER-2-P1] - 2026-11-23
+
+Druhá iterace auditu recentních her: odstranění statického boilerplatu
+a nepodložených tvrzení z deterministického reportu. Žádná změna schématu,
+detektoru ani MCP toolů. GT podklad: GT-052/P38 (SNR), GT-059/P44 (kontrakt
+mezi moduly).
+
+- `Training Recommendations` jsou nyní odvozeny z publishnutých polí
+  (`ply`, SAN, cp, `game_impact`, ACPL fáze); tři identické věty odstraněny.
+- `Strengths` obsahuje jen naměřená fakta (čisté fáze, 0 blunderů), nebo
+  explicitní „nelze prokázat" — žádné meta tvrzení o pipeline.
+- Priority Issues nesou `Accuracy warning` a počet flagů s nezměřeným rankem.
+- Kompaktní report zhutněn (clock trajektorie, 2 kritické momenty, 1 insight
+  na stranu), aby se vešel do 900 znaků: `cTw13sTY` = 871 znaků, training
+  i Insight karty přítomny; detailed report nese plnou sekci Strengths.
+- 6 regresních testů (`tests/test_iteration_p1_report.py`).
+- Gates: pytest 581 passed / 2 warnings, Ruff clean, mypy 0/75, verify PASS.
+
 ## [ITER-1-P0] - 2026-11-23
 
 Iterační vývoj na základě auditu 8 recentních her (16 perspektiv). Tři P0

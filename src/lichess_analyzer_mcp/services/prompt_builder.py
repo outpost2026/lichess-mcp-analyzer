@@ -12,6 +12,8 @@ K DISPOZICI:
 - Time control: {time_control}, Rating: {player_rating} vs {opponent_rating}
 - Časová data (PGN %clk): {clock_data}
 - Celková ACPL: {acpl}
+- Accuracy warning: {accuracy_warning}
+- Rank unavailable: {rank_unavailable_count} z flagů
 - Počet chyb: {blunders_count} blunderů, {mistakes_count} chyb, {inaccuracies_count} nepřesností
 - Blundry (s detaily): {blunders_list}
 - Chyby (s detaily): {mistakes_list}

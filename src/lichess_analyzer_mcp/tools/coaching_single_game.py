@@ -592,11 +592,17 @@ async def build_response(
         clock_data = clock_data_for_game(game_id)
     if clock_data.get("status") == "ok":
         clock_plies = clock_data.get("plies") or {}
-        clock_text = "; ".join(
-            f"ply {ply} {value}" for ply, value in sorted(clock_plies.items())[:12]
-        )
-        if len(clock_plies) > 12:
-            clock_text += f"; +{len(clock_plies) - 12} dalších"
+        items = sorted(clock_plies.items())
+        if items:
+            first_ply, first_clock = items[0]
+            last_ply, last_clock = items[-1]
+            # High-SNR: a compact clock trajectory instead of 12 raw comments.
+            clock_text = (
+                f"ply {first_ply} {first_clock} -> ply {last_ply} {last_clock} "
+                f"({len(items)} měřených plies)"
+            )
+        else:
+            clock_text = "clock_data_unavailable"
     else:
         clock_text = "clock_data_unavailable"
 
@@ -607,6 +613,8 @@ async def build_response(
         "result": game_info.get("result", "?"),
         "opening": game_info.get("opening", "?"),
         "acpl": round(analysis.get("total_acpl", 0), 1),
+        "accuracy_warning": _accuracy_warning(flagged) or "none",
+        "rank_unavailable_count": sum(1 for m in flagged if m.get("played_rank") is None),
         "blunders_count": len(analysis.get("blunders", [])),
         "mistakes_count": len(analysis.get("mistakes", [])),
         "inaccuracies_count": len(analysis.get("inaccuracies", [])),
