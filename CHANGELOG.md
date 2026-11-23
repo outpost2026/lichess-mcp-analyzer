@@ -27,6 +27,24 @@ ani runtime kontraktu.**
 - Gates nezměněny (naposledy ověřeno u [2.9]: pytest 571 passed / 18 deselected,
   Ruff clean, mypy 0/74, verify 11/11).
 
+## [ITER-1-P0] - 2026-11-23
+
+Iterační vývoj na základě auditu 8 recentních her (16 perspektiv). Tři P0
+opravy; žádná změna schématu, detektoru ani MCP toolů. GT podklad: GT-079/P63
+(prompt nesmí odkazovat na nepublikované pole), GT-049/P34 (cache schéma).
+
+- `prompt_builder` a `ide_fallback`: odstraněn odkaz na `win_prob_delta` (v
+  compactu 2.9 neexistuje, R1); nahrazen published `game_impact`/`decisive_moves`.
+- `game_analyzer.clock_data_for_game()`: deterministický fallback na
+  `data/pgn_cache/*.clocks.pgn`, když analýza z cache nese žádné `%clk`.
+  Žádný odhad z `time_control` (D10a).
+- I1 karty jsou nyní viditelné i v primárním compact reportu: `fit_short_section()`
+  ořízne base report na bezpečné hranici a připojí krátkou sekci do 900 znaků.
+- 7 regresních testů (`tests/test_iteration_p0_fixes.py`). Ověřeno na hře
+  `cTw13sTY`: report 787 znaků, obsahuje clock data i Insight karty, končí
+  tečkou, bez `win_prob_delta`.
+- Gates: pytest 575 passed / 2 warnings, Ruff clean, mypy 0/75.
+
 ## [I3-I7] - 2026-11-20
 
 Měřicí vlákno: `%clk` sémantika a uzavření Q4 experimentu. **Žádná změna kódu,

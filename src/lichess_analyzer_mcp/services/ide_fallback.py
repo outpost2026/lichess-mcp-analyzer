@@ -184,7 +184,7 @@ def generate_ide_report(prompt: str, system_prompt: str = "") -> tuple[str, dict
         "- Endgame/Opening ACPL lze porovnat napříč hrami",
         "",
         "## Next Session Focus",
-        "- 1 konkrétní chyba s největším win_prob_delta",
+        "- 1 konkrétní chyba s největším game_impact (decisive_moves)",
         "",
         "---",
         "",

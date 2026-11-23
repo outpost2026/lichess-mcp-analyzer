@@ -583,7 +583,13 @@ async def build_response(
     inacc_list = _move_lines(analysis.get("inaccuracies", []))
     bfs_raw = analysis.get("blunder_fact_sheets", [])
 
-    clock_data = analysis.get("clock_data") or {"status": "clock_data_unavailable"}
+    clock_data = analysis.get("clock_data")
+    if not isinstance(clock_data, dict) or clock_data.get("status") != "ok":
+        # A cached analysis has no PGN comments; fall back to the clock-aware
+        # PGN cache instead of reporting time data as unavailable (P0-2).
+        from lichess_analyzer_mcp.services.game_analyzer import clock_data_for_game
+
+        clock_data = clock_data_for_game(game_id)
     if clock_data.get("status") == "ok":
         clock_plies = clock_data.get("plies") or {}
         clock_text = "; ".join(
@@ -837,6 +843,7 @@ async def build_response(
         )
         from lichess_analyzer_mcp.services.insight_cards import (
             build_insight_cards,
+            fit_short_section,
             render_compact_insight_section,
             render_insight_section,
         )
@@ -851,8 +858,9 @@ async def build_response(
 
         # I1/I4/I5: report-only Insight cards over compact 2.9. No new field,
         # no schema bump, no new tool - only a markdown section. The compact
-        # budget is 900 chars, so the short variant is attached only when it
-        # fits entirely; otherwise the original report is left untouched.
+        # budget is 900 chars: the short variant is attached after clipping the
+        # base report at a safe boundary, so the cards are visible in the
+        # primary artifact (P0-3) without exceeding the contract limit.
         moves_n = analysis_block.get("moves_analyzed")
         insights = build_insight_cards(
             compact, moves_analyzed=moves_n if isinstance(moves_n, int) else None
@@ -870,8 +878,9 @@ async def build_response(
                 meta["full_chars"] = len(new_report)
             short_section = render_compact_insight_section(insights)
             base_compact = (compact.get("report") or "").rstrip()
-            if base_compact and len(base_compact) + len(short_section) + 2 <= MAX_REPORT_CHARS:
-                compact["report"] = f"{base_compact}\n\n{short_section}"
+            fitted = fit_short_section(base_compact, short_section, MAX_REPORT_CHARS)
+            if fitted:
+                compact["report"] = fitted
                 validate_compact(compact)
         if output_format == "compact":
             return compact

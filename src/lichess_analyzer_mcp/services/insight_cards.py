@@ -343,3 +343,28 @@ def render_compact_insight_section(insights: dict[str, Any]) -> str:
         names = ", ".join(item["label"] for item in insufficient)
         lines.append(f"- Not graded (insufficient n): {names}.")
     return "\n".join(lines)
+
+
+def fit_short_section(base_report: str, short_section: str, limit: int) -> str | None:
+    """Attach the short Insight section inside a fixed report budget.
+
+    Clips the existing report at a sentence/paragraph boundary; never emits a
+    half-written structure and never exceeds ``limit``. Returns None when no
+    safe boundary exists, so the original report stays untouched.
+    """
+    base = (base_report or "").rstrip()
+    short = (short_section or "").strip()
+    if not base or not short:
+        return None
+    sep = "\n\n"
+    if len(base) + len(sep) + len(short) <= limit:
+        return base + sep + short
+    available = limit - len(sep) - len(short)
+    if available < limit // 3:
+        return None
+    window = base[:available]
+    cuts = [window.rfind(marker) for marker in (". ", ".\n", "\n\n")]
+    cut = max(cuts)
+    if cut < available // 2:
+        return None
+    return window[: cut + 1].rstrip() + sep + short

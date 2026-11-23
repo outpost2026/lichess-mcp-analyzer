@@ -117,6 +117,25 @@ def parse_clock_data(pgn: str) -> dict:
     return {"status": "ok", "plies": plies}
 
 
+def clock_data_for_game(game_id: str) -> dict:
+    """P84/D23: read clock facts from the clock-aware PGN cache.
+
+    A cached analysis produced by `analyze_pgn` carries no `[%clk]` comments,
+    so the report must fall back to `.clocks.pgn` (written by
+    `lichess_client.fetch_game_pgn(..., clocks=True)`). No value is ever
+    derived from `time_control` (D10a).
+    """
+    safe = _sanitize_id(game_id)
+    path = os.path.join(os.path.dirname(CACHE_DIR), "pgn_cache", f"{safe}.clocks.pgn")
+    try:
+        if not os.path.isfile(path):
+            return {"status": "clock_data_unavailable"}
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return parse_clock_data(fh.read())
+    except Exception:
+        return {"status": "clock_data_unavailable"}
+
+
 def _sanitize_id(raw: str) -> str:
     return re.sub(r"[^a-zA-Z0-9_-]", "", raw)
 

@@ -44,7 +44,7 @@ STRUKTURA:
 [DATA] BlunderFactSheet: engine_lines top3, legal_moves, board_state pro každý blunder
 
 [IM] Heisman-style error analýza:
-  - Která chyba byla nejkritičtější (dle cp_loss × win_prob_delta)
+  - Která chyba byla nejkritičtější (dle game_impact a cp_loss v flags/decisive_moves)
   - Taktická, poziční, nebo `insufficient_evidence`? (ODŮVODNI z FEN/motif/check/engine lines)
   - Time trouble? Pouze z parsovaných clock dat (`%clk`); bez nich `clock_data_unavailable`
 [IM] Tři věci co hráč udělal dobře
