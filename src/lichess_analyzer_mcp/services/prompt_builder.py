@@ -14,6 +14,7 @@ K DISPOZICI:
 - Celková ACPL: {acpl}
 - Accuracy warning: {accuracy_warning}
 - Rank unavailable: {rank_unavailable_count} z flagů
+- Anchor divergence: {anchor_divergence_count} z flagů
 - Počet chyb: {blunders_count} blunderů, {mistakes_count} chyb, {inaccuracies_count} nepřesností
 - Blundry (s detaily): {blunders_list}
 - Chyby (s detaily): {mistakes_list}

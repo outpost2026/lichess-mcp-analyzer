@@ -429,3 +429,22 @@ current state v `docs/SESSION_HANDOFF_2026-11-17.md`.
 | **D46** | Q4 zůstává **experimentem za flagem** (`LICHESS_EXPERIMENTAL_Q4`, výchozí OFF). Gates N a počet her jsou splněny, ale D4 gate **není uzavřen**, protože lift a FP nejsou měřitelné z dostupné cache. Žádný nový pattern ID, žádný bump `DETECTOR_VERSION`, žádná změna schémat. | I7 uzavřeno jako *rozhodnutí o nepromocí*; kandidát lze znovu otevřít jen s labelovaným datasetem nebo kontrolní kohortou. |
 
 Poznámka k opravě staršího tvrzení: dřívější handoff uváděl, že většina engine best tahů v Q4 případech je tichá. Měření na 99 hrách ukazuje forcing best u 206/709 flagů a Q4 u 118 z nich - kandidát je častý, ale to samo o sobě neprokazuje koučovací hodnotu (D4).
+
+---
+
+## 16.2 Rozhodnutí D47-D48 (2026-11-24) - opravy ověřené přes MCP z Lichess API
+
+Podklad: přímé MCP volání `lichess_coaching_single_game` na čerstvých hrách
+z Lichess API (`uW5CuaDB`, `3YWAd2qx`, `ge1GLmKx`, `oUPIGHGW`) a na hře
+`mGb6sf1L` (stale cache). GT podklad: GT-074/P58, GT-049/P34.
+
+| ID | Rozhodnutí | Dopad |
+|---|---|---|
+| **D47** | `momentum_moves` s `mate_missed>0` jsou **issue** („Missed mate swings"), ne `strength`. Pouze čisté `winning_to_winning` swingy bez missed mate zůstávají pozitivní. | Report-only změna v `insight_cards.py`; žádný schema/detector bump. Zabraňuje tomu, aby compact report prezentoval promarněné maty jako sílu hráče. |
+| **D48** | Report deterministicky zveřejňuje `Best/engine rozpor: N flagů`, když `best_move_san != engine_lines[0].san`. Kontradikce vzniká ze dvou nezávislých prohledávání (D12 anchor vs multipv BFS) a u staré cache bez P0-3 alignmentu. | Nové pole promptu `anchor_divergence_count`, report-only věta. Nezměnil se kontrakt; fresh API hry mají rozpor 0 a věta se netiskne. |
+
+Ověření: `mGb6sf1L` white divergence=2 → poznámka přítomna; black compact nyní
+`Issue: Missed mate swings 3 moves (n=13)`; čerstvé hry divergence=0, žádná
+poznámka, alignment P0-3 funguje. `llm.status` `degraded -> failed` je záměrná
+komprese (`compact_serializer.py:494`), ne bug; top-level `username:""` zůstává
+kanonicky defer.

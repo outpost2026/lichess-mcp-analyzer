@@ -139,14 +139,24 @@ def build_insight_cards(
         )
     ]
     if momentum:
-        decisive_defs.append(("momentum_moves", "Momentum swings", momentum, "strength"))
+        # A winning_to_winning swing caused by a missed mate is a blunder, not
+        # a strength. Only pure large swings stay positive (D47).
+        missed = any((item.get("mate_missed") or 0) > 0 for item in momentum)
+        decisive_defs.append(
+            (
+                "momentum_moves",
+                "Missed mate swings" if missed else "Momentum swings",
+                momentum,
+                "issue" if missed else "strength",
+            )
+        )
     for card_id, label, items, direction in decisive_defs:
         sufficient = flag_n >= MIN_FLAG_OBSERVATIONS
         cards.append(
             {
                 "id": card_id,
                 "label": label,
-                "dimension": "decision",
+                "dimension": "momentum" if card_id == "momentum_moves" else "decision",
                 "value": float(len(items)),
                 "unit": "moves",
                 "n": flag_n,
@@ -330,12 +340,12 @@ def render_insight_section(insights: dict[str, Any]) -> str:
 def render_compact_insight_section(insights: dict[str, Any]) -> str:
     """Short variant for the 900-char compact report budget. No emoji."""
     lines = ["### Insight cards (N-aware)"]
-    for side in ("strengths", "issues"):
-        picked = (insights.get("highlights") or {}).get(side) or []
+    for side, limit in (("strengths", 1), ("issues", 2)):
+        picked = ((insights.get("highlights") or {}).get(side) or [])[:limit]
         label = "Strength" if side == "strengths" else "Issue"
         if picked:
-            card = picked[0]
-            lines.append(f"- {label}: {card['label']} {_fmt_value(card)} (n={card['n']}).")
+            for card in picked:
+                lines.append(f"- {label}: {card['label']} {_fmt_value(card)} (n={card['n']}).")
         else:
             lines.append(f"- {label}: none publishable.")
     insufficient = insights.get("insufficient") or []

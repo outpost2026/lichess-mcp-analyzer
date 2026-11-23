@@ -5,6 +5,7 @@ import json
 from lichess_analyzer_mcp.services.insight_cards import (
     MIN_FLAG_OBSERVATIONS,
     build_insight_cards,
+    render_compact_insight_section,
     render_insight_section,
 )
 
@@ -159,6 +160,27 @@ def test_zero_decisive_is_a_strength_and_piece_keys_are_parsed():
     piece = next(c for c in insights["cards"] if c["id"] == "piece_focus")
     assert piece["value"] == "monster"
     assert piece["example"] == {"ply": 51, "move": "Qxg5", "cp": None, "scope": "exact"}
+
+
+def test_missed_mate_swings_are_issues_not_strengths():
+    payload = _compact()
+    payload["momentum_moves"] = [
+        {
+            "ply": 66,
+            "move": "Rxh1+",
+            "cp": 9241.0,
+            "mate_missed": 3,
+            "game_impact": "winning_to_winning",
+        }
+    ]
+    insights = build_insight_cards(payload, moves_analyzed=37)
+    card = next(c for c in insights["cards"] if c["id"] == "momentum_moves")
+    assert card["label"] == "Missed mate swings"
+    assert card["direction"] == "issue"
+    assert any(h["id"] == "momentum_moves" for h in insights["highlights"]["issues"])
+    assert not any(h["id"] == "momentum_moves" for h in insights["highlights"]["strengths"])
+    compact = render_compact_insight_section(insights)
+    assert "Issue: Missed mate swings" in compact
 
 
 def test_deterministic_and_json_serializable():

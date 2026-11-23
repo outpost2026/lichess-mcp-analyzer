@@ -615,6 +615,15 @@ async def build_response(
         "acpl": round(analysis.get("total_acpl", 0), 1),
         "accuracy_warning": _accuracy_warning(flagged) or "none",
         "rank_unavailable_count": sum(1 for m in flagged if m.get("played_rank") is None),
+        # D48: a stale/pre-alignment cache can publish best_move_san different
+        # from engine_lines[0].san. Disclose the count; never silently hide it.
+        "anchor_divergence_count": sum(
+            1
+            for m in flagged
+            if m.get("best_move_san")
+            and (m.get("engine_lines") or [])
+            and m["best_move_san"] != (m["engine_lines"][0] or {}).get("san")
+        ),
         "blunders_count": len(analysis.get("blunders", [])),
         "mistakes_count": len(analysis.get("mistakes", [])),
         "inaccuracies_count": len(analysis.get("inaccuracies", [])),

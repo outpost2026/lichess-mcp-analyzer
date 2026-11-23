@@ -170,6 +170,8 @@ def generate_ide_report(prompt: str, system_prompt: str = "") -> tuple[str, dict
     acc_warning = warning_m.group(1).strip() if warning_m else ""
     rank_m = re.search(r"Rank unavailable:\s*(\d+)", prompt, re.I)
     rank_unknown = int(rank_m.group(1)) if rank_m else 0
+    anchor_m = re.search(r"Anchor divergence:\s*(\d+)", prompt, re.I)
+    anchor_divergence = int(anchor_m.group(1)) if anchor_m else 0
 
     # Fázový breakdown
     phase_m = re.search(r"Fázový breakdown[:\s]+([^\n]+)", prompt, re.I)
@@ -207,6 +209,10 @@ def generate_ide_report(prompt: str, system_prompt: str = "") -> tuple[str, dict
     if rank_unknown:
         lines.append(
             f"- Rank nezměřen: {rank_unknown} z flagů (best znám, pořadí sehraného tahu ne)."
+        )
+    if anchor_divergence:
+        lines.append(
+            f"- Best/engine rozpor: {anchor_divergence} flagů (starší cache bez P0-3 alignment)."
         )
     if phase_line:
         # FIX-021: a clean phase must never be presented as weakest. Clean

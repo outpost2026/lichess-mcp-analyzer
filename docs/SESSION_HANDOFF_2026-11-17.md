@@ -8,7 +8,7 @@ detector: DBCL-20261117-dev
 last_feature_release: 2.15
 last_consolidation: 2.16
 last_calibration: 2026-11-20
-aspirations: docs/03_ASPIRATIONAL_ROADMAP.md (decisions D42-D46 v AUDIT §16 / §16.1)
+aspirations: docs/03_ASPIRATIONAL_ROADMAP.md (decisions D42-D48 v AUDIT §16 / §16.1 / §16.2)
 ---
 
 # Session handoff — aktuální stav pipeline
@@ -153,7 +153,7 @@ Vlastní čtení JSON `v2xHpqXG` (Stafford, 39 ply → `h64`) a `7l9g62Eo` (Bird
 | `CHANGELOG.md` | Historie releasů [2.1]–[2.16], přijaté/zamítnuté změny |
 | `README.md` | Proč, jak to funguje, 18 toolů, CLI příklady |
 | `docs/SESSION_HANDOFF_2026-11-17.md` | **Tento dokument** — current state |
-| `docs/03_ASPIRATIONAL_ROADMAP.md` | Aspirační roadmapa 2026-11-20 — záměry H1/H2/H3, komparace původních roadmap, hranice (D42-D46) |
+| `docs/03_ASPIRATIONAL_ROADMAP.md` | Aspirační roadmapa 2026-11-20 — záměry H1/H2/H3, komparace původních roadmap, hranice (D42-D48) |
 | `docs/COMPACT_JSON_FOR_LLM.md` | Runtime kontrakt compact 2.9 + Appendix A (`game_full` 1.0) |
 | `docs/CLI_USAGE.md` | CLI, MCP tool volání, výstupní cesty |
 | `docs/AUDIT_INTEGRATION_2026-11-13.md` | Závazná rozhodnutí D1–D40 (§14 = D38–D40) |
@@ -196,7 +196,7 @@ Schémata: `schemas/single_game_v2_compact_2.9.json` (current),
 ## 8. Kalibrační vlákno 2026-11-20 (Tutor + Insights) — CURRENT THREAD
 
 Tato sekce je **předávací artifact pro další session**; ověřená fakta, ne plány.
-Plány a záměry jsou v `docs/03_ASPIRATIONAL_ROADMAP.md`, decisiony D42-D46 v
+Plány a záměry jsou v `docs/03_ASPIRATIONAL_ROADMAP.md`, decisiony D42-D48 v
 `AUDIT_INTEGRATION` §16.
 
 | Co se stalo | Výsledek / zdroj |
@@ -210,6 +210,7 @@ Plány a záměry jsou v `docs/03_ASPIRATIONAL_ROADMAP.md`, decisiony D42-D46 v
 | Implementační důkaz | 3 cache hry + živý MCP běh: detailed report nese Insight sekci s `n=21` měřených tahů; compact zůstává bez sekce kvůli 900znakovému budgetu. Gates: pytest 568, Ruff/mypy clean, verify 11/11. |
 | I3 měření | `scripts/measure_clock_semantics.py`: 2 clock-aware PGN (600+0), kotvy 100 %/0 % sedí, inkrement neověřen -> parita částečná, bez změny kontraktu. Zápis v `EVIDENCE_DIGEST` §11. |
 | I7 decision | `scripts/measure_q4_experiment.py`: 118 Q4 hitů / 58 her (N a games gaty splněny), ale lift a FP nevyhodnotitelné -> **D46**: Q4 zůstává za flagem, žádný promotion, žádný bump `DETECTOR_VERSION`. |
+| ITER-4 API test | Přímá MCP volání na 4 čerstvých hrách z Lichess API: `best_move_san == engine_lines[0].san` (P0-3 alignment OK), rozpor jen u stale cache -> **D48** reportový disclose. **D47**: missed-mate momentum je `issue`, ne `strength`. |
 
 **Pro další agenta:** pokud dostane úkol "implementovat tutor/insights", nezačínej
 od nuly - načti `03_ASPIRATIONAL_ROADMAP.md` §3 a ověř, zda I1 uzavřel acceptance

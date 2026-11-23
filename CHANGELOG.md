@@ -27,6 +27,26 @@ ani runtime kontraktu.**
 - Gates nezměněny (naposledy ověřeno u [2.9]: pytest 571 passed / 18 deselected,
   Ruff clean, mypy 0/74, verify 11/11).
 
+## [ITER-4-API] - 2026-11-24
+
+Test přes přímá MCP volání `lichess_coaching_single_game` na čerstvých hrách
+z Lichess API (`uW5CuaDB`, `3YWAd2qx`, `ge1GLmKx`, `oUPIGHGW`) + ověření na
+stale-cache hře `mGb6sf1L`. GT podklad: GT-074/P58, GT-049/P34.
+
+- Čerstvé hry: `best_move_san == engine_lines[0].san` (P0-3 alignment funguje),
+  `cache_hit=false`, `engine_s` 10–26 s, `src=...h64/h128/h256_live`.
+  Kontradikce ply 79/61 se tedy neobjevuje — je to **stale cache**, ne
+  nedeterminismus Stockfishu ani halucinace.
+- **D47**: `momentum_moves` s `mate_missed>0` se označují jako
+  `Missed mate swings` / `issue`, ne jako `strength` (předtím compact report
+  tvrdil „Strength: Momentum swings" u tří promarněných matů).
+- **D48**: report vypisuje `Best/engine rozpor: N flagů`, když se anchor liší
+  od multipv (`best_move_san != engine_lines[0].san`). U čerstvých her se
+  nevypisuje.
+- Kompaktní Insight sekce nyní ukazuje až 2 issues (decisive + missed mate).
+- 4 regresní testy. Gates: pytest 586 passed / 2 warnings, Ruff clean,
+  mypy 0/75. Žádný schema/detector/tool bump.
+
 ## [HANDOFF-3LLM] - 2026-11-23
 
 Nový externí datový injekt pro 3.llm (bez přístupu k repu, pouze single-game

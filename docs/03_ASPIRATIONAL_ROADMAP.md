@@ -3,7 +3,7 @@ title: Aspirační roadmapa - kalibrační vlákno 2026-11-20
 status: AKTIVNI (living document, ne jednorazovy plan)
 repo: outpost2026/lichess-mcp-analyzer
 contracts: compact 2.9 | detailed 1.2 | cross-game 1.4 | game_full 1.0
-decisions: D42-D46 (autorita v AUDIT_INTEGRATION §16 / §16.1)
+decisions: D42-D48 (autorita v AUDIT_INTEGRATION §16 / §16.1 / §16.2)
 last_calibration: 2026-11-20
 ---
 
@@ -69,7 +69,7 @@ za hranou - D42.
 
 **Výsledek komparace:** žádný rozpor s kanonickými rozhodnutími. Nový plán
 přidává *formu* a jednu novou metriku; veškeré staré decisiony zůstávají v
-platnosti. Jediná věcná změna je **D42-D46** (AUDIT §16 / §16.1).
+platnosti. Jediná věcná změna je **D42-D48** (AUDIT §16 / §16.1 / §16.2).
 
 ---
 
