@@ -27,6 +27,18 @@ def test_report_uses_measured_warning_and_rank_denominator():
     assert "win_prob_delta" not in report
 
 
+def test_warning_explanation_matches_warning_type():
+    blunder_report, _ = generate_deterministic_report(BASE)
+    assert "contains_mate_level_outlier" in blunder_report
+    assert "matový výkyv" in blunder_report
+
+    blunder_prompt = BASE.replace("contains_mate_level_outlier", "contains_blunder")
+    report, _ = generate_deterministic_report(blunder_prompt)
+    assert "contains_blunder" in report
+    assert "matový výkyv" not in report
+    assert "zahrnuje blunder" in report
+
+
 def test_training_recommendations_are_game_specific():
     report, _ = generate_deterministic_report(BASE)
     assert "ply 81 Kxh5" in report

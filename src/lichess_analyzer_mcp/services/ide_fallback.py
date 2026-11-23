@@ -198,9 +198,12 @@ def generate_ide_report(prompt: str, system_prompt: str = "") -> tuple[str, dict
     if clock_m:
         lines.append(f"- Časová data: {clock_m.group(1).strip()}")
     if acc_warning and acc_warning.lower() != "none":
-        lines.append(
-            f"- Accuracy warning: {acc_warning} — lineární accuracy může skrývat matový výkyv."
-        )
+        explanation = {
+            "contains_mate_level_outlier": "lineární accuracy může skrývat matový výkyv",
+            "contains_blunder": "skóre zahrnuje blunder, nečti jej jako celkovou kvalitu",
+            "contains_mistake": "skóre zahrnuje mistake, nečti jej jako čistou přesnost",
+        }.get(acc_warning.lower(), "výstraha z dat; výklad neodvozuj")
+        lines.append(f"- Accuracy warning: {acc_warning} — {explanation}.")
     if rank_unknown:
         lines.append(
             f"- Rank nezměřen: {rank_unknown} z flagů (best znám, pořadí sehraného tahu ne)."

@@ -27,6 +27,21 @@ ani runtime kontraktu.**
 - Gates nezměněny (naposledy ověřeno u [2.9]: pytest 571 passed / 18 deselected,
   Ruff clean, mypy 0/74, verify 11/11).
 
+## [ITER-3-REAUDIT] - 2026-11-23
+
+Re-audit nově přidaných compact JSON (`LScOAGTq`, `cTw13sTY`). Opraven
+nový nesoulad nalezený v datech, nikoli hypotetický.
+
+- Nová hra `LScOAGTq` (2 perspektivy): 19/20 flagů, 6/1 decisive, `rank=null`
+  14/15, `llm=failed`, `precision=not_calibrated`. Všechny P0/P1 opravy v
+výstupy přítomny: clock trajektorie, warning, rank note, game-specific
+  drill, Insight karty, žádný `win_prob_delta`, žádný statický trénink.
+- Nesoulad: u `acc_warning=contains_blunder` report tvrdil „matový výkyv".
+  Výklad je nyní typově specifický (mate / blunder / mistake), žádná obecná
+  fráze. 1 regresní test.
+- Ověřeno přegenerováním `LScOAGTq` black z cache.
+- Gates: pytest 582 passed / 2 warnings, Ruff clean, mypy 0/75, verify PASS.
+
 ## [ITER-2-P1] - 2026-11-23
 
 Druhá iterace auditu recentních her: odstranění statického boilerplatu
