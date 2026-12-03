@@ -1,4 +1,5 @@
-"""Verify docs trimming (81 -> 9 active files 2026-11-18; +1 aspirational doc 2026-11-20 = 10).
+"""Verify docs trimming (81 -> 9 active files 2026-11-18; +1 aspirational doc 2026-11-20;
++1 browser add-on plan 2026-12-03 = 11).
 
 Mirror of B2B-Knowledge-Base/TEMP_TRIMMING/gt_v2_parts/assemble_verify.py:
 print [OK]/[FAIL] per assertion, exit 1 if any fails.
@@ -27,6 +28,7 @@ ACTIVE = {
     "PATTERN_DISCOVERY_METHODOLOGY.md",
     "SESSION_HANDOFF_2026-11-17.md",
     "03_ASPIRATIONAL_ROADMAP.md",
+    "04_BROWSER_ADDON_PLAN.md",
 }
 # Digests and the contract may legitimately cite archived files as historical
 # provenance; operational docs may not.
@@ -63,8 +65,8 @@ docs_files = sorted(f for f in os.listdir(DOCS) if os.path.isfile(os.path.join(D
 
 # 1. active doc count
 chk(
-    "active docs count == 10",
-    len(docs_files) == 10 and set(docs_files) == ACTIVE,
+    "active docs count == 11",
+    len(docs_files) == 11 and set(docs_files) == ACTIVE,
     "= %d" % len(docs_files),
 )
 

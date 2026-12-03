@@ -154,9 +154,10 @@ Vlastní čtení JSON `v2xHpqXG` (Stafford, 39 ply → `h64`) a `7l9g62Eo` (Bird
 | `README.md` | Proč, jak to funguje, 18 toolů, CLI příklady |
 | `docs/SESSION_HANDOFF_2026-11-17.md` | **Tento dokument** — current state |
 | `docs/03_ASPIRATIONAL_ROADMAP.md` | Aspirační roadmapa 2026-11-20 — záměry H1/H2/H3, komparace původních roadmap, hranice (D42-D48) |
+| `docs/04_BROWSER_ADDON_PLAN.md` | Specifikace browser add-onu — bridge + MV3 extension, fáze 0–2, ověření, rešerše |
 | `docs/COMPACT_JSON_FOR_LLM.md` | Runtime kontrakt compact 2.9 + Appendix A (`game_full` 1.0) |
 | `docs/CLI_USAGE.md` | CLI, MCP tool volání, výstupní cesty |
-| `docs/AUDIT_INTEGRATION_2026-11-13.md` | Závazná rozhodnutí D1–D40 (§14 = D38–D40) |
+| `docs/AUDIT_INTEGRATION_2026-11-13.md` | Závazná rozhodnutí D1–D48 (§14 = D38–D40, §16.2 = D47–D48) |
 | `docs/PATTERN_DISCOVERY_METHODOLOGY.md` | Závazná metodologie patternů v1.7 |
 | `docs/01_EVIDENCE_DIGEST.md` | Historická evidence, root causes, decision provenance |
 | `docs/02_COACHING_EXEMPLARS.md` | Reprezentativní reporty + findings catalogue |

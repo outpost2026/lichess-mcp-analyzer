@@ -16,6 +16,7 @@
 7. `docs/PATTERN_DISCOVERY_METHODOLOGY.md` — **závazná metodologie v1.7** (při práci s patterny).
 8. `docs/01_EVIDENCE_DIGEST.md` — historická evidence, root causes a decision provenance. **Číst jen pro pochopení, proč věci jsou jak jsou** — nikdy jako aktuální kontrakt.
 9. `docs/02_COACHING_EXEMPLARS.md` — reprezentativní výstupy a katalog nálezů.
+10. `docs/04_BROWSER_ADDON_PLAN.md` — **specifikace rozhraní**: bridge + MV3 extension, fáze 0–2, ověření a rešerše. Číst před prací na browser add-onu.
 
 `CHANGELOG.md` (root) = autoritativní historie releasů [2.1]–[2.16].
 
@@ -27,6 +28,7 @@
 |---|---|---|
 | Current stav projektu | `SESSION_HANDOFF_2026-11-17.md` | Jediný „CURRENT STATE" artefakt |
 | Aspirační roadmapa / plánovací decisiony D42-D48 | `03_ASPIRATIONAL_ROADMAP.md` + `AUDIT_INTEGRATION` §16 / §16.1 / §16.2 | Forward-looking záměry, komparace roadmap, hranice; žádné runtime tvrzení |
+| Browser add-on (bridge + extension) | `04_BROWSER_ADDON_PLAN.md` | Specifikace rozhraní; nemění runtime kontrakt ani schéma |
 | Kontrakt compact 2.9 / game_full 1.0 | `COMPACT_JSON_FOR_LLM.md` + `schemas/` | `schemas/single_game_v2_compact_2.9.json`, `game_full_v1.0.json` |
 | Kontrakt detailed 1.2 | `schemas/single_game_v1.2.json` | kód: `coaching_single_game.py` |
 | Cross-game 1.4 | inline v `src/lichess_analyzer_mcp/kb/schemas.py` | žádný samostatný schema soubor |

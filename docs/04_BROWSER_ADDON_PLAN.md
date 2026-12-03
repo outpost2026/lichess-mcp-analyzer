@@ -1,0 +1,331 @@
+# 04 Browser Add-on — plán, ověření a rešerše
+
+**Datum:** 2026-12-03 | **Status:** DRAFT k potvrzení | **Typ:** specifikace nového rozhraní, nikoli deník
+**Rozsah:** lichess.org, anonymní i rated hry, desktop
+**Kontrakt:** beze změny — compact `2.9`, detailed `1.2`, `game_full 1.0`
+
+---
+
+## 1. Problém
+
+Anonymní hra na lichess.org nemá žádný trvalý záznam: není v seznamu her účtu,
+nelze ji zpětně dohledat. Jediný klíč je ID v URL, a ten zmizí zavřením tabu.
+Lichess u anonymních her nenabízí analýzu.
+
+Současný workflow: zkopírovat ID z adresního řádku, vložit do CLI, čekat na JSON,
+rozhodnout compact vs full, injektovat do LLM. Ruční krok je jediné místo, kde
+se data ztrácejí (zavřený tab = nevratná ztráta hry).
+
+**Cíl:** ID se zachytí samo, analýza se spustí tlačítkem, výstup skončí
+v `data/reports/` a je ke stažení v prohlížeči.
+
+---
+
+## 2. Fáze 0 — ověření (provedeno 2026-12-03)
+
+Vše níže je měřeno na této stanici, ne odhad.
+
+| # | Test | Výsledek |
+|---|---|---|
+| 1 | `GET https://lichess.org/game/export/<id>` bez přihlášení | **200**, `application/x-chess-pgn`, 2 913 B, obsah začíná `[Event` |
+| 2 | `coach_single.py <id> --color white --no-llm` | exit 0, **32,3 s**, 33 727 B JSON |
+| 3 | `--color both` (dvě perspektivy) | exit 0, **65,8 s**, 120 946 B JSON |
+| 4 | `--format both` (compact + detailed) | +0 s — jedna analýza, dvě serializace |
+| 5 | Payload tvar (jedna barva) | `{"compact": {"v": "2.9", ...}, "detailed": {"schema_version": "1.2", ...}}` |
+
+**Závěry, které mění návrh:**
+
+- Export PGN podle ID funguje bez autentizace. Anonymní hra je tedy dosažitelná
+  stejnou cestou, kterou pipeline už používá — nepotřebuje nový fetch kód.
+- 32,3 s na jednu perspektivu **překračuje 30s limit na `fetch()` response**
+  v MV3 service workeru. Synchronní request z extension je tedy nemožný;
+  bridge musí být job-based (viz §4).
+- `--format both` je zdarma, `--color both` je 2×. Volba formátu se přesouvá
+  až do injektáže, volba barvy zůstává rozhodnutím před spuštěním.
+
+---
+
+## 3. Architektura
+
+```
+[lichess.org/<id>]              content.js  (staging ID, panel, toggle LLM)
+        |  runtime.sendMessage
+        v
+[background.js]                 service worker (POST + polling, downloads)
+        |  HTTP 127.0.0.1:8765
+        v
+[bridge.py]                     Python, stdlib, token + Origin, FIFO fronta
+        |  subprocess
+        v
+[coach_single.py]  ->  data/reports/single_game_<id>_<ts>.json
+        |
+        +-- GET /files/<name> --> downloads.download() do prohlížeče
+```
+
+Tři vrstvy, tři odpovědnosti:
+
+| Vrstva | Co dělá | Co nedělá |
+|---|---|---|
+| content script | čte ID a stav hry z DOM, zobrazuje panel | nesahá na síť, nezná token |
+| service worker | drží token, volá bridge, stahuje výsledek | nečte DOM, nepočítá |
+| bridge | spouští pipeline, hlídá frontu a timeout | nezná prohlížeč, neposílá notifikace |
+
+**Proč ne native messaging:** vyžaduje zápis do registru
+(`HKCU\Software\Google\Chrome\NativeMessagingHosts\...`), manifest s absolutní
+cestou na každé platformě zvlášť, a při přesunu venv se rozbije. Localhost HTTP
+je stejně bezpečný při správném tokenu a Origin kontrole, ale instaluje se
+kopírováním souboru.
+
+**Proč ne rovnou MCP over HTTP:** FastMCP umí `streamable-http`, ale přináší
+session handshake a stavový protokol, který prohlížeč nepotřebuje. Bridge
+zůstává tenký, aby se dal později přepointovat na MCP HTTP bez změny extension.
+
+---
+
+## 4. Bridge — API kontrakt
+
+Všechny endpointy na `127.0.0.1:8765`, `Content-Type: application/json`.
+Autorizace: hlavička `X-Bridge-Token`. Origin musí být v allowlistu.
+
+### `GET /health`
+
+```json
+{"ok": true, "version": "0.1.0", "busy": false, "queue": 0, "engine": "ok"}
+```
+
+Používá extension při startu panelu. `engine: "missing"` znamená, že Stockfish
+není k nalezení — panel to zobrazí místo obecné chyby.
+
+### `POST /jobs`
+
+```json
+{"game_id": "abcd1234", "color": "white", "llm": false, "force": false}
+```
+
+| Pole | Povolené hodnoty | Default |
+|---|---|---|
+| `game_id` | `^[A-Za-z0-9]{8}$` | povinné |
+| `color` | `white` \| `black` \| `both` | `white` |
+| `llm` | bool | `false` |
+| `force` | bool | `false` |
+
+Odpovědi:
+
+- `202` → `{"job_id": "...", "state": "queued", "dedup": null}`
+- `202` s `"dedup": "<název souboru>"` → hra už má report, nic se nespouští
+- `400` neplatné ID nebo barva
+- `401` chybný token
+- `403` cizí Origin
+- `409` fronta plná (max 20)
+
+### `GET /jobs/{job_id}`
+
+```json
+{"state": "queued|running|done|error",
+ "result": {"game_id": "...", "file": "single_game_abcd1234_20261203_101500.json",
+            "bytes": 33727, "elapsed_s": 32.3, "color": "white", "llm": false},
+ "error": null}
+```
+
+Polling každé 2 s. `done` je terminální, `error` nese `code` + `message`.
+
+### `GET /files/{name}`
+
+`200 application/json`, `Content-Disposition: attachment`. Slouží pouze ke
+stažení; soubor už leží v `data/reports/`. `404` mimo tento adresář.
+
+### Chování fronty
+
+- Jeden worker, FIFO, jeden Stockfish. Dvě kliknutí = dva joby za sebou,
+  nikdy paralelně.
+- Subprocess timeout 900 s; překročení = `error: {"code": "timeout"}`.
+- Dedup: pokud `data/reports/` obsahuje `single_game_<id>_*.json` a `force`
+  není `true`, vrací se `dedup` a nic se nespouští. Chrání před dvojím
+  placením stejné analýzy.
+
+---
+
+## 5. Extension
+
+```
+extension/
+  manifest.json     MV3, pinned key (stabilní ID)
+  background.js     token, POST, polling, downloads, resume po restartu SW
+  content.js        staging ID, panel, detekce konce hry
+  panel.css
+  options.html      vložení tokenu, volba default barvy
+  icons/
+```
+
+**Oprávnění:** `storage`, `downloads`; `host_permissions` pouze
+`http://127.0.0.1:8765/*`; `content_scripts` pouze `https://lichess.org/*`.
+
+**Toky:**
+
+1. **Staging (při načtení hry).** URL `/<8 znaků>` → `{id, ts, phase:"live"}`
+   do `chrome.storage.local`, kruhový buffer 50 položek. ID je zachyceno dřív
+   než hra skončí, takže zavřený tab už nic neztratí.
+2. **Konec hry.** Detekce z DOM (result/status element) → `phase:"finished"`,
+   badge + panel s tlačítkem.
+3. **Analýza.** Panel → zpráva SW → `POST /jobs` → polling → `done` →
+   `downloads.download({url, filename: "chess/<name>"})`.
+4. **Resume.** `job_id` se ukládá do `chrome.storage`; po probuzení SW se
+   polling obnoví. SW může kdykoli zemřít, fronta žije v bridge.
+5. **Bridge neběží.** `fetch` selže → panel zobrazí přesný příkaz pro start,
+   ne obecné „chyba".
+
+**Volba formátu:** panel nenabízí compact/full. Vždy `--format both`, rozhodnutí
+až při injektáži — je zdarma (§2, řádek 4).
+
+**Volba barvy:** z orientace šachovnice v DOM; pokud ji nelze přečíst, panel
+nabídne dvě tlačítka. `both` je až poslední fallback, protože zdvojnásobí čas.
+
+**LLM:** checkbox v panelu, default vypnuto. Zapnuto = `llm: true` v jobu.
+
+---
+
+## 6. Bezpečnost
+
+| Vrstva | Opatření |
+|---|---|
+| Síť | bind výhradně `127.0.0.1`, žádné `0.0.0.0` |
+| Autentizace | 32B token v `data/bridge_token` (gitignored), vytvořen při prvním startu |
+| Origin | allowlist `https://lichess.org`, `https://www.lichess.org`, `chrome-extension://<pinned-id>`; jiné → 403 |
+| Vstup | `game_id` regex, `color` enum, `force`/`llm` bool |
+| Soubory | `^[A-Za-z0-9._-]+\.json$` + `realpath` musí zůstat uvnitř `data/reports/` |
+| Fronta | max 1 běžící job, max 20 ve frontě, timeout 900 s |
+| Tajemství | token nikdy v repu; extension ho drží jen v `chrome.storage.local` |
+
+Chrome dokumentace výslovně varuje, že content script sdílí renderer s cizí
+stránkou, a proto musí být `sender.origin` validován. Proto token drží service
+worker, ne content script: stránka se k němu nedostane ani přes injektovaný skript.
+
+---
+
+## 7. Fáze a acceptance criteria
+
+| Fáze | Obsah | Acceptance | Odhad |
+|---|---|---|---|
+| **0** | ověření exportu a CLI cesty | hotovo (§2) | — |
+| **1** | `bridge.py` + `test_bridge.py` | `curl` POST → 202, GET → done, soubor servírován; chybný token 401; cizí Origin 403; neplatné ID 400; druhý request čeká ve frontě; dedup vrací existující soubor | 2–3 h |
+| **2** | MV3 extension | anonymní hra: badge při konci, klik → soubor v Downloads i v `data/reports/`; bridge down → konkrétní chyba; zavřený tab po stagingu → hra zůstává analyzovatelná; restart prohlížeče → resume | 4–6 h |
+| **3** | multiplatformní balení | PyInstaller + bundlovaný Stockfish, Safari konverze | samostatný projekt |
+
+Fázi 1 lze otestovat bez prohlížeče a teprve pak pustit fázi 2. Extension
+nezískává žádnou výhodu z toho, že vznikne dřív.
+
+---
+
+## 8. Rešerše analogických řešení
+
+### 8.1 Dvě rodiny mostů
+
+| Přístup | Kdo to používá | Cena |
+|---|---|---|
+| localhost HTTP | Zotero Connector (port 23119) | token + Origin, žádná instalace do OS |
+| native messaging | KeePassXC, 1Password | registr / per-OS manifest, 1MB limit, binárka |
+
+Zotero je přímý precedens: extension mluví s desktopovou aplikací přes lokální
+HTTP server a veškerou komunikaci iniciuje connector, server nikdy nevolá
+prohlížeč sám. Přesně tento tvar má i náš bridge — pasivní server, klient se ptá.
+
+Native messaging dokumentace potvrzuje cenu, kterou nechceme platit: na Windows
+registrový klíč `HKCU\Software\Google\Chrome\NativeMessagingHosts\<name>`,
+na macOS a Linuxu jiné adresářové cesty, manifest s absolutní cestou k binárce,
+limit 1 MB na zprávu a ruční správa `allowed_origins`. Pro nástroj, který se
+má přesouvat mezi notebooky, je to trvalý zdroj poruch.
+
+### 8.2 Proč job-based a ne jeden request
+
+Dokumentace životního cyklu MV3 service workeru uvádí tři relevantní limity:
+30 s nečinnosti, 30 s na doručení `fetch` odpovědi, 5 min na jedno zpracování
+eventu. Naměřených 32,3 s leží přesně za druhým limitem — synchronní varianta
+by spolehlivě padala na pomalejších hrách nebo vyšší hloubce.
+
+Job-based návrh tyto limity obchází: `POST` se vrátí za milisekundy, každý
+poll obnoví idle timer a celý cyklus zůstává pod 5min stropem. Zároveň to řeší
+nezávislý problém — uživatel může zavřít tab a job v bridge doběhne.
+
+### 8.3 Proč `downloads` a ne přímý zápis
+
+Extension nemá přístup k souborovému systému a ani by ho mít neměla. Soubor
+vzniká v bridge (kanonické místo `data/reports/`), do prohlížeče se dostane
+přes `chrome.downloads.download({url, filename, conflictAction})`, které
+vyžaduje jen `downloads` oprávnění. Uživatel tak má soubor na obou místech
+a pipeline zůstává jediným vlastníkem dat.
+
+### 8.4 Co v rešerši chybí
+
+Nenašel se veřejný projekt, který by dělal přesně tohle pro anonymní Lichess
+hry. Existující nástroje se soustředí na hromadnou analýzu vlastního účtu
+(poller, který anonymní hru nikdy neuvidí). To je zároveň potvrzení, že mezera
+je reálná, i riziko, že si okrajové chování Lichess DOM musíme ověřit sami.
+
+---
+
+## 9. Rizika
+
+| Riziko | Dopad | Mitigace |
+|---|---|---|
+| ID se ztratí zavřením tabu | hra nevratně pryč | staging při načtení, ne při konci |
+| Analýza > 30 s | pád synchronního requestu | job + polling (§4) |
+| SW usne mezi polly | ztracený výsledek | `job_id` v `chrome.storage`, resume |
+| DOM selektor pro konec hry se změní | panel se neukáže | fallback: tlačítko je vždy dostupné, jen bez auto-detekce |
+| Orientace boardu přečtená špatně | report z pohledu soupeře | dvě tlačítka jako fallback, `both` jako poslední |
+| Cizí web posílá POST na localhost | zneužití pipeline | token + Origin allowlist |
+| Dvojí klik | dvě analýzy | fronta + dedup |
+| Lichess omezí export anonymních her | celý koncept padá | ověřeno dnes (§2); při změně se rozbije jen fetch, ne bridge |
+
+---
+
+## 10. Multiplatformní realita
+
+| Cíl | Stav |
+|---|---|
+| Windows / macOS / Linux | bridge bez změn, liší se jen cesta ke Stockfish |
+| Chrome, Edge, Brave | MV3 nativně |
+| Firefox 109+ | MV3, stejný kód, jiný manifest klíč |
+| Safari (macOS, iOS) | konverze přes `safari-web-extension-converter` |
+| Chrome na Androidu | **nelze** — extension se nespustí |
+
+„Univerzální" tedy reálně znamená desktop ve třech OS plus Safari na iOS.
+Mobilní Chrome potřebuje jinou architekturu (share-sheet do companion app),
+což je mimo tento plán.
+
+---
+
+## 11. Mimo rozsah
+
+- Automatická analýza bez kliknutí (privacy a zbytečné zatížení).
+- Změny schémat, detektoru, promptů — add-on je pouze rozhraní.
+- Cloud, synchronizace mezi zařízeními.
+- Hromadná analýza rated her (tu už řeší poller / cross-game tooly).
+- LLM narativ jako default.
+
+---
+
+## 12. Návrh rozhodnutí (k potvrzení, neregistrováno)
+
+**D49 (návrh):** Browser add-on je kanonická cesta zachycení anonymních her.
+Bridge je výhradně localhost, chráněný tokenem a Origin allowlistem. ID se
+stageuje při načtení hry, ne při konci. Add-on nemění žádné schéma
+(compact `2.9`, detailed `1.2`, `game_full 1.0`) ani chování pipeline.
+
+Registrace do `AUDIT_INTEGRATION` proběhne až po schválení, aby nevznikl
+decision bez implementace.
+
+---
+
+## 13. Zdroje
+
+- Chrome native messaging — registr, per-OS cesty, 1MB limit, `allowed_origins`:
+  https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging
+- Chrome service worker lifecycle — 30 s idle, 30 s fetch, 5 min request:
+  https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/lifecycle
+- Chrome downloads API — `download`, `filename`, `conflictAction`:
+  https://developer.chrome.com/docs/extensions/reference/api/downloads
+- Zotero Connector — lokální HTTP server na portu 23119, komunikaci iniciuje
+  výhradně connector:
+  https://github.com/zotero/zotero-connectors
+- Lichess export PGN podle ID (ověřeno empiricky, §2):
+  https://lichess.org/game/export/{gameId}
