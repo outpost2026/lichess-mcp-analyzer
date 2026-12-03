@@ -90,7 +90,7 @@ Autorizace: hlavička `X-Bridge-Token`. Origin musí být v allowlistu.
 ### `GET /health`
 
 ```json
-{"ok": true, "version": "0.1.0", "busy": false, "queue": 0, "engine": "ok"}
+{"ok": true, "version": "0.2.0", "busy": false, "queue": 0, "engine": "ok"}
 ```
 
 Používá extension při startu panelu. `engine: "missing"` znamená, že Stockfish
@@ -123,11 +123,38 @@ Odpovědi:
 ```json
 {"state": "queued|running|done|error",
  "result": {"game_id": "...", "file": "single_game_abcd1234_20261203_101500.json",
-            "bytes": 33727, "elapsed_s": 32.3, "color": "white", "llm": false},
+            "bytes": 33727, "elapsed_s": 32.3, "color": "white", "llm": false,
+            "card": {"white": {"game_id": "abcd1234", "color": "white",
+                               "result": "1-0", "acpl": 74.1, "accuracy": 90.2,
+                               "phases": {"opening": [34.7, 2]},
+                               "flags": {"total": 8, "blunder": 1, "mistake": 2,
+                                         "inaccuracy": 5},
+                               "top_error": {"ply": 31, "move": "O-O-O",
+                                             "class": "blunder", "cp_loss": 900,
+                                             "best": "Qxf7+"}}}},
  "error": null}
 ```
 
+`card` je odvozený z `compact` (žádné nové schéma) a posílá se i u dedup
+odpovědi, aby se karta zobrazila i pro už analyzovanou hru. Klíč je barva;
+u `both` jsou v kartě dvě položky.
+
 Polling každé 2 s. `done` je terminální, `error` nese `code` + `message`.
+
+### `GET /games/{game_id}/timeline`
+
+Sestaví `game_full` 1.0 z `data/game_cache/` a vrátí ho celý. Nic se
+neukládá do `data/reports/` a schéma se nemění. Teplá cache = jen merge
+(měřeno 1,15 s včetně startu subprocessu); druhé volání v rámci 300 s jde
+z paměti bridge (měřeno 0,046 s). Studená cache dopočítá chybějící
+perspektivu normální analýzou.
+
+| Parametr | Význam |
+|---|---|
+| `?refresh=1` | obejde paměťovou cache bridge a merge zopakuje |
+| token | `X-Bridge-Token` nebo `?token=` (stejný jako u ostatních endpointů) |
+
+`400` neplatné ID, `401` token, `502` pipeline selhala (timeout / žádný JSON).
 
 ### `GET /files/{name}`
 
@@ -139,9 +166,10 @@ stažení; soubor už leží v `data/reports/`. `404` mimo tento adresář.
 - Jeden worker, FIFO, jeden Stockfish. Dvě kliknutí = dva joby za sebou,
   nikdy paralelně.
 - Subprocess timeout 900 s; překročení = `error: {"code": "timeout"}`.
-- Dedup: pokud `data/reports/` obsahuje `single_game_<id>_*.json` a `force`
-  není `true`, vrací se `dedup` a nic se nespouští. Chrání před dvojím
-  placením stejné analýzy.
+- Dedup: report se použije jen tehdy, když skutečně odpovídá dotazu — musí
+  obsahovat požadovanou perspektivu (`white`/`black`/`both`) a při `llm: true`
+  nesmí být deterministický fallback. Jinak se spustí nová analýza. `force`
+  dedup vypne úplně.
 
 ---
 
@@ -152,8 +180,12 @@ extension/
   manifest.json     MV3, pinned key (stabilní ID)
   background.js     token, POST, polling, downloads, resume po restartu SW
   content.js        staging ID, panel, detekce konce hry
+  card.js           renderer karty (panel i popup)
+  card.css
   panel.css
-  options.html      vložení tokenu, volba default barvy
+  popup.html/js     rychlé spuštění, karta, W/L/D, odkaz na křivku
+  report.html/js    křivka hry z `game_full` 1.0
+  options.html/js   vložení tokenu, volba default barvy
   icons/
 ```
 
@@ -173,6 +205,14 @@ extension/
    polling obnoví. SW může kdykoli zemřít, fronta žije v bridge.
 5. **Bridge neběží.** `fetch` selže → panel zobrazí přesný příkaz pro start,
    ne obecné „chyba".
+6. **Karta.** `done` i `dedup` nesou `result.card`; panel i popup ho vykreslí
+   (`card.js`) — verdikt, accuracy, ACPL, fáze, počty chyb, nejhorší tah.
+7. **Křivka.** Popup/panel pošle `openReport` → nový tab s `report.html`,
+   ten si vyžádá `GET /games/{id}/timeline` přes service worker a vykreslí
+   SVG (White POV, markery chyb, seznam chyb, detail s FEN).
+8. **Počítadlo.** Po každém `done` se do `chrome.storage.local` (`games`,
+   max 200) zapíše řádek z karty. W/L/D se počítá jen z her, kde je známá
+   strana; u `both` ji report neříká, takže se hra přeskočí a popup to napíše.
 
 **Volba formátu:** panel nenabízí compact/full. Vždy `--format both`, rozhodnutí
 až při injektáži — je zdarma (§2, řádek 4).
@@ -321,8 +361,8 @@ decision bez implementace.
 | Fáze | Stav | Důkaz |
 |---|---|---|
 | 0 | hotovo | §2, měření na této stanici |
-| 1 | hotovo | `scripts/bridge.py`, 26 testů v `tests/test_bridge.py` |
-| 2 | hotovo | `extension/` (manifest, background, content, panel, options) |
+| 1 | hotovo | `scripts/bridge.py`, 38 testů v `tests/test_bridge.py` |
+| 2 | hotovo | `extension/` (manifest, background, content, card, popup, report, options) |
 
 **Fáze 1 — akceptace end-to-end** (bridge na portu 8799, hra `y4pD79fZ`):
 
@@ -351,6 +391,41 @@ Analýza `VS5sTzCF` (obě perspektivy) doběhla za 21,2 s, 63 167 B.
 **Co zůstává neověřené:** `downloads.download`, vstřikování do už otevřeného
 tabu a DOM selektory pro konec hry lze ověřit jen v reálném prohlížeči —
 unit testy je nepokryjí. První anonymní hra je zároveň jejich testem.
+
+### 13.1 v0.2.0 — karta, timeline, křivka (2026-12-03)
+
+| Vrstva | Co přibylo | Důkaz |
+|---|---|---|
+| Bridge | `result.card` z `compact`; `GET /games/{id}/timeline`; dedup podle perspektivy a LLM | `tests/test_bridge.py` 38/38 |
+| Karta | `extension/card.js` + `card.css`, používá panel i popup | render ověřen v Chromiu, 0 chyb v konzoli |
+| Popup | karta, W/L/D z `chrome.storage` (`games`), tlačítko *Křivka* | render ověřen, 5 karet / 3 verdikty |
+| Křivka | `extension/report.html` + `report.js`, SVG z `game_full` 1.0 | 36/36 půltahů, 13 markerů, 0 chyb v konzoli |
+
+**Naměřené hodnoty timeline** (hra `hLnnZADe`, obě perspektivy v cache):
+
+| Volání | Čas | Výsledek |
+|---|---:|---|
+| první (start subprocessu + merge) | 1,15 s | 36/36 plies, `status: complete`, 21 163 B |
+| druhé (paměťová cache bridge, TTL 300 s) | 0,046 s | stejný payload |
+
+Studená cache není znovu měřená: podle §2 stojí jedna perspektiva 32,3 s,
+obě 65,8 s, takže první otevření křivky u neanalyzované hry trvá v tom řádu.
+`/timeline` běží mimo job frontu, ale cold merge serializuje zámek bridge —
+dvojklik na *Křivku* nespustí dvě analýzy; druhé volání počká a pak už jen
+přečte paměťovou cache. Fronta jobů tím ale není blokovaná.
+
+**Karta — pravidla, která nejsou vidět z kódu:**
+
+- Fáze s nulovým počtem tahů se nevykresluje (`endgame: [0.0, 0]` by jinak
+  ukázal nulový ACPL jako reálné číslo).
+- U `both` karta obsahuje obě barvy a popup je vykreslí obě; počítadlo W/L/D
+  takovou hru přeskočí, protože report neříká, za kterou stranu uživatel hrál.
+- Karta se posílá i u dedup odpovědi, takže druhé kliknutí není prázdné.
+
+**Co zůstává neověřené:** skutečné načtení `report.html` jako extension stránky
+(vyžaduje reload rozšíření v `chrome://extensions`) a vzhled karty v panelu na
+živé lichess stránce. Obojí je statické HTML/CSS bez síťové logiky, takže riziko
+je v rozvržení, ne v datech.
 
 ## 14. Zdroje
 

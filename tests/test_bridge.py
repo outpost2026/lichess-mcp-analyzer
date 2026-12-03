@@ -29,9 +29,67 @@ from scripts.bridge import (  # noqa: E402  (sys.path must be set first)
 TOKEN = "test-token"
 
 
+def _block(game_id, color, llm):
+    return {
+        "compact": {
+            "v": "2.9",
+            "game": {
+                "id": game_id,
+                "color": color,
+                "result": "1-0",
+                "opening": "Test Opening",
+                "tc": "180+2",
+                "date": "2026-12-03",
+            },
+            "summary": {
+                "acpl": 20.0,
+                "acc": 97.0,
+                "phases": {
+                    "opening": [10.0, 5],
+                    "middlegame": [30.0, 5],
+                    "endgame": [None, 0],
+                },
+            },
+            "flags": [
+                {"ply": 9, "move": "d4", "class": "inaccuracy", "cp": 60, "best": "Ne5"},
+                {"ply": 15, "move": "h3", "class": "blunder", "cp": 400, "best": "Qd2"},
+            ],
+            "patterns": [],
+            "llm": {
+                "status": "ok" if llm else "degraded",
+                "provider": "test" if llm else "deterministic",
+                "reason": None if llm else "llm_disabled",
+            },
+        },
+        "detailed": {
+            "schema_version": "1.2",
+            "pipeline": {
+                "analysis": "complete",
+                "coaching": "llm" if llm else "deterministic_fallback",
+            },
+        },
+    }
+
+
+def _payload(game_id, color, llm):
+    if color == "both":
+        return {
+            "white": _block(game_id, "white", llm),
+            "black": _block(game_id, "black", llm),
+        }
+    return _block(game_id, color, llm)
+
+
+def _write_report(directory, game_id, color="white", llm=False, stamp="20260101_000000"):
+    name = f"single_game_{game_id}_{stamp}.json"
+    with open(os.path.join(str(directory), name), "w", encoding="utf-8") as fh:
+        json.dump(_payload(game_id, color, llm), fh)
+    return name
+
+
 def _fake_runner(game_id, color, llm, out_path):
     with open(out_path, "w", encoding="utf-8") as fh:
-        json.dump({"game": game_id, "color": color, "llm": llm}, fh)
+        json.dump(_payload(game_id, color, llm), fh)
     return {
         "file": os.path.basename(out_path),
         "bytes": os.path.getsize(out_path),
@@ -39,20 +97,43 @@ def _fake_runner(game_id, color, llm, out_path):
     }
 
 
+def _fake_timeline(game_id):
+    return {
+        "schema": "game_full",
+        "v": "1.0",
+        "pov": "white",
+        "game": {"id": game_id},
+        "status": "complete",
+        "plies": [],
+    }
+
+
 @pytest.fixture
 def bridge(tmp_path):
+    calls: list[str] = []
+
+    def timeline_runner(game_id):
+        calls.append(game_id)
+        return _fake_timeline(game_id)
+
     server = BridgeServer(
         ("127.0.0.1", 0),
         token=TOKEN,
         reports_dir=str(tmp_path),
         runner=_fake_runner,
+        timeline_runner=timeline_runner,
     )
     thread = threading.Thread(
         target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
     )
     thread.start()
     host, port = server.server_address[:2]
-    yield {"base": f"http://{host}:{port}", "dir": str(tmp_path), "server": server}
+    yield {
+        "base": f"http://{host}:{port}",
+        "dir": str(tmp_path),
+        "server": server,
+        "timeline_calls": calls,
+    }
     server.shutdown()
     server.server_close()
 
@@ -197,7 +278,7 @@ def test_job_runs_and_file_is_served(bridge):
 
     status, body, headers = call(bridge["base"], f"/files/{result['file']}?token={TOKEN}")
     assert status == 200
-    assert body["game"] == "abcd1234"
+    assert body["compact"]["game"]["id"] == "abcd1234"
     assert "attachment" in headers.get("Content-Disposition", "")
 
 
@@ -291,6 +372,207 @@ def test_force_bypasses_dedup(bridge):
     assert status == 202
     assert payload["dedup"] is None
     assert payload["job_id"]
+
+
+def test_dedup_respects_perspective(bridge):
+    name = _write_report(bridge["dir"], "abcd1234", "white")
+
+    status, payload, _ = call(
+        bridge["base"],
+        "/jobs",
+        method="POST",
+        body={"game_id": "abcd1234", "color": "black"},
+        token=TOKEN,
+    )
+    assert status == 202
+    assert payload["dedup"] is None, "a white report must not answer a black request"
+    assert payload["job_id"]
+    wait_done(bridge["base"], payload["job_id"])
+
+    status, payload, _ = call(
+        bridge["base"],
+        "/jobs",
+        method="POST",
+        body={"game_id": "abcd1234", "color": "white"},
+        token=TOKEN,
+    )
+    assert status == 202
+    assert payload["dedup"] == name
+
+
+def test_dedup_requires_both_colours(bridge):
+    _write_report(bridge["dir"], "abcd1234", "white")
+
+    status, payload, _ = call(
+        bridge["base"],
+        "/jobs",
+        method="POST",
+        body={"game_id": "abcd1234", "color": "both"},
+        token=TOKEN,
+    )
+    assert status == 202
+    assert payload["dedup"] is None
+
+
+def test_dedup_respects_llm_flag(bridge):
+    name = _write_report(bridge["dir"], "abcd1234", "white", llm=False)
+
+    status, payload, _ = call(
+        bridge["base"],
+        "/jobs",
+        method="POST",
+        body={"game_id": "abcd1234", "color": "white", "llm": False},
+        token=TOKEN,
+    )
+    assert status == 202
+    assert payload["dedup"] == name
+
+    status, payload, _ = call(
+        bridge["base"],
+        "/jobs",
+        method="POST",
+        body={"game_id": "abcd1234", "color": "white", "llm": True},
+        token=TOKEN,
+    )
+    assert status == 202
+    assert payload["dedup"] is None, "a deterministic report must not answer an LLM request"
+
+
+# --------------------------------------------------------------------------- #
+# card
+# --------------------------------------------------------------------------- #
+
+
+def test_job_result_contains_card(bridge):
+    status, created, _ = call(
+        bridge["base"],
+        "/jobs",
+        method="POST",
+        body={"game_id": "abcd1234", "color": "white"},
+        token=TOKEN,
+    )
+    assert status == 202
+    result = wait_done(bridge["base"], created["job_id"])["result"]
+    card = result["card"]["white"]
+    assert card["game_id"] == "abcd1234"
+    assert card["accuracy"] == 97.0
+    assert card["acpl"] == 20.0
+    assert card["phases"]["opening"] == [10.0, 5]
+    assert "endgame" not in card["phases"], "a phase with zero moves has no rating"
+    assert card["flags"] == {"total": 2, "blunder": 1, "mistake": 0, "inaccuracy": 1}
+    assert card["top_error"]["move"] == "h3"
+    assert card["top_error"]["cp_loss"] == 400
+
+
+def test_both_card_has_two_perspectives(bridge):
+    status, created, _ = call(
+        bridge["base"],
+        "/jobs",
+        method="POST",
+        body={"game_id": "abcd1234", "color": "both"},
+        token=TOKEN,
+    )
+    assert status == 202
+    card = wait_done(bridge["base"], created["job_id"])["result"]["card"]
+    assert set(card) == {"white", "black"}
+
+
+def test_dedup_response_contains_card(bridge):
+    _write_report(bridge["dir"], "abcd1234", "white")
+    status, payload, _ = call(
+        bridge["base"],
+        "/jobs",
+        method="POST",
+        body={"game_id": "abcd1234", "color": "white"},
+        token=TOKEN,
+    )
+    assert status == 202
+    assert payload["result"]["card"]["white"]["acpl"] == 20.0
+
+
+# --------------------------------------------------------------------------- #
+# timeline
+# --------------------------------------------------------------------------- #
+
+
+def test_timeline_requires_token(bridge):
+    status, payload, _ = call(bridge["base"], "/games/abcd1234/timeline")
+    assert status == 401
+    assert payload["error"] == "unauthorized"
+
+
+def test_timeline_rejects_invalid_id(bridge):
+    status, payload, _ = call(bridge["base"], f"/games/short/timeline?token={TOKEN}")
+    assert status == 400
+    assert payload["error"] == "invalid_game_id"
+
+
+def test_timeline_returns_payload_and_caches(bridge):
+    url = f"/games/abcd1234/timeline?token={TOKEN}"
+    status, payload, _ = call(bridge["base"], url)
+    assert status == 200
+    assert payload["schema"] == "game_full"
+    assert payload["game"]["id"] == "abcd1234"
+
+    status, payload, _ = call(bridge["base"], url)
+    assert status == 200
+    assert bridge["timeline_calls"] == ["abcd1234"], "second call must hit the cache"
+
+
+def test_timeline_refresh_bypasses_cache(bridge):
+    url = f"/games/abcd1234/timeline?token={TOKEN}"
+    call(bridge["base"], url)
+    call(bridge["base"], url + "&refresh=1")
+    assert bridge["timeline_calls"] == ["abcd1234", "abcd1234"]
+
+
+def test_timeline_cold_runs_are_serialised(tmp_path):
+    calls: list[float] = []
+    lock = threading.Lock()
+
+    def slow_runner(game_id):
+        with lock:
+            calls.append(time.time())
+        time.sleep(0.2)
+        return _fake_timeline(game_id)
+
+    server = BridgeServer(
+        ("127.0.0.1", 0),
+        token=TOKEN,
+        reports_dir=str(tmp_path),
+        runner=_fake_runner,
+        timeline_runner=slow_runner,
+    )
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+    )
+    thread.start()
+    host, port = server.server_address[:2]
+    base = f"http://{host}:{port}"
+    url = f"{base}/games/abcd1234/timeline?token={TOKEN}"
+    results: list[int] = []
+
+    def hit():
+        request = urllib.request.Request(url, headers={"X-Bridge-Token": TOKEN})
+        with urllib.request.urlopen(request, timeout=10) as response:
+            results.append(response.status)
+
+    try:
+        threads = [threading.Thread(target=hit) for _ in range(2)]
+        for item in threads:
+            item.start()
+        for item in threads:
+            item.join(10)
+        assert results == [200, 200]
+        assert len(calls) == 1, "double click must not start two cold merges"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_timeline_unknown_route_is_404(bridge):
+    status, payload, _ = call(bridge["base"], f"/games/abcd1234/other?token={TOKEN}")
+    assert status == 404
 
 
 def test_files_requires_token(bridge):

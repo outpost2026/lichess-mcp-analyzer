@@ -47,18 +47,60 @@ async function ensureDownload(file) {
   if (seen[key]) {
     return false;
   }
-  await chrome.storage.local.set({ [key]: true });
   const { bridgeToken, bridgePort } = await settings();
   const url =
     `${baseUrl(bridgePort)}/files/${encodeURIComponent(file)}` +
     `?token=${encodeURIComponent(bridgeToken)}`;
+  // Mark only after the download was accepted; a failed call must be retryable.
   await chrome.downloads.download({
     url,
     filename: `chess/${file}`,
     conflictAction: "uniquify",
     saveAs: false,
   });
+  await chrome.storage.local.set({ [key]: true });
   return true;
+}
+
+// One row per analysed game, derived from the card. `side` is the colour the
+// user played; for `both` the report does not say, so it stays null and the
+// W/L/D counter skips the game instead of guessing.
+async function recordGame(file, cards) {
+  if (!file || !cards) return;
+  const { games = [] } = await chrome.storage.local.get({ games: [] });
+  if (games.some((game) => game.file === file)) return;
+  const entries = Object.entries(cards).filter(([, card]) => card && card.game_id);
+  if (!entries.length) return;
+  const sides = entries.map(([color]) => color);
+  const results = [...new Set(entries.map(([, card]) => card.result).filter(Boolean))];
+  const only = entries.length === 1 ? entries[0][1] : null;
+  games.unshift({
+    file,
+    id: entries[0][1].game_id,
+    sides,
+    side: only ? sides[0] : null,
+    result: results.length === 1 ? results[0] : null,
+    acpl: only ? only.acpl : null,
+    accuracy: only ? only.accuracy : null,
+    opening: entries[0][1].opening || null,
+    tc: entries[0][1].tc || null,
+    ts: Date.now(),
+  });
+  await chrome.storage.local.set({ games: games.slice(0, 200) });
+}
+
+async function timeline({ gameId, refresh }) {
+  if (!/^[A-Za-z0-9]{8}$/.test(gameId || "")) {
+    throw new Error("Neplatné ID hry.");
+  }
+  return api(`/games/${gameId}/timeline${refresh ? "?refresh=1" : ""}`);
+}
+
+async function openReport({ gameId }) {
+  const url = chrome.runtime.getURL(
+    `report.html?game=${encodeURIComponent(gameId || "")}`
+  );
+  await chrome.tabs.create({ url });
 }
 
 // Active jobs survive popup closes; the page panel and the popup both poll.
@@ -83,7 +125,8 @@ async function analyze({ gameId, color, llm }) {
   if (created.dedup) {
     const file = created.result?.file || created.dedup;
     await ensureDownload(file);
-    return { state: "done", file, dedup: true };
+    await recordGame(file, created.result?.card);
+    return { state: "done", file, dedup: true, card: created.result?.card || null };
   }
   await trackAdd({ jobId: created.job_id, gameId, color, llm, started: Date.now() });
   return { state: created.state, jobId: created.job_id };
@@ -94,12 +137,18 @@ async function status({ jobId }) {
   if (job.state === "done") {
     if (job.result?.file) {
       job.downloaded = await ensureDownload(job.result.file);
+      await recordGame(job.result.file, job.result.card);
     }
     await trackRemove(jobId);
   } else if (job.state === "error") {
     await trackRemove(jobId);
   }
   return job;
+}
+
+async function games() {
+  const { games: rows = [] } = await chrome.storage.local.get({ games: [] });
+  return rows;
 }
 
 async function jobs() {
@@ -113,6 +162,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     analyze: () => analyze(message),
     status: () => status(message),
     jobs: () => jobs(),
+    games: () => games(),
+    timeline: () => timeline(message),
+    openReport: () => openReport(message),
     settings: async () => {
       const { bridgePort, bridgeToken, defaultColor, defaultLlm } = await settings();
       return { bridgePort, hasToken: Boolean(bridgeToken), defaultColor, defaultLlm };

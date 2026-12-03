@@ -1,10 +1,11 @@
 // Popup: reads the game ID from the active tab, injects the content script
 // into tabs that were open before the extension was loaded, and starts one
-// analysis. The page panel keeps showing progress too.
+// analysis. It also shows the last card, the W/L/D tally and a link to the
+// game curve.
 
 const $ = (id) => document.getElementById(id);
 
-let state = { tabId: null, gameId: null, jobId: null, polling: false };
+let state = { tabId: null, gameId: null, side: null, jobId: null, polling: false };
 
 function setStatus(text, kind) {
   const el = $("status");
@@ -22,6 +23,59 @@ function setGame(gameId) {
     el.className = "empty";
   }
   $("run").disabled = !gameId;
+  $("curve").disabled = !gameId;
+  if (!gameId) $("card").textContent = "";
+}
+
+function showCard(cards) {
+  const slot = $("card");
+  if (!cards) {
+    slot.textContent = "";
+    return;
+  }
+  const keys = Object.keys(cards);
+  state.side = keys.length === 1 ? keys[0] : state.side;
+  window.LcbCard.renderList(slot, cards, state.side);
+}
+
+function tally(rows) {
+  const out = { total: rows.length, known: 0, win: 0, loss: 0, draw: 0 };
+  for (const row of rows) {
+    if (!row.side || !row.result) continue;
+    out.known += 1;
+    if (row.result === "1/2-1/2" || row.result === "½-½") out.draw += 1;
+    else if ((row.side === "white") === (row.result === "1-0")) out.win += 1;
+    else out.loss += 1;
+  }
+  return out;
+}
+
+async function renderStats() {
+  const response = await chrome.runtime.sendMessage({ type: "games" });
+  if (!response?.ok) return;
+  const rows = response.data || [];
+  const t = tally(rows);
+  const el = $("stats");
+  el.textContent = "";
+  if (!t.total) {
+    el.textContent = "zatím žádná analyzovaná hra";
+    return;
+  }
+  el.append("analyzováno ");
+  const total = document.createElement("b");
+  total.textContent = String(t.total);
+  el.append(total);
+  if (t.known) {
+    el.append(" · ");
+    const record = document.createElement("b");
+    record.textContent = `${t.win}–${t.loss}–${t.draw}`;
+    el.append(record, " (V–P–R)");
+    if (t.total > t.known) {
+      el.append(` · ${t.total - t.known}× bez známé strany`);
+    }
+  } else {
+    el.append(" · strana neznámá (analýza obou barev)");
+  }
 }
 
 async function activeTab() {
@@ -38,8 +92,11 @@ function ping(tabId) {
 }
 
 async function inject(tabId) {
-  await chrome.scripting.insertCSS({ target: { tabId }, files: ["panel.css"] });
-  await chrome.scripting.executeScript({ target: { tabId }, files: ["content.js"] });
+  await chrome.scripting.insertCSS({ target: { tabId }, files: ["panel.css", "card.css"] });
+  await chrome.scripting.executeScript({
+    target: { tabId },
+    files: ["card.js", "content.js"],
+  });
 }
 
 // A tab opened before "Load unpacked" has no content script until it reloads.
@@ -94,8 +151,10 @@ async function start() {
   if (settings?.ok) {
     const { hasToken, defaultLlm, defaultColor } = settings.data;
     $("llm").checked = Boolean(defaultLlm);
-    if (["white", "black", "both"].includes(defaultColor)) {
-      $("color").value = defaultColor;
+    const preferred =
+      defaultColor === "auto" ? answer.color || "both" : defaultColor;
+    if (["white", "black", "both"].includes(preferred)) {
+      $("color").value = preferred;
     }
     if (!hasToken) {
       setStatus("Token není uložený — otevři Nastavení.", "error");
@@ -118,6 +177,7 @@ async function poll(jobId) {
     if (job.state === "running") {
       setStatus("Analýza běží…", "");
     } else if (job.state === "done") {
+      showCard(job.result?.card);
       setStatus("Hotovo: " + job.result.file, "ok");
       break;
     } else if (job.state === "error") {
@@ -128,6 +188,7 @@ async function poll(jobId) {
   state.polling = false;
   state.jobId = null;
   $("run").disabled = !state.gameId;
+  renderStats();
 }
 
 async function resume() {
@@ -161,8 +222,10 @@ async function run() {
     return;
   }
   if (response.data.state === "done") {
+    showCard(response.data.card);
     setStatus("Hotovo (už analyzováno): " + response.data.file, "ok");
     $("run").disabled = false;
+    renderStats();
     return;
   }
   state.jobId = response.data.jobId;
@@ -170,5 +233,8 @@ async function run() {
 }
 
 $("run").addEventListener("click", run);
+$("curve").addEventListener("click", () => {
+  if (state.gameId) chrome.runtime.sendMessage({ type: "openReport", gameId: state.gameId });
+});
 $("options").addEventListener("click", () => chrome.runtime.openOptionsPage());
-start().then(resume);
+start().then(renderStats).then(resume);

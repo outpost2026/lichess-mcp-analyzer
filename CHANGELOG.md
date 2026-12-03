@@ -27,6 +27,32 @@ ani runtime kontraktu.**
 - Gates nezměněny (naposledy ověřeno u [2.9]: pytest 571 passed / 18 deselected,
   Ruff clean, mypy 0/74, verify 11/11).
 
+## [ADDON-03] - 2026-12-03
+
+Karta a křivka nad hotovou analýzou. **Žádná změna schémat** (compact 2.9,
+detailed 1.2, cross-game 1.4, `game_full` 1.0) — karta je výběr polí
+z `compact`, křivka je existující `game_full` 1.0.
+
+- **Bridge `result.card`:** `_card_from_compact()` vybere verdikt, accuracy,
+  ACPL, fáze, počty chyb a nejhorší tah; posílá se u `done` i u `dedup`.
+  Fáze s nulovým počtem tahů se vynechává.
+- **Bridge `GET /games/{id}/timeline`:** sestaví `game_full` 1.0 z
+  `data/game_cache/` bez zápisu do `data/reports/`; paměťová cache 300 s,
+  cold merge serializovaný zámkem. Měřeno na `hLnnZADe`: 1,15 s první volání
+  (36/36 plies, 21 163 B), 0,046 s druhé.
+- **Dedup podle dotazu:** report se použije jen tehdy, když obsahuje
+  požadovanou perspektivu a při `llm: true` není deterministický fallback.
+  Dřív bílý report odpovídal i na černý dotaz.
+- **Extension `card.js`/`card.css`:** jeden renderer pro panel i popup;
+  W/L/D verdikt z `game.result` + perspektivy, české plurály u počtů chyb.
+- **Popup:** karta, počítadlo W/L/D z `chrome.storage.local` (`games`, max 200),
+  tlačítko *Křivka*; `defaultColor: auto` se řeší z orientace desky.
+- **`report.html`/`report.js`:** SVG křivka White POV, markery chyb, seznam
+  chyb, detail s FEN a odkazem na Lichess; bez knihoven a bez tokenu.
+- **Ověření:** bridge 38 testů; render karty i grafu v Chromiu bez chyb
+  v konzoli (5 karet, 36/36 půltahů, 13 markerů). Gates: pytest 635 passed /
+  18 deselected, Ruff clean, mypy 0/75.
+
 ## [ADDON-02] - 2026-12-03
 
 Oprava prvního reálného nasazení: tlačítko v prohlížeči otevíralo jen

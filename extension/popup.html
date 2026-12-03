@@ -2,12 +2,13 @@
 <html lang="cs">
   <head>
     <meta charset="utf-8" />
+    <link rel="stylesheet" href="card.css" />
     <style>
       :root {
         color-scheme: dark;
       }
       body {
-        width: 268px;
+        width: 288px;
         margin: 0;
         padding: 12px;
         background: #1b1b1b;
@@ -32,6 +33,38 @@
       }
       #game.empty {
         color: #d8c07a;
+      }
+      #stats {
+        margin: 2px 0 6px;
+        font-size: 11px;
+        color: #9a9a9a;
+      }
+      #stats b {
+        color: #d8d8d8;
+        font-weight: 600;
+      }
+      .opts {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 2px;
+        font-size: 11px;
+        color: #9a9a9a;
+      }
+      .opts select {
+        flex: 1;
+        padding: 4px 5px;
+        border: 1px solid #333;
+        border-radius: 5px;
+        background: #111;
+        color: #ddd;
+        font: inherit;
+      }
+      .opts label {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        white-space: nowrap;
       }
       button {
         width: 100%;
@@ -72,9 +105,21 @@
   <body>
     <h1>Lichess Coach</h1>
     <code id="game" class="empty">hledám hru…</code>
+    <div id="stats"></div>
+    <div class="opts">
+      <select id="color" title="Perspektiva">
+        <option value="both">Obě barvy (2× čas)</option>
+        <option value="white">Bílý</option>
+        <option value="black">Černý</option>
+      </select>
+      <label><input id="llm" type="checkbox" /> LLM</label>
+    </div>
+    <div id="card"></div>
     <button id="run" type="button" disabled>Analyzovat</button>
+    <button id="curve" type="button" class="secondary" disabled>Křivka hry</button>
     <button id="options" type="button" class="secondary">Nastavení</button>
     <div id="status"></div>
+    <script src="card.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>

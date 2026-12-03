@@ -106,6 +106,12 @@
     ui.status.dataset.kind = kind || "";
   }
 
+  function showCard(cards) {
+    if (!ui) return;
+    ui.lastCards = cards || null;
+    window.LcbCard.renderList(ui.card, cards, ui.color.value);
+  }
+
   function buildPanel(gameId, settings) {
     const panel = document.createElement("div");
     panel.id = PANEL_ID;
@@ -157,13 +163,26 @@
     button.type = "button";
     button.textContent = "Analyzovat";
 
+    const curve = document.createElement("button");
+    curve.className = "lcb-curve";
+    curve.type = "button";
+    curve.textContent = "Křivka";
+    curve.title = "Otevřít graf výhry v průběhu hry";
+
+    const actions = document.createElement("div");
+    actions.className = "lcb-actions";
+    actions.append(button, curve);
+
     const status = document.createElement("div");
     status.className = "lcb-status";
 
-    panel.append(head, row, button, status);
+    const card = document.createElement("div");
+    card.className = "lcb-card-slot";
+
+    panel.append(head, row, actions, card, status);
     document.body.append(panel);
 
-    ui = { panel, color, llm, button, status, gameId };
+    ui = { panel, color, llm, button, curve, status, card, gameId, lastCards: null };
 
     close.addEventListener("click", () => {
       dismissedId = ui ? ui.gameId : gameId;
@@ -172,6 +191,18 @@
     });
 
     button.addEventListener("click", () => runAnalysis());
+
+    curve.addEventListener("click", () => {
+      send({ type: "openReport", gameId }).then((response) => {
+        if (!response.ok) setStatus("Křivka: " + response.error, "error");
+      });
+    });
+
+    color.addEventListener("change", () => {
+      if (ui && ui.lastCards) {
+        window.LcbCard.renderList(ui.card, ui.lastCards, ui.color.value);
+      }
+    });
 
     if (!detected) {
       setStatus("Barvu nelze přečíst z desky — zkontroluj výběr.", "warn");
@@ -187,6 +218,7 @@
     const { gameId, color, llm, button } = ui;
     busy = true;
     button.disabled = true;
+    showCard(null);
     setStatus("Spouštím…", "");
 
     const started = await send({
@@ -202,6 +234,7 @@
       return;
     }
     if (started.data.state === "done") {
+      showCard(started.data.card);
       setStatus(`Hotovo: ${started.data.file}`, "done");
       busy = false;
       button.disabled = false;
@@ -223,6 +256,7 @@
       if (job.state === "running") {
         setStatus("Analýza běží…", "");
       } else if (job.state === "done") {
+        showCard(job.result?.card);
         setStatus(`Hotovo: ${job.result.file}`, "done");
         break;
       } else if (job.state === "error") {
@@ -277,6 +311,7 @@
     if (message?.type === "ping") {
       sendResponse({
         gameId: detectGameId(),
+        color: detectColor(),
         hasPanel: Boolean(ui),
         path: location.pathname,
       });

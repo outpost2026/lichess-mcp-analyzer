@@ -30,6 +30,7 @@ import re
 import secrets
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -43,8 +44,9 @@ DATA_DIR = os.path.join(ROOT, "data")
 REPORTS_DIR = os.path.join(DATA_DIR, "reports")
 TOKEN_PATH = os.path.join(DATA_DIR, "bridge_token")
 COACH = os.path.join(ROOT, "scripts", "coach_single.py")
+COACH_FULL = os.path.join(ROOT, "scripts", "coach.py")
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 GAME_ID_RE = re.compile(r"^[A-Za-z0-9]{8}$")
 FILE_RE = re.compile(r"^[A-Za-z0-9._-]+\.json$")
 COLORS = ("white", "black", "both")
@@ -52,6 +54,8 @@ ALLOWED_ORIGINS = ("https://lichess.org", "https://www.lichess.org")
 EXTENSION_ORIGIN_PREFIX = "chrome-extension://"
 MAX_QUEUE = 20
 JOB_TIMEOUT_S = 900
+TIMELINE_TIMEOUT_S = 240
+TIMELINE_TTL_S = 300
 MAX_BODY_BYTES = 4096
 
 
@@ -148,8 +152,10 @@ def report_filename(game_id: str) -> str:
     return f"single_game_{game_id}_{stamp}.json"
 
 
-def find_existing(reports_dir: str, game_id: str) -> str | None:
-    """Newest existing report for this game, if any."""
+def find_existing(
+    reports_dir: str, game_id: str, color: str = "white", llm: bool = False
+) -> str | None:
+    """Newest existing report that actually covers the request."""
     if not os.path.isdir(reports_dir):
         return None
     prefix = f"single_game_{game_id}_"
@@ -158,9 +164,150 @@ def find_existing(reports_dir: str, game_id: str) -> str | None:
         for name in os.listdir(reports_dir)
         if name.startswith(prefix) and name.endswith(".json")
     ]
+    hits = [path for path in hits if covers_request(path, color, llm)]
     if not hits:
         return None
     return max(hits, key=os.path.getmtime)
+
+
+# --------------------------------------------------------------------------- #
+# card: the handful of numbers the panel shows right after a run
+# --------------------------------------------------------------------------- #
+
+PHASE_KEYS = ("opening", "middlegame", "endgame")
+CLASS_KEYS = ("blunder", "mistake", "inaccuracy")
+
+
+def _card_from_compact(compact: dict[str, Any]) -> dict[str, Any]:
+    """Reduce a compact payload to what the in-page card renders."""
+    game = compact.get("game") or {}
+    summary = compact.get("summary") or {}
+    phases = summary.get("phases") or {}
+    flags = compact.get("flags") or []
+    counts = dict.fromkeys(CLASS_KEYS, 0)
+    for flag in flags:
+        name = str(flag.get("class") or "")
+        if name in counts:
+            counts[name] += 1
+    measured_phases = {}
+    for key in PHASE_KEYS:
+        value = phases.get(key)
+        # [acpl, moves]; a phase with no moves has no rating and must not render.
+        if isinstance(value, (list, tuple)) and len(value) == 2 and (value[1] or 0) > 0:
+            measured_phases[key] = value
+    worst = None
+    if flags:
+        # compact flags carry the loss in "cp" (best_eval - eval_after)
+        top = max(flags, key=lambda f: float(f.get("cp") or 0))
+        worst = {
+            "ply": top.get("ply"),
+            "move": top.get("move"),
+            "class": top.get("class"),
+            "cp_loss": top.get("cp"),
+            "best": top.get("best"),
+        }
+        if top.get("why"):
+            worst["why"] = top["why"]
+    return {
+        "game_id": game.get("id"),
+        "color": game.get("color"),
+        "result": game.get("result"),
+        "opening": game.get("opening"),
+        "tc": game.get("tc"),
+        "date": game.get("date"),
+        "acpl": summary.get("acpl"),
+        "accuracy": summary.get("acc"),
+        "phases": measured_phases,
+        "flags": {"total": len(flags), **counts},
+        "top_error": worst,
+        "patterns": len(compact.get("patterns") or []),
+    }
+
+
+def build_card(path: str) -> dict[str, Any] | None:
+    """Card keyed by colour, so `both` files return two entries.
+
+    Returns None when the file is unreadable or not a coaching payload; the
+    job must still succeed because the report itself is valid.
+    """
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(doc, dict):
+        return None
+    if "compact" in doc:
+        card = _card_from_compact(doc["compact"])
+        return {str(card.get("color") or "white"): card}
+    cards = {}
+    for color in ("white", "black"):
+        block = doc.get(color)
+        if isinstance(block, dict) and isinstance(block.get("compact"), dict):
+            cards[color] = _card_from_compact(block["compact"])
+    return cards or None
+
+
+def _perspectives(doc: dict[str, Any]) -> set[str] | None:
+    """Which colours a report actually contains. None = unrecognised layout."""
+    if "compact" in doc:
+        color = (doc.get("compact") or {}).get("game", {}).get("color")
+        return {str(color)} if color else None
+    found = {
+        color
+        for color in ("white", "black")
+        if isinstance(doc.get(color), dict) and "compact" in doc[color]
+    }
+    return found or None
+
+
+def _llm_disabled(doc: dict[str, Any]) -> bool:
+    if "compact" in doc:
+        blocks = [doc["compact"]]
+    else:
+        blocks = [
+            doc[color]["compact"]
+            for color in ("white", "black")
+            if isinstance(doc.get(color), dict) and "compact" in doc[color]
+        ]
+    for block in blocks:
+        llm = block.get("llm") or {}
+        if (
+            llm.get("provider") == "deterministic"
+            or llm.get("reason") == "llm_disabled"
+            or llm.get("status") == "degraded"
+        ):
+            return True
+    detailed = doc.get("detailed")
+    if isinstance(detailed, dict):
+        coaching = (detailed.get("pipeline") or {}).get("coaching")
+        if coaching == "deterministic_fallback":
+            return True
+    return False
+
+
+def covers_request(path: str, color: str, llm: bool) -> bool:
+    """Does this report answer the request, or is it a different perspective?
+
+    Dedup used to match on game id alone, so asking for black after a white
+    run returned the white file. The card made that visible, hence the check.
+    """
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, json.JSONDecodeError):
+        return False
+    if not isinstance(doc, dict):
+        return False
+    perspectives = _perspectives(doc)
+    if perspectives is None:
+        return True  # legacy payload: keep the old behaviour
+    if color == "both":
+        if not {"white", "black"} <= perspectives:
+            return False
+    elif color not in perspectives:
+        return False
+    return not (llm and _llm_disabled(doc))
 
 
 # --------------------------------------------------------------------------- #
@@ -214,6 +361,58 @@ def run_pipeline(
     }
 
 
+def run_timeline(game_id: str, timeout_s: int = TIMELINE_TIMEOUT_S) -> dict[str, Any]:
+    """Build `game_full` 1.0 from the cache and return it.
+
+    A cache hit costs ~1 s because no engine runs; a cold game pays the normal
+    analysis time. The caller caches the payload, this function does not.
+    """
+    fd, out_path = tempfile.mkstemp(prefix=f"timeline_{game_id}_", suffix=".json", dir=DATA_DIR)
+    os.close(fd)
+    cmd = [
+        sys.executable,
+        "-X",
+        "utf8",
+        COACH_FULL,
+        "--game-id",
+        game_id,
+        "--format",
+        "game-full",
+        "--quiet",
+        "--out",
+        out_path,
+    ]
+    try:
+        try:
+            proc = subprocess.run(
+                cmd,
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout_s,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise PipelineError("timeout", f"timeline exceeded {timeout_s} s") from exc
+        if proc.returncode not in (0, 2):
+            tail = (proc.stderr or proc.stdout or "").strip().splitlines()[-3:]
+            raise PipelineError("timeline_failed", " | ".join(tail) or "no output")
+        try:
+            with open(out_path, encoding="utf-8") as fh:
+                payload = json.load(fh)
+        except (OSError, json.JSONDecodeError) as exc:
+            raise PipelineError("no_output", "timeline produced no readable JSON") from exc
+    finally:
+        try:
+            os.unlink(out_path)
+        except OSError:
+            pass
+    if not isinstance(payload, dict):
+        raise PipelineError("no_output", "timeline payload is not an object")
+    return payload
+
+
 def worker_loop(store: JobStore, runner: Callable[..., dict[str, Any]], reports_dir: str) -> None:
     while True:
         job = store.next_job()
@@ -233,6 +432,7 @@ def worker_loop(store: JobStore, runner: Callable[..., dict[str, Any]], reports_
                     "color": request["color"],
                     "llm": request["llm"],
                     "elapsed_s": round(time.time() - started, 1),
+                    "card": build_card(out_path),
                     **meta,
                 },
             )
@@ -261,6 +461,7 @@ class BridgeServer(ThreadingHTTPServer):
         token: str,
         reports_dir: str = REPORTS_DIR,
         runner: Callable[..., dict[str, Any]] = run_pipeline,
+        timeline_runner: Callable[[str], dict[str, Any]] = run_timeline,
         max_queue: int = MAX_QUEUE,
         verbose: bool = False,
     ) -> None:
@@ -268,15 +469,43 @@ class BridgeServer(ThreadingHTTPServer):
         self.token = token
         self.reports_dir = reports_dir
         self.runner = runner
+        self.timeline_runner = timeline_runner
         self.store = JobStore(max_queue=max_queue)
         self.verbose = verbose
         self.started = time.time()
+        self._timeline_lock = threading.Lock()
+        self._timeline_run_lock = threading.Lock()
+        self._timeline_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._worker = threading.Thread(
             target=worker_loop,
             args=(self.store, self.runner, self.reports_dir),
             daemon=True,
         )
         self._worker.start()
+
+    def get_timeline(self, game_id: str, refresh: bool = False) -> dict[str, Any]:
+        """Cached `game_full` payload; a cache hit is free.
+
+        Runs outside the job queue, so one lock serialises cold merges:
+        double-clicking "curve" must not start two analyses.
+        """
+        now = time.time()
+        if not refresh:
+            with self._timeline_lock:
+                hit = self._timeline_cache.get(game_id)
+            if hit and now - hit[0] < TIMELINE_TTL_S:
+                return hit[1]
+        with self._timeline_run_lock:
+            # Another request may have finished while this one waited.
+            if not refresh:
+                with self._timeline_lock:
+                    hit = self._timeline_cache.get(game_id)
+                if hit and time.time() - hit[0] < TIMELINE_TTL_S:
+                    return hit[1]
+            payload = self.timeline_runner(game_id)
+            with self._timeline_lock:
+                self._timeline_cache[game_id] = (time.time(), payload)
+            return payload
 
 
 class BridgeHandler(BaseHTTPRequestHandler):
@@ -395,6 +624,23 @@ class BridgeHandler(BaseHTTPRequestHandler):
             )
             return
 
+        if path.startswith("/games/") and path.endswith("/timeline"):
+            if not self._token_ok(query):
+                self._json(401, {"error": "unauthorized"})
+                return
+            game_id = path[len("/games/") : -len("/timeline")].strip("/")
+            if not GAME_ID_RE.match(game_id):
+                self._json(400, {"error": "invalid_game_id", "detail": "expected 8 alphanumerics"})
+                return
+            refresh = (query.get("refresh") or ["0"])[0] not in ("0", "", "false", "False")
+            try:
+                payload = self.server.get_timeline(game_id, refresh=refresh)
+            except PipelineError as exc:
+                self._json(502, {"error": exc.code, "detail": str(exc)})
+                return
+            self._json(200, payload)
+            return
+
         if path.startswith("/files/"):
             if not self._token_ok(query):
                 self._json(401, {"error": "unauthorized"})
@@ -436,7 +682,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             self._json(400, {"error": "invalid_color", "detail": list(COLORS)})
             return
 
-        existing = None if force else find_existing(self.server.reports_dir, game_id)
+        existing = None if force else find_existing(self.server.reports_dir, game_id, color, llm)
         if existing:
             self._json(
                 202,
@@ -447,6 +693,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     "result": {
                         "file": os.path.basename(existing),
                         "bytes": os.path.getsize(existing),
+                        "card": build_card(existing),
                     },
                 },
             )

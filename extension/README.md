@@ -19,6 +19,25 @@ bridge (`scripts/bridge.py`). Funguje pro anonymní i rated hry, protože ID
 3. Klikni na ikonu rozšíření: popup ukáže ID, barvu a LLM; *Analyzovat*
    spustí analýzu. Stejné ovládání je i v panelu vpravo dole.
 4. JSON se uloží do `data/reports/` a zároveň se stáhne do `Downloads/chess/`.
+5. Po dokončení popup i panel ukážou kartu: verdikt, accuracy, ACPL, fáze,
+   počet chyb a nejhorší tah.
+6. *Křivka hry* otevře `report.html` s grafem výhry v průběhu partie,
+   seznamem chyb a detailem každého flagovaného tahu.
+
+## Karta a křivka
+
+Karta se počítá v bridge z `compact` bloku (`result.card`) a posílá se
+i u dedup odpovědi, takže se zobrazí i pro už analyzovanou hru.
+
+Křivka se bere z `game_full` 1.0 (`GET /games/{id}/timeline`). Bridge ho
+sestaví z `data/game_cache/`; pokud v cache chybí jedna perspektiva, dopočítá
+ji (studený start ~30 s, teplý ~1 s). Graf je vždy White POV a nic nového
+do schématu nepřidává.
+
+Popup drží počítadlo W/L/D v `chrome.storage.local` (klíč `games`, max 200).
+U analýzy `Obě` report neříká, za kterou barvu jsi hrál, takže se hra do
+bilance nepočítá a popup to napíše. Počítadlo je jen o analyzovaných hrách,
+ne o všech odehraných — anonymní hry nejde dohledat zpětně.
 
 Po prvním načtení rozšíření (nebo po jeho reloadu) nemá už otevřený tab
 content script. Popup ho do tabu sám vstříkne, takže obnovení stránky není
@@ -53,6 +72,8 @@ prvních osm; rezervované routy (`/training`, `/analysis`, …) se ignorují.
 | „Barvu nelze přečíst" | deska nemá orientaci; vyber perspektivu ručně |
 | Panel se neobjeví | klikni na ikonu rozšíření (popup vstříkne obsah), nebo F5 |
 | Popup píše „tato stránka není hra" | adresa není `lichess.org/<8 znaků>` |
+| Křivka píše „Timeline se nepodařilo načíst" | starý bridge bez `/games/{id}/timeline` — restartuj `scripts/bridge.py` |
+| Křivka visí u „Počítám timeline…" | studená cache: bridge dopočítává druhou perspektivu (až ~30 s) |
 
 ## Omezení
 

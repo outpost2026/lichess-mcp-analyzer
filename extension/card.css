@@ -1,0 +1,102 @@
+.lcb-card {
+  margin-top: 8px;
+  padding: 8px 9px;
+  border: 1px solid #333;
+  border-radius: 8px;
+  background: #141414;
+}
+
+.lcb-card + .lcb-card {
+  margin-top: 6px;
+}
+
+.lcb-card-top {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.lcb-verdict {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.lcb-card--win .lcb-verdict {
+  color: #8fd39a;
+}
+
+.lcb-card--loss .lcb-verdict {
+  color: #e08a8a;
+}
+
+.lcb-card--draw .lcb-verdict {
+  color: #c9c9c9;
+}
+
+.lcb-acc {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.lcb-acpl {
+  margin-left: auto;
+  font-size: 11px;
+  color: #9a9a9a;
+}
+
+.lcb-card-meta {
+  margin-top: 2px;
+  font-size: 10px;
+  color: #8a8a8a;
+  overflow-wrap: anywhere;
+}
+
+.lcb-phases {
+  display: grid;
+  gap: 2px;
+  margin-top: 6px;
+}
+
+.lcb-phase {
+  display: grid;
+  grid-template-columns: 52px 1fr 30px;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  color: #9a9a9a;
+}
+
+.lcb-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: #262626;
+  overflow: hidden;
+}
+
+.lcb-bar i {
+  display: block;
+  height: 100%;
+  background: #3f7a53;
+}
+
+.lcb-phase b {
+  font-weight: 500;
+  text-align: right;
+  color: #bdbdbd;
+}
+
+.lcb-chips {
+  margin-top: 6px;
+  font-size: 10px;
+  color: #b3a06a;
+}
+
+.lcb-worst {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #e0b48a;
+  overflow-wrap: anywhere;
+}
