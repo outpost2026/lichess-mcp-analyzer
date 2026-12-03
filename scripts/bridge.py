@@ -176,6 +176,28 @@ def find_existing(
 
 PHASE_KEYS = ("opening", "middlegame", "endgame")
 CLASS_KEYS = ("blunder", "mistake", "inaccuracy")
+TC_RE = re.compile(r"^(\d+)\s*\+\s*(\d+)$")
+
+
+def _speed_from_tc(tc: Any) -> str | None:
+    """Map a Lichess time control to bullet/blitz/rapid/classical.
+
+    Lichess estimates duration as base minutes plus 40 increments; the
+    boundaries are 3, 8 and 25 minutes. Unknown controls stay unknown.
+    """
+    if not isinstance(tc, str):
+        return None
+    match = TC_RE.match(tc.strip())
+    if not match:
+        return None
+    minutes = int(match.group(1)) / 60 + int(match.group(2)) * 40 / 60
+    if minutes < 3:
+        return "bullet"
+    if minutes < 8:
+        return "blitz"
+    if minutes < 25:
+        return "rapid"
+    return "classical"
 
 
 def _card_from_compact(compact: dict[str, Any]) -> dict[str, Any]:
@@ -214,6 +236,7 @@ def _card_from_compact(compact: dict[str, Any]) -> dict[str, Any]:
         "result": game.get("result"),
         "opening": game.get("opening"),
         "tc": game.get("tc"),
+        "speed": _speed_from_tc(game.get("tc")),
         "date": game.get("date"),
         "acpl": summary.get("acpl"),
         "accuracy": summary.get("acc"),

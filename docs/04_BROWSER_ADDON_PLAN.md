@@ -225,7 +225,7 @@ nabídne dvě tlačítka. `both` je až poslední fallback, protože zdvojnásob
 
 **LLM:** checkbox v panelu, default vypnuto. Zapnuto = `llm: true` v jobu.
 
-### 5.1 Křivka a bilance — pravidla (v0.2.1)
+### 5.1 Křivka a bilance — pravidla (v0.2.2)
 
 Křivka i seznam chyb jsou UX vrstva extensionu; schéma `game_full` 1.0 ani
 `compact` 2.9 se nemění. Pravidla, která nejsou vidět z kódu:
@@ -234,15 +234,18 @@ Křivka i seznam chyb jsou UX vrstva extensionu; schéma `game_full` 1.0 ani
 |---|---|---|
 | Perspektiva | Strana z orientace desky při analýze (`pov` v URL reportu) | `games.side` z historie → jediná dostupná analýza → bílý s explicitní poznámkou |
 | Osa Y | Pravděpodobnost výhry **hráče** v % (0 = prohráváš, 100 = vyhráváš); legenda to říká slovy | hodnota z payloadu je White POV, `black` se převrací `1 − p` |
-| Hodnocení tahu | `stav` = `eval_after_white_cp` převedený do perspektivy hráče | `–`, když měření chybí |
+| Číselné hodnocení | **Vždy White POV**: `+` = výhoda bílého, `−` = výhoda černého. Nikdy se nepřevrací podle hráče. | `–`, když měření chybí |
 | Ztráta tahu | `cp_loss` v pěšcích (bez znaménka, jde o velikost ztráty) | `mat` u mate sentinelu |
 | Pořadí chyb | Chronologicky podle `ply`; tlačítka *předchozí / další* procházejí jen flagované tahy | prázdný stav vypíše „Žádná flagovaná chyba“ |
-| Kumulativní bilance | Unikátní hry podle ID, nikdy se neresetuje | hry bez strany se počítají zvlášť |
-| Session | `sessionStart` v `chrome.storage.local`; *Nová session* / *Ukončit* | bez session se zobrazí „neběží“ |
+| Filtr strany | Segmenty *vše / moje / soupeř* (při neznámé straně *bílý / černý*); v grafu se druhá strana ztlumí | bez strany se zobrazí barvy |
+| Kumulativní bilance | Unikátní hry podle ID; tlačítko *Reset počítadla* nastaví `cumulativeStart` a zobrazí datum | hry bez strany se počítají zvlášť |
+| Session | `sessionStart` v `chrome.storage.local`; *Nová session* / *Ukončit*; zobrazuje datum i čas | bez session se zobrazí „neběží“ |
+| ACPL dlouhodobě | Medián ACPL her se známou stranou; trend = medián posledních 5 vs předchozích 5; sparkline z posledních 12 | méně než 4 hry → „málo dat“ |
+| Typ hry | Bridge odvodí `speed` z `tc` (Lichess: base + 40×increment; hranice 3/8/25 min) a uloží do karty i historie | neznámý `tc` → bez filtru |
 
 **Proč ne datová změna:** `game_full` už nese `eval_before/after_white_cp`,
-`mover_color` a `cp_loss`; perspektivu hráče lze dopočítat. Přidávat `side`
-do schématu by znamenalo novou verzi kontraktu bez nové informace.
+`mover_color` a `cp_loss`; perspektivu hráče i White POV lze dopočítat.
+`speed` je odvozené pole v `result.card`, ne nová verze schématu.
 
 **Naměřeno na 13 nových JSONech** (`C:\Users\PC\Downloads\chess\`, 15 bloků:
 11 single + 2 both): všechny mají `pipeline.analysis = complete`,
@@ -476,6 +479,23 @@ je v rozvržení, ne v datech.
 **Omezení, které zůstává:** u `both` bez známé orientace desky nelze stranu
 hráče určit; stránka to přizná a použije bílého. Historické záznamy bez
 `side` se do W/L/D nepočítají.
+
+### 13.3 v0.2.2 — White POV, reset, filtr stran, ACPL trend, typ hry (2026-12-03)
+
+| Vrstva | Co přibylo | Důkaz (harness / test) |
+|---|---|---|
+| White POV | `evalText()` už nepřevrací znaménko; `stav` je vždy `+` bílý / `−` černý, křivka zůstává POV hráče | 4.Nf3 v `hLnnZADe`: `stav −0,19`, konečné `+7,84` |
+| Reset bilance | `cumulativeStart` v `chrome.storage.local`, tlačítko *Reset počítadla*; datum zahájení u kumulativní i session | reset → `0 her · od 3. 12. 2026 20:12` |
+| Filtr stran | Segmenty *vše / moje / soupeř*; při neznámé straně *bílý / černý*; v grafu se druhá strana ztlumí | `vše (13)`, `moje (7)`, `soupeř (6)`; filtr 6 řádků, 6 ztlumených bodů |
+| ACPL dlouhodobě | Medián + trend (medián posledních 5 vs předchozích 5) + sparkline z historie | 7 her → medián 29,1, trend −45,9 |
+| Typ hry | Bridge `speed` z `tc` (bullet/blitz/rapid/classical); select filtruje bilanci i ACPL | `180+2` → blitz; blitz filtr 5 her / 3–1–0 |
+| Karta | `speed` v metadatech karty | `tests/test_bridge.py` 38/38 |
+
+**Naměřené hodnoty:** 13 flagovaných tahů, 7× černý / 6× bílý (hráč černý);
+kumulativně 8 her → 6–1–0, session 3–0–0; sparkline 1 path, 0 chyb v konzoli.
+Bridge testy 38/38.
+
+**Deployment:** manifest `0.2.2`; bridge restart + reload extension.
 
 ## 14. Zdroje
 

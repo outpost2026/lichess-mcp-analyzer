@@ -108,7 +108,7 @@
       /* ---- stats ---- */
       .stats {
         display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-columns: repeat(4, minmax(0, 1fr));
         gap: 10px;
         margin-bottom: 14px;
       }
@@ -133,6 +133,18 @@
         letter-spacing: 0.01em;
         font-variant-numeric: tabular-nums;
       }
+      .stat-value.good {
+        color: var(--green);
+      }
+      .stat-value.bad {
+        color: var(--red);
+      }
+      .spark {
+        display: block;
+        width: 100%;
+        height: 46px;
+        margin-top: 6px;
+      }
       .stat-sub {
         display: block;
         margin-top: 2px;
@@ -143,6 +155,30 @@
         display: flex;
         gap: 6px;
         margin-top: 8px;
+      }
+
+      /* ---- toolbar ---- */
+      .toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin: 0 0 10px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .toolbar select {
+        padding: 4px 8px;
+        border: 1px solid #3a3a3a;
+        border-radius: 7px;
+        background: var(--panel-2);
+        color: var(--text);
+        font: inherit;
+        font-size: 12px;
+      }
+      .toolbar select:focus-visible {
+        outline: 2px solid #3f7a53;
+        outline-offset: 1px;
       }
 
       /* ---- panels ---- */
@@ -176,6 +212,43 @@
       .axis-note b {
         color: #d8d8d8;
         font-weight: 600;
+      }
+      .error-tools {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px 12px;
+        margin-bottom: 9px;
+      }
+      .seg {
+        display: inline-flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      .seg-btn {
+        padding: 3px 10px;
+        border: 1px solid #333;
+        border-radius: 999px;
+        background: var(--panel-2);
+        color: var(--muted);
+        font: inherit;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .seg-btn:hover {
+        border-color: #4a4a4a;
+        color: #ddd;
+      }
+      .seg-btn.active {
+        border-color: #3f7a53;
+        background: #1e2a21;
+        color: var(--green);
+      }
+      .seg-btn:focus-visible {
+        outline: 2px solid #3f7a53;
+        outline-offset: 1px;
       }
 
       /* ---- chart ---- */
@@ -376,10 +449,13 @@
         display: none !important;
       }
 
-      @media (max-width: 720px) {
+      @media (max-width: 980px) {
         .stats {
-          grid-template-columns: 1fr;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
         }
+      }
+
+      @media (max-width: 720px) {
         .errors button {
           grid-template-columns: 44px minmax(48px, 1fr) auto auto;
           gap: 2px 7px;
@@ -389,6 +465,12 @@
         }
         .legend .note {
           margin-left: 0;
+        }
+      }
+
+      @media (max-width: 620px) {
+        .stats {
+          grid-template-columns: 1fr;
         }
       }
 
@@ -415,11 +497,25 @@
       <div id="state" class="state-box">Načítám timeline z bridge…</div>
 
       <div id="content" hidden>
+        <div class="toolbar">
+          <label for="speed">Typ hry</label>
+          <select id="speed">
+            <option value="all">vše</option>
+            <option value="bullet">bullet</option>
+            <option value="blitz">blitz</option>
+            <option value="rapid">rapid</option>
+            <option value="classical">klasická</option>
+          </select>
+        </div>
+
         <section class="stats" aria-label="Bilance">
           <div class="stat">
             <span class="stat-label">kumulativně</span>
             <strong id="cum" class="stat-value">–</strong>
             <span id="cum-sub" class="stat-sub">–</span>
+            <div class="stat-actions">
+              <button id="cum-reset" class="btn" type="button">Reset počítadla</button>
+            </div>
           </div>
           <div class="stat">
             <span class="stat-label">session</span>
@@ -434,6 +530,12 @@
             <span class="stat-label">tato hra</span>
             <strong id="game-eval" class="stat-value">–</strong>
             <span id="game-sub" class="stat-sub">–</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">ACPL dlouhodobě</span>
+            <strong id="acpl-agg" class="stat-value">–</strong>
+            <span id="acpl-sub" class="stat-sub">–</span>
+            <svg id="acpl-spark" class="spark" viewBox="0 0 240 46" aria-hidden="true"></svg>
           </div>
         </section>
 
@@ -465,6 +567,10 @@
           <div class="panel-head">
             <h2>Chyby v pořadí hry</h2>
             <span id="error-count" class="axis-note"></span>
+          </div>
+          <div class="error-tools">
+            <div id="side-filter" class="seg" role="group" aria-label="Filtr tahů podle strany"></div>
+            <span class="axis-note">stav: + = bílý, − = černý (White POV)</span>
           </div>
           <ol id="errors" class="errors"></ol>
         </section>

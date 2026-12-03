@@ -9,6 +9,12 @@
     inaccuracy: ["nepřesnost", "nepřesnosti", "nepřesností"],
   };
   const PHASE_LABEL = { opening: "zahájení", middlegame: "střední", endgame: "koncovka" };
+  const SPEED_LABEL = {
+    bullet: "bullet",
+    blitz: "blitz",
+    rapid: "rapid",
+    classical: "klasická",
+  };
   const WARNING = {
     contains_mate_level_outlier: "ACPL ovlivněn matem",
     contains_blunder: "ACPL obsahuje hrubku",
@@ -64,7 +70,13 @@
 
     const meta = document.createElement("div");
     meta.className = "lcb-card-meta";
-    meta.textContent = [card.opening, card.tc].filter(Boolean).join(" · ");
+    meta.textContent = [
+      card.opening,
+      card.tc,
+      SPEED_LABEL[card.speed] || null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
 
     wrap.append(top, meta);
 

@@ -1,7 +1,8 @@
 // Game curve: `game_full` 1.0 from the local bridge, drawn as an SVG.
 // The page is an extension page, so it talks to the service worker only;
-// it never sees the bridge token. All values are shown from the player's
-// side of the board; the payload stays White POV.
+// it never sees the bridge token. The curve follows the player's side of
+// the board, but every printed evaluation keeps the classic White POV
+// (+ = White is better, - = Black is better); the payload stays White POV.
 
 const $ = (id) => document.getElementById(id);
 const NS = "http://www.w3.org/2000/svg";
@@ -16,13 +17,22 @@ const CLASS_LABEL = {
   mistake: "chyba",
   blunder: "hrubá chyba",
 };
+const SPEED_LABEL = {
+  bullet: "bullet",
+  blitz: "blitz",
+  rapid: "rapid",
+  classical: "klasická",
+};
 const MATE_CP = 9000;
 
 const gameId = new URLSearchParams(location.search).get("game") || "";
 const requestedPov = new URLSearchParams(location.search).get("pov");
 let POV = ["white", "black"].includes(requestedPov) ? requestedPov : null;
-let povSource = POV ? "url" : null; // url | storage | default
+let povSource = POV ? "url" : null; // url | storage | source | default
 let FLAGGED = [];
+let ALL_FLAGGED = [];
+let sideFilter = "all"; // "all" or a colour
+let speedFilter = "all"; // "all" or bullet/blitz/rapid/classical
 
 function el(name, attrs = {}) {
   const node = document.createElementNS(NS, name);
@@ -42,15 +52,18 @@ function moveLabel(ply, mover) {
   return Number.isFinite(n) ? `${n}${mover === "black" ? "…" : "."}` : "?";
 }
 
-// Signed evaluation in pawns from the player's POV; mate sentinels become M.
-function evalText(whiteCp, pov = POV) {
+// Classic evaluation: always White POV, + = White, - = Black. Mate sentinels
+// become M. Never flipped to the player: that is the ACPL convention.
+function evalText(whiteCp) {
   if (typeof whiteCp !== "number") return "–";
-  const cp = pov === "black" ? -whiteCp : whiteCp;
-  if (Math.abs(cp) >= MATE_CP) {
-    const mateIn = 10000 - Math.abs(cp);
-    return (cp > 0 ? "M" : "−M") + mateIn;
+  if (Math.abs(whiteCp) >= MATE_CP) {
+    const mateIn = 10000 - Math.abs(whiteCp);
+    return (whiteCp > 0 ? "M" : "−M") + mateIn;
   }
-  return (cp >= 0 ? "+" : "−") + (Math.abs(cp) / 100).toFixed(2).replace(".", ",");
+  return (
+    (whiteCp >= 0 ? "+" : "−") +
+    (Math.abs(whiteCp) / 100).toFixed(2).replace(".", ",")
+  );
 }
 
 function lossText(cpLoss) {
@@ -60,12 +73,33 @@ function lossText(cpLoss) {
   return (n / 100).toFixed(2).replace(".", ",");
 }
 
-function timeLabel(ts) {
+function speedFromTc(tc) {
+  const match = /^(\d+)\s*\+\s*(\d+)$/.exec(String(tc || "").trim());
+  if (!match) return null;
+  const minutes = Number(match[1]) / 60 + (Number(match[2]) * 40) / 60;
+  if (minutes < 3) return "bullet";
+  if (minutes < 8) return "blitz";
+  if (minutes < 25) return "rapid";
+  return "classical";
+}
+
+function speedOf(game) {
+  return game.speed || speedFromTc(game.tc) || null;
+}
+
+function dateLabel(ts) {
   if (!ts) return "–";
-  return new Date(ts).toLocaleTimeString("cs-CZ", {
+  return new Date(ts).toLocaleString("cs-CZ", {
+    day: "numeric",
+    month: "numeric",
+    year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+function povReliable() {
+  return povSource === "url" || povSource === "storage";
 }
 
 function setState(message, kind) {
@@ -140,7 +174,14 @@ function renderHero(data) {
 
   const meta = $("meta");
   meta.textContent = "";
-  const bits = [game.opening, game.eco, game.tc, game.date].filter(Boolean);
+  const speed = speedOf(game);
+  const bits = [
+    game.opening,
+    game.eco,
+    game.tc,
+    speed ? SPEED_LABEL[speed] : null,
+    game.date,
+  ].filter(Boolean);
   if (bits.length) meta.append(bits.join(" · "));
   if (game.url) {
     if (bits.length) meta.append(" · ");
@@ -194,29 +235,105 @@ function record(t) {
   return `${t.win}–${t.loss}–${t.draw}`;
 }
 
+function median(values) {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2
+    ? sorted[mid]
+    : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+function acplSeries(rows) {
+  return rows
+    .filter(
+      (game) =>
+        ["white", "black"].includes(game.side) &&
+        Number.isFinite(Number(game.acpl))
+    )
+    .map((game) => ({ acpl: Number(game.acpl), ts: Number(game.ts) || 0 }))
+    .sort((a, b) => a.ts - b.ts);
+}
+
+function drawAcplSpark(series) {
+  const svg = $("acpl-spark");
+  svg.textContent = "";
+  const pts = series.slice(-12);
+  if (pts.length < 2) return;
+  const W = 240;
+  const H = 46;
+  const P = 4;
+  const values = pts.map((point) => point.acpl);
+  const lo = Math.min(...values);
+  const hi = Math.max(...values);
+  const span = hi - lo || 1;
+  const x = (index) => P + (index / (pts.length - 1)) * (W - 2 * P);
+  const y = (value) => H - P - ((value - lo) / span) * (H - 2 * P);
+  const line = pts
+    .map((point, index) => `${index ? "L" : "M"}${x(index).toFixed(1)},${y(point.acpl).toFixed(1)}`)
+    .join(" ");
+  svg.append(
+    el("path", {
+      d: line,
+      fill: "none",
+      stroke: "#8fd39a",
+      "stroke-width": 1.6,
+      "stroke-linejoin": "round",
+      "stroke-linecap": "round",
+    })
+  );
+  svg.append(
+    el("circle", {
+      cx: x(pts.length - 1),
+      cy: y(pts[pts.length - 1].acpl),
+      r: 2.6,
+      fill: "#8fd39a",
+    })
+  );
+}
+
 async function renderTally() {
   let games = [];
   let sessionStart = null;
+  let cumulativeStart = null;
   try {
-    const stored = await chrome.storage.local.get({ games: [], sessionStart: null });
+    const stored = await chrome.storage.local.get({
+      games: [],
+      sessionStart: null,
+      cumulativeStart: null,
+    });
     games = stored.games || [];
     sessionStart = stored.sessionStart || null;
+    cumulativeStart = stored.cumulativeStart || null;
   } catch (error) {
     $("cum-sub").textContent = "historii nelze načíst";
     return;
   }
 
-  const cum = tally(games);
+  if (speedFilter !== "all") {
+    games = games.filter((game) => speedOf(game) === speedFilter);
+  }
+
+  const cumRows = cumulativeStart
+    ? games.filter((game) => (game.ts || 0) >= cumulativeStart)
+    : games;
+  const firstTs = games.reduce(
+    (min, game) => (game.ts ? Math.min(min, game.ts) : min),
+    Infinity
+  );
+  const cumFrom = cumulativeStart || (Number.isFinite(firstTs) ? firstTs : null);
+  const cum = tally(cumRows);
   $("cum").textContent = cum.known ? record(cum) : "–";
   $("cum-sub").textContent =
-    `${cum.total} her` + (cum.unknown ? ` · ${cum.unknown} bez známé strany` : "");
+    `${cumRows.length} her · od ${cumFrom ? dateLabel(cumFrom) : "začátku"}` +
+    (cum.unknown ? ` · ${cum.unknown} bez strany` : "");
 
   if (sessionStart) {
     const rows = games.filter((game) => (game.ts || 0) >= sessionStart);
     const ses = tally(rows);
     $("ses").textContent = ses.known ? record(ses) : "–";
     $("ses-sub").textContent =
-      `od ${timeLabel(sessionStart)} · ${rows.length} her` +
+      `od ${dateLabel(sessionStart)} · ${rows.length} her` +
       (ses.unknown ? ` · ${ses.unknown} bez strany` : "");
     $("session-end").disabled = false;
   } else {
@@ -224,6 +341,33 @@ async function renderTally() {
     $("ses-sub").textContent = "neběží — začni tlačítkem";
     $("session-end").disabled = true;
   }
+
+  const series = acplSeries(cumRows);
+  const agg = $("acpl-agg");
+  if (!series.length) {
+    agg.textContent = "–";
+    agg.className = "stat-value";
+    $("acpl-sub").textContent = "žádná hra se známou stranou";
+    $("acpl-spark").textContent = "";
+    return;
+  }
+  const values = series.map((point) => point.acpl);
+  const recent = values.slice(-5);
+  const previous = values.slice(-10, -5);
+  agg.textContent = num(median(values));
+  let sub = `medián · ${values.length} her`;
+  if (previous.length >= 2 && recent.length >= 2) {
+    const delta = median(recent) - median(previous);
+    sub +=
+      ` · trend ${delta >= 0 ? "+" : "−"}${num(Math.abs(delta))}` +
+      ` (${recent.length} vs ${previous.length})`;
+    agg.className = "stat-value" + (delta <= 0 ? " good" : " bad");
+  } else {
+    sub += " · trend: málo dat";
+    agg.className = "stat-value";
+  }
+  $("acpl-sub").textContent = sub;
+  drawAcplSpark(series);
 }
 
 function points(plies) {
@@ -356,6 +500,7 @@ function drawChart(data) {
       stroke: "#161616",
       "stroke-width": 1.5,
       "data-ply": p.ply,
+      "data-mover": ply.mover_color || "",
       tabindex: 0,
     });
     const title = el("title");
@@ -373,6 +518,7 @@ function drawChart(data) {
     });
     svg.append(dot);
   }
+  applySideFilter();
 }
 
 function select(ply) {
@@ -436,22 +582,69 @@ function select(ply) {
   }
 }
 
-function renderErrors(data) {
+function applySideFilter() {
+  for (const dot of $("chart").querySelectorAll("circle[data-mover]")) {
+    const mover = dot.getAttribute("data-mover");
+    dot.style.opacity =
+      sideFilter === "all" || mover === sideFilter ? "1" : "0.2";
+  }
+}
+
+function renderSideFilter() {
+  const box = $("side-filter");
+  box.textContent = "";
+  box.hidden = !ALL_FLAGGED.length;
+  if (!ALL_FLAGGED.length) return;
+
+  const opponent = POV === "white" ? "black" : "white";
+  const reliable = povReliable();
+  const mineLabel = reliable ? "moje" : POV === "white" ? "bílý" : "černý";
+  const otherLabel = reliable ? "soupeř" : opponent === "white" ? "bílý" : "černý";
+  const count = (color) =>
+    color === "all"
+      ? ALL_FLAGGED.length
+      : ALL_FLAGGED.filter((ply) => ply.mover_color === color).length;
+
+  const options = [
+    ["all", `vše (${count("all")})`],
+    [POV, `${mineLabel} (${count(POV)})`],
+    [opponent, `${otherLabel} (${count(opponent)})`],
+  ];
+  for (const [value, label] of options) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "seg-btn" + (sideFilter === value ? " active" : "");
+    button.textContent = label;
+    button.setAttribute("aria-pressed", String(sideFilter === value));
+    button.addEventListener("click", () => {
+      sideFilter = value;
+      renderSideFilter();
+      renderErrorList();
+    });
+    box.append(button);
+  }
+}
+
+function renderErrorList() {
   const box = $("errors");
   box.textContent = "";
-  const plies = data.plies || [];
-  // Chronological: the user walks through the game, not through a severity sort.
-  const flagged = plies
-    .filter((ply) => CLASS_COLOR[ply.class])
-    .sort((a, b) => Number(a.ply) - Number(b.ply));
+  const flagged =
+    sideFilter === "all"
+      ? ALL_FLAGGED
+      : ALL_FLAGGED.filter((ply) => ply.mover_color === sideFilter);
   FLAGGED = flagged;
-  $("error-count").textContent = flagged.length
-    ? `${flagged.length} tahů · chronologicky`
-    : "";
+  $("error-count").textContent = !ALL_FLAGGED.length
+    ? ""
+    : sideFilter === "all"
+      ? `${ALL_FLAGGED.length} tahů · chronologicky`
+      : `${flagged.length} z ${ALL_FLAGGED.length} · chronologicky`;
+  applySideFilter();
 
   if (!flagged.length) {
     const empty = document.createElement("li");
-    empty.textContent = "Žádná flagovaná chyba.";
+    empty.textContent = ALL_FLAGGED.length
+      ? "Na této straně žádná flagovaná chyba."
+      : "Žádná flagovaná chyba.";
     box.append(empty);
     return;
   }
@@ -473,7 +666,7 @@ function renderErrors(data) {
     const value = evalText(ply.eval_after_white_cp);
     state.className =
       "state" + (value.startsWith("+") || /^M\d/.test(value) ? " pos" : " neg");
-    state.title = "Hodnocení pozice po tomto tahu z pohledu hráče.";
+    state.title = "Hodnocení pozice po tomto tahu: + = bílý, − = černý (White POV).";
     const stateLabel = document.createElement("span");
     stateLabel.className = "state-label";
     stateLabel.textContent = "stav ";
@@ -501,6 +694,16 @@ function renderErrors(data) {
     item.append(row);
     box.append(item);
   }
+}
+
+function renderErrors(data) {
+  const plies = data.plies || [];
+  // Chronological: the user walks through the game, not through a severity sort.
+  ALL_FLAGGED = plies
+    .filter((ply) => CLASS_COLOR[ply.class])
+    .sort((a, b) => Number(a.ply) - Number(b.ply));
+  renderSideFilter();
+  renderErrorList();
 }
 
 function renderNote(data) {
@@ -534,7 +737,8 @@ function renderNote(data) {
     );
   }
   bits.push(
-    "Hodnocení i křivka jsou z pohledu hráče; data v payloadu zůstávají White POV."
+    "Číselné hodnocení je vždy White POV: + = bílý, − = černý; křivka je " +
+      "pravděpodobnost výhry hráče."
   );
   $("note").textContent = bits.join(" ");
 }
@@ -611,6 +815,16 @@ $("session-new").addEventListener("click", async () => {
 
 $("session-end").addEventListener("click", async () => {
   await chrome.storage.local.set({ sessionStart: null });
+  await renderTally();
+});
+
+$("cum-reset").addEventListener("click", async () => {
+  await chrome.storage.local.set({ cumulativeStart: Date.now() });
+  await renderTally();
+});
+
+$("speed").addEventListener("change", async (event) => {
+  speedFilter = event.target.value;
   await renderTally();
 });
 

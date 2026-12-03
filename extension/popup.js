@@ -60,7 +60,13 @@ function tally(rows) {
 async function renderStats() {
   const response = await chrome.runtime.sendMessage({ type: "games" });
   if (!response?.ok) return;
-  const rows = response.data || [];
+  const { cumulativeStart = null } = await chrome.storage.local.get({
+    cumulativeStart: null,
+  });
+  let rows = response.data || [];
+  if (cumulativeStart) {
+    rows = rows.filter((row) => (row.ts || 0) >= cumulativeStart);
+  }
   const t = tally(rows);
   const el = $("stats");
   el.textContent = "";

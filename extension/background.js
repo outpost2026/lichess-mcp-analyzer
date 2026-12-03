@@ -91,6 +91,7 @@ async function recordGame(file, cards, side) {
     warning: only ? only.warning || null : existing?.warning || null,
     opening: entries[0][1].opening || existing?.opening || null,
     tc: entries[0][1].tc || existing?.tc || null,
+    speed: entries[0][1].speed || existing?.speed || null,
     ts: existing?.ts || Date.now(),
   };
   if (existing) games[index] = merged;

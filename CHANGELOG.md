@@ -8,6 +8,31 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [ADDON-05] - 2026-12-03
+
+White POV, reset bilance, filtr stran, ACPL trend a typ hry. **Žádná změna
+schémat** (compact 2.9, detailed 1.2, cross-game 1.4, `game_full` 1.0);
+`speed` je odvozené pole v `result.card`.
+
+- **White POV:** `evalText()` už nepřevrací znaménko podle hráče. Každé
+  číselné hodnocení je `+` = výhoda bílého, `−` = výhoda černého; křivka
+  zůstává pravděpodobnost výhry hráče. `stav` u chyb a konečné hodnocení
+  hry se řídí stejnou konvencí.
+- **Reset bilance:** `cumulativeStart` v `chrome.storage.local`; tlačítko
+  *Reset počítadla* a datum zahájení u kumulativní bilance. Session
+  zobrazuje datum i čas, ne jen čas.
+- **Filtr stran:** segmenty *vše / moje / soupeř* (při neznámé straně
+  *bílý / černý*) s počty; v grafu se druhá strana ztlumí. Detailní
+  procházení *předchozí / další* respektuje filtr.
+- **ACPL dlouhodobě:** medián ACPL her se známou stranou, trend jako medián
+  posledních 5 vs předchozích 5, sparkline z posledních 12 her.
+- **Typ hry:** bridge odvozuje `speed` z `tc` (base + 40×increment; hranice
+  3/8/25 min) a vrací ho v kartě; historie ho ukládá; select filtruje
+  bilanci i ACPL. `tests/test_bridge.py` 38/38.
+- **Ověření:** harness 13 flagovaných tahů (7 černý / 6 bílý), filtry
+  6 řádků / 6 ztlumených bodů, reset → 0 her s datem, blitz filtr 5 her,
+  0 chyb v konzoli.
+
 ## [ADDON-04] - 2026-12-03
 
 UX vrstva křivky a bilance. **Žádná změna schémat ani runtime kontraktu**
