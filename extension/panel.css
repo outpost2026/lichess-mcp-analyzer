@@ -1,0 +1,117 @@
+#lcb-panel {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2147483000;
+  width: 232px;
+  padding: 10px 12px 12px;
+  border-radius: 10px;
+  background: #1b1b1b;
+  color: #e6e6e6;
+  border: 1px solid #3a3a3a;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+  font: 13px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+#lcb-panel .lcb-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+#lcb-panel .lcb-title {
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+#lcb-panel .lcb-head code {
+  flex: 1;
+  font-size: 12px;
+  color: #9fd0a0;
+  background: #111;
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+#lcb-panel .lcb-close {
+  border: 0;
+  background: transparent;
+  color: #888;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+#lcb-panel .lcb-close:hover {
+  color: #e6e6e6;
+}
+
+#lcb-panel .lcb-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+#lcb-panel select {
+  flex: 1;
+  background: #111;
+  color: #e6e6e6;
+  border: 1px solid #3a3a3a;
+  border-radius: 6px;
+  padding: 4px 6px;
+  font: inherit;
+}
+
+#lcb-panel .lcb-check {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #aaa;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+#lcb-panel .lcb-run {
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: #2c6e3f;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#lcb-panel .lcb-run:hover:not(:disabled) {
+  background: #35854c;
+}
+
+#lcb-panel .lcb-run:disabled {
+  background: #333;
+  color: #888;
+  cursor: default;
+}
+
+#lcb-panel .lcb-status {
+  margin-top: 8px;
+  min-height: 1.2em;
+  font-size: 12px;
+  color: #aaa;
+  overflow-wrap: anywhere;
+}
+
+#lcb-panel .lcb-status[data-kind="done"] {
+  color: #9fd0a0;
+}
+
+#lcb-panel .lcb-status[data-kind="error"] {
+  color: #e08a8a;
+}
+
+#lcb-panel .lcb-status[data-kind="warn"] {
+  color: #d8c07a;
+}

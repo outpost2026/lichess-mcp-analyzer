@@ -1,6 +1,6 @@
 # 04 Browser Add-on — plán, ověření a rešerše
 
-**Datum:** 2026-12-03 | **Status:** DRAFT k potvrzení | **Typ:** specifikace nového rozhraní, nikoli deník
+**Datum:** 2026-12-03 | **Status:** implementováno (fáze 1–2), D49 čeká na potvrzení | **Typ:** specifikace nového rozhraní, nikoli deník
 **Rozsah:** lichess.org, anonymní i rated hry, desktop
 **Kontrakt:** beze změny — compact `2.9`, detailed `1.2`, `game_full 1.0`
 
@@ -316,7 +316,35 @@ decision bez implementace.
 
 ---
 
-## 13. Zdroje
+## 13. Stav implementace (2026-12-03)
+
+| Fáze | Stav | Důkaz |
+|---|---|---|
+| 0 | hotovo | §2, měření na této stanici |
+| 1 | hotovo | `scripts/bridge.py`, 26 testů v `tests/test_bridge.py` |
+| 2 | hotovo | `extension/` (manifest, background, content, panel, options) |
+
+**Fáze 1 — akceptace end-to-end** (bridge na portu 8799, hra `y4pD79fZ`):
+
+| Krok | Výsledek |
+|---|---|
+| `GET /health` | 200, `{"ok": true, "version": "0.1.0"}` |
+| `POST /jobs` bez tokenu | 401 |
+| `POST /jobs` s tokenem | 202, job přijat |
+| dokončení | `done` za 9,5 s, 12 534 B |
+| `GET /files/<name>` | 200, `compact.v = 2.9`, `detailed.schema_version = 1.2` |
+| druhý `POST` stejné hry | 202, `dedup = <soubor>`, žádný nový běh |
+
+**Fáze 2 — co je hotové:** staging ID při načtení hry (kruhový buffer 50),
+panel s volbou perspektivy a LLM, polling jobu, automatické stažení do
+`Downloads/chess/`, resume přes `chrome.storage` (bridge je zdroj pravdy),
+options page s testem připojení.
+
+**Co zůstává neověřené:** `downloads.download` a DOM selektory pro konec hry
+lze ověřit jen v reálném prohlížeči — unit testy je nepokryjí. První anonymní
+hra je zároveň jejich testem.
+
+## 14. Zdroje
 
 - Chrome native messaging — registr, per-OS cesty, 1MB limit, `allowed_origins`:
   https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging

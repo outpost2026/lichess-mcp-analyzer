@@ -27,6 +27,27 @@ ani runtime kontraktu.**
 - Gates nezměněny (naposledy ověřeno u [2.9]: pytest 571 passed / 18 deselected,
   Ruff clean, mypy 0/74, verify 11/11).
 
+## [ADDON-01] - 2026-12-03
+
+Browser add-on pro zachycení anonymních her (plán: `docs/04_BROWSER_ADDON_PLAN.md`).
+Žádná změna schématu, detektoru ani MCP toolů — jde o nové rozhraní nad
+existující pipeline.
+
+- **Fáze 0 (ověřeno):** `GET lichess.org/game/export/<id>` vrací PGN bez
+  přihlášení (200, 2 913 B). `coach_single.py` jedna perspektiva 32,3 s /
+  33 727 B, obě perspektivy 65,8 s / 120 946 B. `--format both` je zdarma,
+  `--color both` je 2×.
+- **Fáze 1:** `scripts/bridge.py` — job-based HTTP na 127.0.0.1, token
+  v `data/bridge_token`, Origin allowlist, FIFO fronta (1 worker, max 20),
+  timeout 900 s, dedup přes `data/reports/`. 26 testů.
+  Akceptace: 202 → done 9,5 s → soubor servírován → dedup při druhém POSTu.
+- **Fáze 2:** `extension/` — MV3, staging ID při načtení hry, panel
+  s perspektivou a LLM přepínačem, polling jobu, stažení do
+  `Downloads/chess/`, options page s testem připojení.
+- Důvod job-based návrhu: 32,3 s > 30 s limit `fetch` v MV3 service workeru.
+- D49 (add-on jako kanonická cesta zachycení anonymních her) je navržen,
+  zatím neregistrován v `AUDIT_INTEGRATION`.
+
 ## [ITER-4-API] - 2026-11-24
 
 Test přes přímá MCP volání `lichess_coaching_single_game` na čerstvých hrách

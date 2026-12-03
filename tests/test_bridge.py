@@ -1,0 +1,337 @@
+"""Tests for the local browser bridge (phase 1 of the add-on plan).
+
+The pipeline runner is injected, so these tests never start Stockfish.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+from scripts.bridge import (  # noqa: E402  (sys.path must be set first)
+    BridgeServer,
+    JobStore,
+    find_existing,
+    report_filename,
+)
+
+TOKEN = "test-token"
+
+
+def _fake_runner(game_id, color, llm, out_path):
+    with open(out_path, "w", encoding="utf-8") as fh:
+        json.dump({"game": game_id, "color": color, "llm": llm}, fh)
+    return {
+        "file": os.path.basename(out_path),
+        "bytes": os.path.getsize(out_path),
+        "partial": False,
+    }
+
+
+@pytest.fixture
+def bridge(tmp_path):
+    server = BridgeServer(
+        ("127.0.0.1", 0),
+        token=TOKEN,
+        reports_dir=str(tmp_path),
+        runner=_fake_runner,
+    )
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+    )
+    thread.start()
+    host, port = server.server_address[:2]
+    yield {"base": f"http://{host}:{port}", "dir": str(tmp_path), "server": server}
+    server.shutdown()
+    server.server_close()
+
+
+def call(base, path, method="GET", body=None, token=None, origin=None):
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    request = urllib.request.Request(base + path, data=data, method=method)
+    if data is not None:
+        request.add_header("Content-Type", "application/json")
+    if token:
+        request.add_header("X-Bridge-Token", token)
+    if origin:
+        request.add_header("Origin", origin)
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            raw = response.read()
+            headers = dict(response.headers)
+            if "application/json" in (response.headers.get("Content-Type") or ""):
+                return response.status, json.loads(raw), headers
+            return response.status, raw, headers
+    except urllib.error.HTTPError as exc:
+        raw = exc.read()
+        try:
+            return exc.code, json.loads(raw), dict(exc.headers)
+        except json.JSONDecodeError:
+            return exc.code, raw, dict(exc.headers)
+
+
+def wait_done(base, job_id, timeout=10.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        status, payload, _ = call(base, f"/jobs/{job_id}", token=TOKEN)
+        assert status == 200
+        if payload["state"] in ("done", "error"):
+            return payload
+        time.sleep(0.02)
+    raise AssertionError("job did not finish in time")
+
+
+# --------------------------------------------------------------------------- #
+# auth and routing
+# --------------------------------------------------------------------------- #
+
+
+def test_health_is_open(bridge):
+    status, payload, _ = call(bridge["base"], "/health")
+    assert status == 200
+    assert payload["ok"] is True
+    assert payload["queue"] == 0
+
+
+def test_post_without_token_is_401(bridge):
+    status, payload, _ = call(bridge["base"], "/jobs", method="POST", body={"game_id": "abcd1234"})
+    assert status == 401
+    assert payload["error"] == "unauthorized"
+
+
+def test_foreign_origin_is_403(bridge):
+    status, payload, _ = call(
+        bridge["base"],
+        "/jobs",
+        method="POST",
+        body={"game_id": "abcd1234"},
+        token=TOKEN,
+        origin="https://evil.example",
+    )
+    assert status == 403
+    assert payload["error"] == "origin_forbidden"
+
+
+def test_lichess_origin_is_allowed(bridge):
+    status, payload, _ = call(
+        bridge["base"],
+        "/jobs",
+        method="POST",
+        body={"game_id": "abcd1234"},
+        token=TOKEN,
+        origin="https://lichess.org",
+    )
+    assert status == 202
+    assert payload["job_id"]
+
+
+def test_extension_origin_is_allowed(bridge):
+    status, _, _ = call(
+        bridge["base"],
+        "/health",
+        origin="chrome-extension://abcdefghijklmnop",
+    )
+    assert status == 200
+
+
+@pytest.mark.parametrize("game_id", ["", "abc", "abcdefghi", "abcd-123", "abcd 1234"])
+def test_invalid_game_id_is_400(bridge, game_id):
+    status, payload, _ = call(
+        bridge["base"], "/jobs", method="POST", body={"game_id": game_id}, token=TOKEN
+    )
+    assert status == 400
+    assert payload["error"] == "invalid_game_id"
+
+
+def test_invalid_color_is_400(bridge):
+    status, payload, _ = call(
+        bridge["base"],
+        "/jobs",
+        method="POST",
+        body={"game_id": "abcd1234", "color": "green"},
+        token=TOKEN,
+    )
+    assert status == 400
+    assert payload["error"] == "invalid_color"
+
+
+def test_unknown_route_is_404(bridge):
+    status, payload, _ = call(bridge["base"], "/nope")
+    assert status == 404
+
+
+# --------------------------------------------------------------------------- #
+# job lifecycle
+# --------------------------------------------------------------------------- #
+
+
+def test_job_runs_and_file_is_served(bridge):
+    status, created, _ = call(
+        bridge["base"],
+        "/jobs",
+        method="POST",
+        body={"game_id": "abcd1234", "color": "white"},
+        token=TOKEN,
+    )
+    assert status == 202
+    assert created["state"] == "queued"
+
+    payload = wait_done(bridge["base"], created["job_id"])
+    assert payload["state"] == "done"
+    result = payload["result"]
+    assert result["game_id"] == "abcd1234"
+    assert result["color"] == "white"
+    assert result["bytes"] > 0
+    assert os.path.isfile(os.path.join(bridge["dir"], result["file"]))
+
+    status, body, headers = call(bridge["base"], f"/files/{result['file']}?token={TOKEN}")
+    assert status == 200
+    assert body["game"] == "abcd1234"
+    assert "attachment" in headers.get("Content-Disposition", "")
+
+
+def test_llm_flag_is_passed_through(bridge):
+    status, created, _ = call(
+        bridge["base"],
+        "/jobs",
+        method="POST",
+        body={"game_id": "abcd1234", "color": "both", "llm": True},
+        token=TOKEN,
+    )
+    assert status == 202
+    payload = wait_done(bridge["base"], created["job_id"])
+    assert payload["result"]["llm"] is True
+    assert payload["result"]["color"] == "both"
+
+
+def test_second_request_is_queued_not_parallel(bridge):
+    created = []
+    for game_id in ("abcd1234", "abcd1235"):
+        status, payload, _ = call(
+            bridge["base"], "/jobs", method="POST", body={"game_id": game_id}, token=TOKEN
+        )
+        assert status == 202
+        created.append(payload["job_id"])
+    for job_id in created:
+        assert wait_done(bridge["base"], job_id)["state"] == "done"
+    assert len(os.listdir(bridge["dir"])) == 2
+
+
+def test_queue_full_is_409(tmp_path):
+    server = BridgeServer(
+        ("127.0.0.1", 0),
+        token=TOKEN,
+        reports_dir=str(tmp_path),
+        runner=_fake_runner,
+        max_queue=0,
+    )
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+    )
+    thread.start()
+    host, port = server.server_address[:2]
+    try:
+        status, payload, _ = call(
+            f"http://{host}:{port}",
+            "/jobs",
+            method="POST",
+            body={"game_id": "abcd1234"},
+            token=TOKEN,
+        )
+        assert status == 409
+        assert payload["error"] == "queue_full"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+# --------------------------------------------------------------------------- #
+# dedup and files
+# --------------------------------------------------------------------------- #
+
+
+def test_existing_report_is_deduped(bridge):
+    name = "single_game_abcd1234_20260101_000000.json"
+    path = os.path.join(bridge["dir"], name)
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump({"game": "abcd1234"}, fh)
+
+    status, payload, _ = call(
+        bridge["base"], "/jobs", method="POST", body={"game_id": "abcd1234"}, token=TOKEN
+    )
+    assert status == 202
+    assert payload["dedup"] == name
+    assert payload["job_id"] is None
+    assert payload["result"]["file"] == name
+
+
+def test_force_bypasses_dedup(bridge):
+    name = "single_game_abcd1234_20260101_000000.json"
+    with open(os.path.join(bridge["dir"], name), "w", encoding="utf-8") as fh:
+        json.dump({"game": "abcd1234"}, fh)
+
+    status, payload, _ = call(
+        bridge["base"],
+        "/jobs",
+        method="POST",
+        body={"game_id": "abcd1234", "force": True},
+        token=TOKEN,
+    )
+    assert status == 202
+    assert payload["dedup"] is None
+    assert payload["job_id"]
+
+
+def test_files_requires_token(bridge):
+    status, _, _ = call(bridge["base"], "/files/single_game_abcd1234_20260101_000000.json")
+    assert status == 401
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["missing.json", "..%2Fsecret.json", "C%3A%5CWindows%5Cwin.ini", "evil.txt"],
+)
+def test_files_rejects_anything_outside_reports(bridge, name):
+    status, payload, _ = call(bridge["base"], f"/files/{name}?token={TOKEN}")
+    assert status == 404
+
+
+# --------------------------------------------------------------------------- #
+# pure helpers
+# --------------------------------------------------------------------------- #
+
+
+def test_report_filename_matches_pipeline_convention():
+    name = report_filename("abcd1234")
+    assert name.startswith("single_game_abcd1234_")
+    assert name.endswith(".json")
+    assert len(name.split("_")) == 5
+
+
+def test_find_existing_picks_newest(tmp_path):
+    old = tmp_path / "single_game_abcd1234_20260101_000000.json"
+    new = tmp_path / "single_game_abcd1234_20260102_000000.json"
+    old.write_text("{}", encoding="utf-8")
+    new.write_text("{}", encoding="utf-8")
+    os.utime(old, (1_000_000, 1_000_000))
+    os.utime(new, (2_000_000, 2_000_000))
+    assert find_existing(str(tmp_path), "abcd1234") == str(new)
+    assert find_existing(str(tmp_path), "zzzz9999") is None
+
+
+def test_job_store_capacity():
+    store = JobStore(max_queue=1)
+    assert store.submit({"game_id": "abcd1234"}) is not None
+    assert store.submit({"game_id": "abcd1235"}) is None
+    assert store.pending() == 1

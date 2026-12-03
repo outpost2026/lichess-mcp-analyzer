@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="cs">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lichess Coach Bridge — nastavení</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      body {
+        margin: 0;
+        padding: 24px;
+        background: #151515;
+        color: #e6e6e6;
+        font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      main {
+        max-width: 560px;
+      }
+      h1 {
+        font-size: 18px;
+        margin: 0 0 4px;
+      }
+      p.hint {
+        margin: 0 0 20px;
+        color: #9a9a9a;
+      }
+      label {
+        display: block;
+        margin: 14px 0 4px;
+        color: #bdbdbd;
+      }
+      input[type="text"],
+      input[type="password"],
+      input[type="number"],
+      select {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 7px 9px;
+        background: #0f0f0f;
+        color: #e6e6e6;
+        border: 1px solid #3a3a3a;
+        border-radius: 6px;
+        font: inherit;
+      }
+      input[type="text"],
+      input[type="password"] {
+        font-family: ui-monospace, Consolas, monospace;
+        font-size: 13px;
+      }
+      .inline {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 14px;
+      }
+      .row {
+        display: flex;
+        gap: 10px;
+        margin-top: 20px;
+      }
+      button {
+        padding: 8px 16px;
+        border: 0;
+        border-radius: 6px;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+        background: #2c6e3f;
+        color: #fff;
+      }
+      button.secondary {
+        background: #333;
+        color: #ddd;
+      }
+      #status {
+        margin-top: 14px;
+        min-height: 1.4em;
+        font-size: 13px;
+        color: #9a9a9a;
+        overflow-wrap: anywhere;
+      }
+      #status.ok {
+        color: #9fd0a0;
+      }
+      #status.error {
+        color: #e08a8a;
+      }
+      code {
+        background: #0f0f0f;
+        padding: 1px 5px;
+        border-radius: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Lichess Coach Bridge</h1>
+      <p class="hint">
+        Bridge musí běžet lokálně: <code>python scripts/bridge.py</code>. Token
+        vypíšeš přes <code>python scripts/bridge.py --print-token</code>.
+      </p>
+
+      <label for="token">Bridge token</label>
+      <input id="token" type="password" autocomplete="off" spellcheck="false" />
+
+      <label for="port">Port</label>
+      <input id="port" type="number" min="1024" max="65535" step="1" value="8765" />
+
+      <label for="color">Výchozí perspektiva</label>
+      <select id="color">
+        <option value="auto">Podle orientace desky</option>
+        <option value="white">Bílý</option>
+        <option value="black">Černý</option>
+        <option value="both">Obě (2× čas)</option>
+      </select>
+
+      <div class="inline">
+        <input id="llm" type="checkbox" />
+        <label for="llm" style="margin: 0">Ve výchozím stavu zapnout LLM narativ</label>
+      </div>
+
+      <div class="row">
+        <button id="save" type="button">Uložit</button>
+        <button id="test" type="button" class="secondary">Otestovat připojení</button>
+      </div>
+
+      <div id="status"></div>
+    </main>
+    <script src="options.js"></script>
+  </body>
+</html>

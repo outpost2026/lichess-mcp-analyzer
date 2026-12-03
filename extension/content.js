@@ -1,0 +1,246 @@
+// Content script: stages the game ID and renders a small panel.
+// It never touches the network and never sees the bridge token.
+
+(() => {
+  const PANEL_ID = "lcb-panel";
+  const GAME_RE = /^\/([A-Za-z0-9]{8})\/?$/;
+  const MAX_POLLS = 900;
+  const STAGE_LIMIT = 50;
+
+  let currentId = null;
+  let dismissedId = null;
+  let ui = null;
+  let busy = false;
+
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  function send(message) {
+    return new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage(message, (response) => {
+          if (chrome.runtime.lastError) {
+            resolve({ ok: false, error: chrome.runtime.lastError.message });
+            return;
+          }
+          resolve(response || { ok: false, error: "bez odpovědi" });
+        });
+      } catch (error) {
+        resolve({ ok: false, error: String(error.message || error) });
+      }
+    });
+  }
+
+  function detectGameId() {
+    const match = location.pathname.match(GAME_RE);
+    return match ? match[1] : null;
+  }
+
+  function detectColor() {
+    const wrap = document.querySelector(".cg-wrap");
+    if (wrap) {
+      if (wrap.classList.contains("orientation-black")) return "black";
+      if (wrap.classList.contains("orientation-white")) return "white";
+    }
+    return null;
+  }
+
+  function gameOver() {
+    const result = document.querySelector(".result");
+    if (result && /^(1-0|0-1|1\/2-1\/2|½-½)$/.test(result.textContent.trim())) {
+      return true;
+    }
+    const status = document.querySelector(".status");
+    if (status && /(resign|mate|time|draw|stalemate|abort|cheat)/i.test(status.textContent)) {
+      return true;
+    }
+    return false;
+  }
+
+  async function stage(gameId) {
+    const { staged = [] } = await chrome.storage.local.get({ staged: [] });
+    const finished = gameOver();
+    const existing = staged.find((item) => item.id === gameId);
+    if (existing) {
+      if (finished && existing.phase !== "finished") {
+        existing.phase = "finished";
+        await chrome.storage.local.set({ staged });
+      }
+      return;
+    }
+    staged.unshift({ id: gameId, ts: Date.now(), phase: finished ? "finished" : "live" });
+    await chrome.storage.local.set({ staged: staged.slice(0, STAGE_LIMIT) });
+  }
+
+  function setStatus(text, kind) {
+    if (!ui) return;
+    ui.status.textContent = text;
+    ui.status.dataset.kind = kind || "";
+  }
+
+  function buildPanel(gameId, settings) {
+    const panel = document.createElement("div");
+    panel.id = PANEL_ID;
+
+    const head = document.createElement("div");
+    head.className = "lcb-head";
+    const title = document.createElement("span");
+    title.className = "lcb-title";
+    title.textContent = "Coach";
+    const code = document.createElement("code");
+    code.textContent = gameId;
+    const close = document.createElement("button");
+    close.className = "lcb-close";
+    close.type = "button";
+    close.title = "Skrýt panel";
+    close.textContent = "×";
+    head.append(title, code, close);
+
+    const row = document.createElement("div");
+    row.className = "lcb-row";
+
+    const color = document.createElement("select");
+    color.title = "Perspektiva";
+    for (const [value, label] of [
+      ["white", "Bílý"],
+      ["black", "Černý"],
+      ["both", "Obě (2× čas)"],
+    ]) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      color.append(option);
+    }
+    const detected = detectColor();
+    const preferred = detected || settings.defaultColor;
+    color.value = ["white", "black", "both"].includes(preferred) ? preferred : "both";
+
+    const llmWrap = document.createElement("label");
+    llmWrap.className = "lcb-check";
+    const llm = document.createElement("input");
+    llm.type = "checkbox";
+    llm.checked = Boolean(settings.defaultLlm);
+    llmWrap.append(llm, document.createTextNode(" LLM"));
+
+    row.append(color, llmWrap);
+
+    const button = document.createElement("button");
+    button.className = "lcb-run";
+    button.type = "button";
+    button.textContent = "Analyzovat";
+
+    const status = document.createElement("div");
+    status.className = "lcb-status";
+
+    panel.append(head, row, button, status);
+    document.body.append(panel);
+
+    ui = { panel, color, llm, button, status, gameId };
+
+    close.addEventListener("click", () => {
+      dismissedId = ui ? ui.gameId : gameId;
+      panel.remove();
+      ui = null;
+    });
+
+    button.addEventListener("click", () => runAnalysis());
+
+    if (!detected) {
+      setStatus("Barvu nelze přečíst z desky — zkontroluj výběr.", "warn");
+    } else if (gameOver()) {
+      setStatus("Hra skončila — připraveno k analýze.", "");
+    } else {
+      setStatus("Hra běží — ID je uložené.", "");
+    }
+  }
+
+  async function runAnalysis() {
+    if (!ui || busy) return;
+    const { gameId, color, llm, button } = ui;
+    busy = true;
+    button.disabled = true;
+    setStatus("Spouštím…", "");
+
+    const started = await send({
+      type: "analyze",
+      gameId,
+      color: color.value,
+      llm: llm.checked,
+    });
+    if (!started.ok) {
+      setStatus("Chyba: " + started.error, "error");
+      busy = false;
+      button.disabled = false;
+      return;
+    }
+    if (started.data.state === "done") {
+      setStatus(`Hotovo: ${started.data.file}`, "done");
+      busy = false;
+      button.disabled = false;
+      return;
+    }
+    await poll(started.data.jobId);
+  }
+
+  async function poll(jobId) {
+    for (let i = 0; i < MAX_POLLS; i += 1) {
+      await sleep(1000);
+      if (!ui) return;
+      const response = await send({ type: "status", jobId });
+      if (!response.ok) {
+        setStatus("Chyba: " + response.error, "error");
+        break;
+      }
+      const job = response.data;
+      if (job.state === "running") {
+        setStatus("Analýza běží…", "");
+      } else if (job.state === "done") {
+        setStatus(`Hotovo: ${job.result.file}`, "done");
+        break;
+      } else if (job.state === "error") {
+        setStatus("Chyba: " + (job.error?.message || "nezjištěno"), "error");
+        break;
+      }
+    }
+    busy = false;
+    if (ui) ui.button.disabled = false;
+  }
+
+  async function init(gameId) {
+    currentId = gameId;
+    await stage(gameId);
+    const response = await send({ type: "settings" });
+    const settings = response.ok
+      ? response.data
+      : { defaultColor: "both", defaultLlm: false, hasToken: false };
+    if (currentId !== gameId) return;
+    if (document.getElementById(PANEL_ID)) return;
+    buildPanel(gameId, settings);
+    if (!settings.hasToken) {
+      setStatus("Token není nastavený — otevři nastavení rozšíření.", "warn");
+    }
+  }
+
+  function tick() {
+    const id = detectGameId();
+    if (id !== currentId) {
+      if (ui) {
+        ui.panel.remove();
+        ui = null;
+      }
+      if (dismissedId && dismissedId !== id) {
+        dismissedId = null;
+      }
+      currentId = id;
+      if (id && id !== dismissedId) init(id);
+      return;
+    }
+    if (ui && gameOver() && ui.status.dataset.kind !== "done" && !busy) {
+      if (!ui.status.textContent.startsWith("Hra skončila")) {
+        setStatus("Hra skončila — připraveno k analýze.", "");
+      }
+    }
+  }
+
+  tick();
+  setInterval(tick, 1000);
+})();
