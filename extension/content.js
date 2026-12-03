@@ -193,7 +193,10 @@
     button.addEventListener("click", () => runAnalysis());
 
     curve.addEventListener("click", () => {
-      send({ type: "openReport", gameId }).then((response) => {
+      const pov =
+        detectColor() ||
+        (["white", "black"].includes(color.value) ? color.value : null);
+      send({ type: "openReport", gameId, pov }).then((response) => {
         if (!response.ok) setStatus("Křivka: " + response.error, "error");
       });
     });
@@ -226,6 +229,7 @@
       gameId,
       color: color.value,
       llm: llm.checked,
+      side: detectColor(),
     });
     if (!started.ok) {
       setStatus("Chyba: " + started.error, "error");

@@ -209,10 +209,13 @@ extension/
    (`card.js`) — verdikt, accuracy, ACPL, fáze, počty chyb, nejhorší tah.
 7. **Křivka.** Popup/panel pošle `openReport` → nový tab s `report.html`,
    ten si vyžádá `GET /games/{id}/timeline` přes service worker a vykreslí
-   SVG (White POV, markery chyb, seznam chyb, detail s FEN).
+   SVG (markery chyb, seznam chyb, detail s FEN). Payload je White POV;
+   stránka ho převádí do perspektivy hráče (viz §5.1).
 8. **Počítadlo.** Po každém `done` se do `chrome.storage.local` (`games`,
-   max 200) zapíše řádek z karty. W/L/D se počítá jen z her, kde je známá
-   strana; u `both` ji report neříká, takže se hra přeskočí a popup to napíše.
+   max 200) zapíše řádek z karty. Klíčem je ID hry, ne soubor: druhá
+   analýza stejné hry řádek aktualizuje, ne duplikuje. Strana se ukládá
+   z orientace desky v době analýzy; hry bez známé strany se do W/L/D
+   nepočítají a jsou vidět jako samostatné číslo.
 
 **Volba formátu:** panel nenabízí compact/full. Vždy `--format both`, rozhodnutí
 až při injektáži — je zdarma (§2, řádek 4).
@@ -221,6 +224,34 @@ až při injektáži — je zdarma (§2, řádek 4).
 nabídne dvě tlačítka. `both` je až poslední fallback, protože zdvojnásobí čas.
 
 **LLM:** checkbox v panelu, default vypnuto. Zapnuto = `llm: true` v jobu.
+
+### 5.1 Křivka a bilance — pravidla (v0.2.1)
+
+Křivka i seznam chyb jsou UX vrstva extensionu; schéma `game_full` 1.0 ani
+`compact` 2.9 se nemění. Pravidla, která nejsou vidět z kódu:
+
+| Prvek | Pravidlo | Fallback |
+|---|---|---|
+| Perspektiva | Strana z orientace desky při analýze (`pov` v URL reportu) | `games.side` z historie → jediná dostupná analýza → bílý s explicitní poznámkou |
+| Osa Y | Pravděpodobnost výhry **hráče** v % (0 = prohráváš, 100 = vyhráváš); legenda to říká slovy | hodnota z payloadu je White POV, `black` se převrací `1 − p` |
+| Hodnocení tahu | `stav` = `eval_after_white_cp` převedený do perspektivy hráče | `–`, když měření chybí |
+| Ztráta tahu | `cp_loss` v pěšcích (bez znaménka, jde o velikost ztráty) | `mat` u mate sentinelu |
+| Pořadí chyb | Chronologicky podle `ply`; tlačítka *předchozí / další* procházejí jen flagované tahy | prázdný stav vypíše „Žádná flagovaná chyba“ |
+| Kumulativní bilance | Unikátní hry podle ID, nikdy se neresetuje | hry bez strany se počítají zvlášť |
+| Session | `sessionStart` v `chrome.storage.local`; *Nová session* / *Ukončit* | bez session se zobrazí „neběží“ |
+
+**Proč ne datová změna:** `game_full` už nese `eval_before/after_white_cp`,
+`mover_color` a `cp_loss`; perspektivu hráče lze dopočítat. Přidávat `side`
+do schématu by znamenalo novou verzi kontraktu bez nové informace.
+
+**Naměřeno na 13 nových JSONech** (`C:\Users\PC\Downloads\chess\`, 15 bloků:
+11 single + 2 both): všechny mají `pipeline.analysis = complete`,
+`partial = false`, `unanalyzed_plies = []` a `status = degraded` pouze kvůli
+`llm.reason = llm_disabled` (deterministický report). Karta musí zvládnout
+mate sentinely: `KF8OroDw` má ACPL 786,6 a `acc_warning =
+contains_mate_level_outlier`, proto se fáze v kartě kreslí s stropem 200 a
+warning se vypisuje.
+
 
 ---
 
@@ -426,6 +457,25 @@ přečte paměťovou cache. Fronta jobů tím ale není blokovaná.
 (vyžaduje reload rozšíření v `chrome://extensions`) a vzhled karty v panelu na
 živé lichess stránce. Obojí je statické HTML/CSS bez síťové logiky, takže riziko
 je v rozvržení, ne v datech.
+
+### 13.2 v0.2.1 — perspektiva hráče, bilance, pořadí chyb (2026-12-03)
+
+| Vrstva | Co přibylo | Důkaz |
+|---|---|---|
+| Perspektiva | `report.js` převádí křivku, `stav` i ztrátu do POV hráče; strana z URL → historie → jediná analýza → explicitní default | harness: known / inferred / unknown, 0 chyb v konzoli |
+| Bilance | `report.html` má kumulativní W/L/D (unikátní hry) a session s `sessionStart`; `background.js` dedupuje historii podle ID | harness: 8 her → 6–1–0, session 3–0–0 |
+| Chyby | Chronologické pořadí + *předchozí / další* v detailu; `stav` u každého řádku | 13 flagovaných tahů seřazeno 4., 5., 8…, 9., … |
+| Osa Y | Textová legenda „nahoře = vyhráváš, dole = prohráváš“ a popis osy v hlavičce panelu | screenshot renderu |
+| Karta | Strop fází 200 ACPL + `acc_warning` (mate sentinely) | `KF8OroDw`: ACPL 786,6, warning `contains_mate_level_outlier` |
+
+**Ověření dat:** 13 nových JSONů v `C:\Users\PC\Downloads\chess\`, 15 bloků
+(11 single, 2 both), vše `compact` 2.9 / `detailed` 1.2, `analysis = complete`,
+`partial = false`, `unanalyzed_plies = []`; `status = degraded` je jen
+`llm_disabled`, ne chyba enginu.
+
+**Omezení, které zůstává:** u `both` bez známé orientace desky nelze stranu
+hráče určit; stránka to přizná a použije bílého. Historické záznamy bez
+`side` se do W/L/D nepočítají.
 
 ## 14. Zdroje
 

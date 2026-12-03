@@ -8,6 +8,31 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [ADDON-04] - 2026-12-03
+
+UX vrstva křivky a bilance. **Žádná změna schémat ani runtime kontraktu**
+(compact 2.9, detailed 1.2, cross-game 1.4, `game_full` 1.0).
+
+- **Perspektiva hráče:** `report.html/js` převádí křivku, `stav` i ztrátu do
+  strany, za kterou uživatel hrál. Strana se bere z `pov` v URL, jinak
+  z historie `games` (uložená orientace desky), jinak z jediné dostupné
+  analýzy; poslední fallback je bílý s explicitní poznámkou. Payload zůstává
+  White POV.
+- **Bilance:** kumulativní W/L/D z unikátních her (klíč ID, ne soubor) se
+  neresetuje; session má uživatelský začátek/konec (`sessionStart`) a tlačítka
+  *Nová session* / *Ukončit*. Hry bez známé strany se počítají zvlášť.
+- **Pořadí chyb:** seznam je chronologický podle `ply`, detail má *předchozí /
+  další* pro procházení flagovaných tahů v pořadí hry.
+- **Hodnocení tahu:** každý flagovaný tah nese `stav` (`eval_after_white_cp`
+  v POV hráče) a ztrátu v pěšcích; mate sentinely se zobrazují jako `M`.
+- **Osa Y:** legenda říká „nahoře = vyhráváš, dole = prohráváš“ a hlavička
+  panelu popisuje osu jako pravděpodobnost výhry hráče v %.
+- **Karta:** strop fází 200 ACPL a varování `acc_warning` (mate sentinely);
+  `KF8OroDw` má ACPL 786,6 s `contains_mate_level_outlier`.
+- **Ověření:** 13 nových JSONů / 15 bloků, vše `analysis = complete`,
+  `partial = false`, `unanalyzed_plies = []`; `status = degraded` pouze
+  `llm_disabled`. Harness: 3 varianty perspektivy, 13 markerů, 0 chyb v konzoli.
+
 ## [DOCS-CALIBRATION] - 2026-11-20
 
 Documentation-only vlákno: externí kalibrace (Lichess Tutor + Insights UI)

@@ -31,13 +31,20 @@ i u dedup odpovědi, takže se zobrazí i pro už analyzovanou hru.
 
 Křivka se bere z `game_full` 1.0 (`GET /games/{id}/timeline`). Bridge ho
 sestaví z `data/game_cache/`; pokud v cache chybí jedna perspektiva, dopočítá
-ji (studený start ~30 s, teplý ~1 s). Graf je vždy White POV a nic nového
-do schématu nepřidává.
+ji (studený start ~30 s, teplý ~1 s). Payload zůstává White POV, ale stránka
+vše převrací do perspektivy hráče: strana se bere z orientace desky v době
+analýzy (`pov` v URL, jinak z historie `games`). Když ji nezná, řekne to
+a použije bílého — nikdy nepředstírá, že ví, za koho jsi hrál. Osa Y je
+pravděpodobnost výhry hráče v procentech (nahoře = vyhráváš). Každý
+flagovaný tah ukazuje i výsledné hodnocení pozice (`stav`) a ztrátu v pěšcích.
 
-Popup drží počítadlo W/L/D v `chrome.storage.local` (klíč `games`, max 200).
-U analýzy `Obě` report neříká, za kterou barvu jsi hrál, takže se hra do
-bilance nepočítá a popup to napíše. Počítadlo je jen o analyzovaných hrách,
-ne o všech odehraných — anonymní hry nejde dohledat zpětně.
+Popup drží bilanci W/L/D v `chrome.storage.local` (klíč `games`, max 200).
+Kumulativní bilance se nikdy neresetuje a počítá unikátní hry (podle ID, ne
+podle souboru). Session se zapíná a vypíná v `report.html`; její začátek
+(`sessionStart`) je také v `chrome.storage.local`, takže přežije zavření tabu.
+Hry bez známé strany se do bilance nepočítají a jsou vidět jako samostatné
+číslo. Počítadlo je jen o analyzovaných hrách, ne o všech odehraných —
+anonymní hry nejde dohledat zpětně.
 
 Po prvním načtení rozšíření (nebo po jeho reloadu) nemá už otevřený tab
 content script. Popup ho do tabu sám vstříkne, takže obnovení stránky není

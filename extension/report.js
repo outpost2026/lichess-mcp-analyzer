@@ -1,6 +1,7 @@
 // Game curve: `game_full` 1.0 from the local bridge, drawn as an SVG.
 // The page is an extension page, so it talks to the service worker only;
-// it never sees the bridge token.
+// it never sees the bridge token. All values are shown from the player's
+// side of the board; the payload stays White POV.
 
 const $ = (id) => document.getElementById(id);
 const NS = "http://www.w3.org/2000/svg";
@@ -15,8 +16,13 @@ const CLASS_LABEL = {
   mistake: "chyba",
   blunder: "hrubá chyba",
 };
+const MATE_CP = 9000;
 
 const gameId = new URLSearchParams(location.search).get("game") || "";
+const requestedPov = new URLSearchParams(location.search).get("pov");
+let POV = ["white", "black"].includes(requestedPov) ? requestedPov : null;
+let povSource = POV ? "url" : null; // url | storage | default
+let FLAGGED = [];
 
 function el(name, attrs = {}) {
   const node = document.createElementNS(NS, name);
@@ -26,73 +32,198 @@ function el(name, attrs = {}) {
   return node;
 }
 
-function text(name, attrs = {}) {
-  const node = document.createElement("span");
-  if (attrs.className) node.className = attrs.className;
-  return node;
-}
-
 function num(value, digits = 1) {
   if (value === null || value === undefined || Number.isNaN(Number(value))) return "–";
   return Number(value).toFixed(digits).replace(".", ",");
 }
 
-function signed(value) {
-  const n = Number(value);
-  if (!Number.isFinite(n)) return "–";
-  const sign = n < 0 ? "−" : "+";
-  return sign + (Math.abs(n) / 100).toFixed(2).replace(".", ",");
+function moveLabel(ply, mover) {
+  const n = Math.ceil(Number(ply) / 2);
+  return Number.isFinite(n) ? `${n}${mover === "black" ? "…" : "."}` : "?";
 }
 
-function moveLabel(ply, mover) {
-  const n = Math.ceil(ply / 2);
-  return mover === "black" ? `${n}…` : `${n}.`;
+// Signed evaluation in pawns from the player's POV; mate sentinels become M.
+function evalText(whiteCp, pov = POV) {
+  if (typeof whiteCp !== "number") return "–";
+  const cp = pov === "black" ? -whiteCp : whiteCp;
+  if (Math.abs(cp) >= MATE_CP) {
+    const mateIn = 10000 - Math.abs(cp);
+    return (cp > 0 ? "M" : "−M") + mateIn;
+  }
+  return (cp >= 0 ? "+" : "−") + (Math.abs(cp) / 100).toFixed(2).replace(".", ",");
+}
+
+function lossText(cpLoss) {
+  const n = Number(cpLoss);
+  if (!Number.isFinite(n)) return "–";
+  if (n >= MATE_CP) return "mat";
+  return (n / 100).toFixed(2).replace(".", ",");
+}
+
+function timeLabel(ts) {
+  if (!ts) return "–";
+  return new Date(ts).toLocaleTimeString("cs-CZ", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 function setState(message, kind) {
-  const node = $("state");
-  node.textContent = message;
-  node.className = "state" + (kind ? " " + kind : "");
-  node.hidden = false;
+  const box = $("state");
+  box.textContent = message;
+  box.className = "state-box" + (kind ? " " + kind : "");
+  box.hidden = false;
 }
 
-function summarize(data) {
+function addStateAction(label, onClick) {
+  const wrap = document.createElement("div");
+  wrap.className = "state-actions";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "btn";
+  button.textContent = label;
+  button.addEventListener("click", onClick);
+  wrap.append(button);
+  $("state").append(wrap);
+}
+
+function verdict(result, side) {
+  if (!result || !side) return ["", ""];
+  if (result === "1/2-1/2" || result === "½-½") return ["remíza", "draw"];
+  const won = (side === "white") === (result === "1-0");
+  return won ? ["výhra", "win"] : ["prohra", "loss"];
+}
+
+function resolvePov(data) {
+  if (POV) return POV;
+  const source = data.source || {};
+  const white = Boolean(source.white?.available);
+  const black = Boolean(source.black?.available);
+  if (black && !white) {
+    povSource = "source";
+    return "black";
+  }
+  if (white && !black) {
+    povSource = "source";
+    return "white";
+  }
+  return "white";
+}
+
+function renderHero(data) {
   const game = data.game || {};
   $("gid").textContent = game.id || gameId;
-  $("players").textContent = [game.white, game.black].filter(Boolean).join(" vs ");
-  $("result").textContent = game.result || "?";
-  $("meta").textContent = [
-    game.opening,
-    game.eco,
-    game.tc,
-    game.date,
-    game.url,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  $("players").textContent = "";
+  const white = document.createElement("b");
+  white.textContent = game.white || "?";
+  const black = document.createElement("b");
+  black.textContent = game.black || "?";
+  $("players").append(white, " (bílý) vs ", black, " (černý)");
 
-  const source = data.source || {};
-  const bits = [];
-  for (const color of ["white", "black"]) {
-    const block = source[color] || {};
-    if (!block.available) continue;
-    const label = color === "white" ? "bílý" : "černý";
-    bits.push(`${label} ACPL ${num(block.acpl)} · ${block.moves_measured} tahů`);
+  const [label, kind] = verdict(game.result, POV);
+  const result = $("result");
+  result.textContent = game.result ? `${game.result}${label ? " · " + label : ""}` : "?";
+  result.className = "pill" + (kind ? " " + kind : "");
+
+  const pov = $("pov-pill");
+  const povLabel = POV === "white" ? "bílého" : "černého";
+  pov.textContent =
+    "perspektiva " + povLabel + (povSource === "default" ? " (výchozí)" : "");
+  pov.title =
+    povSource === "url"
+      ? "Podle orientace desky v prohlížeči při analýze."
+      : povSource === "storage"
+        ? "Podle strany zaznamenané při analýze."
+        : povSource === "source"
+          ? "Určeno podle jediné dostupné analýzy; skutečnou stranu hráče nešlo ověřit."
+          : "Orientace desky nebyla známá; křivka je z pohledu bílého.";
+
+  const meta = $("meta");
+  meta.textContent = "";
+  const bits = [game.opening, game.eco, game.tc, game.date].filter(Boolean);
+  if (bits.length) meta.append(bits.join(" · "));
+  if (game.url) {
+    if (bits.length) meta.append(" · ");
+    const link = document.createElement("a");
+    link.href = game.url;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent = "Lichess ↗";
+    meta.append(link);
   }
-  const coverage = data.coverage || {};
-  bits.push(`půltahů ${coverage.merged_plies ?? "?"}/${coverage.expected_plies ?? "?"}`);
-  bits.push(
-    data.status === "complete" ? "kompletní" : "částečné — jen jedna perspektiva"
-  );
-  $("summary").textContent = bits.join("  ·  ");
+  $("pov-name").textContent = POV === "white" ? "bílého" : "černého";
+  $("legend-note").textContent =
+    "nahoře = vyhráváš (" + (POV === "white" ? "bílý" : "černý") + "), dole = prohráváš";
+}
 
-  const note = [];
-  const missing = (data.missing_plies || []).length;
-  const unanalyzed = (data.unanalyzed_plies || []).length;
-  if (missing) note.push(`${missing} půltahů nemá měření (chybí druhá perspektiva).`);
-  if (unanalyzed) note.push(`${unanalyzed} půltahů engine nedoběhl.`);
-  note.push("Křivka je White POV; body jsou měřené pozice, mezi nimi se interpoluje.");
-  $("note").textContent = note.join(" ");
+function renderGameStat(data) {
+  const source = data.source || {};
+  const own = source[POV] || {};
+  const other = source[POV === "white" ? "black" : "white"] || {};
+  if (own.available) {
+    $("game-eval").textContent = "ACPL " + num(own.acpl);
+    const plies = data.plies || [];
+    const last = plies.length ? plies[plies.length - 1] : null;
+    const final = last ? evalText(last.eval_after_white_cp) : "–";
+    $("game-sub").textContent =
+      `${own.moves_measured ?? "?"} tahů · konečné ${final}`;
+    return;
+  }
+  $("game-eval").textContent = "–";
+  $("game-sub").textContent = other.available
+    ? `chybí analýza ${POV === "white" ? "bílého" : "černého"}`
+    : "žádná analýza";
+}
+
+function tally(rows) {
+  const out = { total: rows.length, known: 0, win: 0, loss: 0, draw: 0, unknown: 0 };
+  for (const row of rows) {
+    if (!row.side || !row.result) {
+      out.unknown += 1;
+      continue;
+    }
+    out.known += 1;
+    if (row.result === "1/2-1/2" || row.result === "½-½") out.draw += 1;
+    else if ((row.side === "white") === (row.result === "1-0")) out.win += 1;
+    else out.loss += 1;
+  }
+  return out;
+}
+
+function record(t) {
+  return `${t.win}–${t.loss}–${t.draw}`;
+}
+
+async function renderTally() {
+  let games = [];
+  let sessionStart = null;
+  try {
+    const stored = await chrome.storage.local.get({ games: [], sessionStart: null });
+    games = stored.games || [];
+    sessionStart = stored.sessionStart || null;
+  } catch (error) {
+    $("cum-sub").textContent = "historii nelze načíst";
+    return;
+  }
+
+  const cum = tally(games);
+  $("cum").textContent = cum.known ? record(cum) : "–";
+  $("cum-sub").textContent =
+    `${cum.total} her` + (cum.unknown ? ` · ${cum.unknown} bez známé strany` : "");
+
+  if (sessionStart) {
+    const rows = games.filter((game) => (game.ts || 0) >= sessionStart);
+    const ses = tally(rows);
+    $("ses").textContent = ses.known ? record(ses) : "–";
+    $("ses-sub").textContent =
+      `od ${timeLabel(sessionStart)} · ${rows.length} her` +
+      (ses.unknown ? ` · ${ses.unknown} bez strany` : "");
+    $("session-end").disabled = false;
+  } else {
+    $("ses").textContent = "–";
+    $("ses-sub").textContent = "neběží — začni tlačítkem";
+    $("session-end").disabled = true;
+  }
 }
 
 function points(plies) {
@@ -107,7 +238,10 @@ function points(plies) {
   }
   return [...map.entries()]
     .sort((a, b) => a[0] - b[0])
-    .map(([ply, prob]) => ({ ply, prob }));
+    .map(([ply, probability]) => ({
+      ply,
+      probability: POV === "black" ? 1 - probability : probability,
+    }));
 }
 
 function drawChart(data) {
@@ -120,22 +254,30 @@ function drawChart(data) {
     return;
   }
 
-  const W = 760;
-  const H = 300;
-  const L = 52;
-  const R = 18;
-  const T = 18;
-  const B = 40;
+  const W = 780;
+  const H = 330;
+  const L = 58;
+  const R = 22;
+  const T = 44;
+  const B = 44;
   const maxPly = Math.max(
     Number(data.plies_total) || 0,
     plies.length ? plies[plies.length - 1].ply : 0,
     1
   );
   const x = (ply) => L + (ply / maxPly) * (W - L - R);
-  const y = (prob) => T + (1 - prob) * (H - T - B);
+  const y = (probability) => T + (1 - probability) * (H - T - B);
 
-  const bg = el("rect", { x: 0, y: 0, width: W, height: H, fill: "#141414" });
-  svg.append(bg);
+  svg.append(el("rect", { x: 0, y: 0, width: W, height: H, fill: "#161616" }));
+  const axis = el("text", {
+    x: L,
+    y: 22,
+    fill: "#7f7f7f",
+    "font-size": 11,
+    "letter-spacing": "0.04em",
+  });
+  axis.textContent = "PRAVDĚPODOBNOST VÝHRY [%]";
+  svg.append(axis);
 
   for (const value of [0, 0.25, 0.5, 0.75, 1]) {
     const line = el("line", {
@@ -143,13 +285,13 @@ function drawChart(data) {
       x2: W - R,
       y1: y(value),
       y2: y(value),
-      stroke: value === 0.5 ? "#4a4a4a" : "#262626",
+      stroke: value === 0.5 ? "#4d4d4d" : "#272727",
       "stroke-width": 1,
       "stroke-dasharray": value === 0.5 ? "4 4" : "",
     });
     svg.append(line);
     const label = el("text", {
-      x: L - 8,
+      x: L - 9,
       y: y(value) + 4,
       fill: "#7a7a7a",
       "text-anchor": "end",
@@ -159,20 +301,19 @@ function drawChart(data) {
     svg.append(label);
   }
 
-  // Area under the curve: a filled band makes the direction readable at a glance.
-  const area = pts
-    .map((p, index) => `${index ? "L" : "M"}${x(p.ply).toFixed(1)},${y(p.prob).toFixed(1)}`)
+  const line = pts
+    .map((p, index) => `${index ? "L" : "M"}${x(p.ply).toFixed(1)},${y(p.probability).toFixed(1)}`)
     .join(" ");
   const baseline = y(0).toFixed(1);
   svg.append(
     el("path", {
-      d: `${area} L${x(pts[pts.length - 1].ply).toFixed(1)},${baseline} L${x(pts[0].ply).toFixed(1)},${baseline} Z`,
-      fill: "rgba(210, 230, 215, 0.07)",
+      d: `${line} L${x(pts[pts.length - 1].ply).toFixed(1)},${baseline} L${x(pts[0].ply).toFixed(1)},${baseline} Z`,
+      fill: "rgba(220, 235, 222, 0.06)",
     })
   );
   svg.append(
     el("path", {
-      d: area,
+      d: line,
       fill: "none",
       stroke: "#d8e3da",
       "stroke-width": 2,
@@ -184,7 +325,7 @@ function drawChart(data) {
   for (let ply = 10; ply <= maxPly; ply += 10) {
     const tick = el("text", {
       x: x(ply),
-      y: H - B + 18,
+      y: H - B + 20,
       fill: "#6f6f6f",
       "text-anchor": "middle",
       "font-size": 10,
@@ -192,53 +333,71 @@ function drawChart(data) {
     tick.textContent = String(ply / 2);
     svg.append(tick);
   }
+  const xAxis = el("text", {
+    x: W - R,
+    y: H - 12,
+    fill: "#5f5f5f",
+    "text-anchor": "end",
+    "font-size": 10,
+  });
+  xAxis.textContent = "tah";
+  svg.append(xAxis);
 
   const byPly = new Map(plies.map((ply) => [ply.ply, ply]));
   for (const p of pts) {
     const ply = byPly.get(p.ply);
-    const cls = ply?.class;
-    const color = CLASS_COLOR[cls];
+    const color = CLASS_COLOR[ply?.class];
     if (!color) continue;
     const dot = el("circle", {
       cx: x(p.ply),
-      cy: y(p.prob),
+      cy: y(p.probability),
       r: 4.5,
       fill: color,
-      stroke: "#141414",
+      stroke: "#161616",
       "stroke-width": 1.5,
       "data-ply": p.ply,
+      tabindex: 0,
     });
     const title = el("title");
-    title.textContent = `${moveLabel(p.ply, ply.mover_color)} ${ply.san} · ${CLASS_LABEL[cls]} · ${signed(-Math.abs(ply.cp_loss))}`;
+    title.textContent =
+      `${moveLabel(p.ply, ply.mover_color)} ${ply.san} · ` +
+      `${CLASS_LABEL[ply.class]} · stav ${evalText(ply.eval_after_white_cp)} · ` +
+      `ztráta ${lossText(ply.cp_loss)}`;
     dot.append(title);
-    dot.addEventListener("click", () => select(ply, data));
+    dot.addEventListener("click", () => select(ply));
+    dot.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        select(ply);
+      }
+    });
     svg.append(dot);
   }
 }
 
-function select(ply, data) {
+function select(ply) {
   if (!ply) return;
   const root = $("detail");
   root.textContent = "";
-  const head = text("span");
-  const parts = [
-    moveLabel(ply.ply, ply.mover_color),
-    ply.san || ply.uci || "?",
-    CLASS_LABEL[ply.class] || ply.class || "tah",
-  ];
-  head.append(parts.filter(Boolean).join(" "));
-  if (ply.cp_loss !== null && ply.cp_loss !== undefined) {
-    const loss = document.createElement("b");
-    loss.textContent = "  −" + (Number(ply.cp_loss) / 100).toFixed(2).replace(".", ",");
-    head.append(loss);
+  const head = document.createElement("span");
+  head.append(
+    `${moveLabel(ply.ply, ply.mover_color)} ${ply.san || ply.uci || "?"} · ` +
+      `${CLASS_LABEL[ply.class] || ply.class || "tah"}`
+  );
+  const stateText = evalText(ply.eval_after_white_cp);
+  const state = document.createElement("b");
+  state.textContent = ` · stav ${stateText}`;
+  head.append(state);
+  head.append(` · ztráta ${lossText(ply.cp_loss)}`);
+  if (ply.eval_before_white_cp !== null && ply.eval_before_white_cp !== undefined) {
+    head.append(` · před ${evalText(ply.eval_before_white_cp)}`);
   }
   if (ply.best) {
-    head.append(" · best ");
+    head.append(" · nejlepší ");
     const best = document.createElement("b");
     best.textContent = ply.best;
     head.append(best);
   }
-  if (ply.mover_color) head.append(ply.mover_color === "white" ? " · bílý" : " · černý");
   root.append(head);
   if (ply.fen_before) {
     const fen = document.createElement("span");
@@ -246,23 +405,59 @@ function select(ply, data) {
     fen.textContent = ply.fen_before;
     root.append(fen);
   }
-  const dots = $("chart").querySelectorAll("circle[data-ply]");
-  for (const dot of dots) {
-    dot.setAttribute("r", Number(dot.getAttribute("data-ply")) === ply.ply ? 7 : 4.5);
-    dot.setAttribute("stroke", Number(dot.getAttribute("data-ply")) === ply.ply ? "#fff" : "#141414");
+
+  // Walk flagged moves in game order without going back to the list.
+  const index = FLAGGED.findIndex((item) => Number(item.ply) === Number(ply.ply));
+  if (index >= 0) {
+    const nav = document.createElement("div");
+    nav.className = "detail-nav";
+    const prev = document.createElement("button");
+    prev.type = "button";
+    prev.className = "btn";
+    prev.textContent = "← předchozí";
+    prev.disabled = index === 0;
+    prev.addEventListener("click", () => select(FLAGGED[index - 1]));
+    const next = document.createElement("button");
+    next.type = "button";
+    next.className = "btn";
+    next.textContent = "další →";
+    next.disabled = index === FLAGGED.length - 1;
+    next.addEventListener("click", () => select(FLAGGED[index + 1]));
+    const counter = document.createElement("span");
+    counter.className = "detail-count";
+    counter.textContent = `chyba ${index + 1} z ${FLAGGED.length}`;
+    nav.append(prev, next, counter);
+    root.append(nav);
+  }
+  for (const dot of $("chart").querySelectorAll("circle[data-ply]")) {
+    const active = Number(dot.getAttribute("data-ply")) === ply.ply;
+    dot.setAttribute("r", active ? 7 : 4.5);
+    dot.setAttribute("stroke", active ? "#fff" : "#161616");
   }
 }
 
 function renderErrors(data) {
   const box = $("errors");
   box.textContent = "";
-  const flagged = (data.plies || []).filter((ply) => CLASS_COLOR[ply.class]);
-  flagged.sort((a, b) => Number(b.cp_loss || 0) - Number(a.cp_loss || 0));
+  const plies = data.plies || [];
+  // Chronological: the user walks through the game, not through a severity sort.
+  const flagged = plies
+    .filter((ply) => CLASS_COLOR[ply.class])
+    .sort((a, b) => Number(a.ply) - Number(b.ply));
+  FLAGGED = flagged;
+  $("error-count").textContent = flagged.length
+    ? `${flagged.length} tahů · chronologicky`
+    : "";
+
   if (!flagged.length) {
-    box.textContent = "Žádná flagovaná chyba.";
+    const empty = document.createElement("li");
+    empty.textContent = "Žádná flagovaná chyba.";
+    box.append(empty);
     return;
   }
+
   for (const ply of flagged) {
+    const item = document.createElement("li");
     const row = document.createElement("button");
     row.type = "button";
 
@@ -271,29 +466,105 @@ function renderErrors(data) {
     number.textContent = moveLabel(ply.ply, ply.mover_color);
 
     const move = document.createElement("span");
+    move.className = "move";
     move.textContent = ply.san || ply.uci || "?";
+
+    const state = document.createElement("span");
+    const value = evalText(ply.eval_after_white_cp);
+    state.className =
+      "state" + (value.startsWith("+") || /^M\d/.test(value) ? " pos" : " neg");
+    state.title = "Hodnocení pozice po tomto tahu z pohledu hráče.";
+    const stateLabel = document.createElement("span");
+    stateLabel.className = "state-label";
+    stateLabel.textContent = "stav ";
+    state.append(stateLabel, value);
 
     const cls = document.createElement("span");
     cls.className = "cls " + ply.class;
     cls.textContent = CLASS_LABEL[ply.class] || ply.class;
 
-    const loss = document.createElement("span");
-    loss.className = "loss";
-    loss.textContent = "−" + (Number(ply.cp_loss || 0) / 100).toFixed(2).replace(".", ",");
-
-    row.append(number, move, cls, loss);
+    const sub = document.createElement("span");
+    sub.className = "sub";
+    sub.append(`ztráta ${lossText(ply.cp_loss)}`);
     if (ply.best) {
-      const best = document.createElement("span");
-      best.className = "best";
-      best.textContent = "nejlepší: " + ply.best;
-      row.append(best);
+      sub.append(" · nejlepší ");
+      const best = document.createElement("b");
+      best.textContent = ply.best;
+      sub.append(best);
     }
+
+    row.append(number, move, state, cls, sub);
     row.addEventListener("click", () => {
-      select(ply, data);
+      select(ply);
       $("chart").scrollIntoView({ behavior: "smooth", block: "center" });
     });
-    box.append(row);
+    item.append(row);
+    box.append(item);
   }
+}
+
+function renderNote(data) {
+  const bits = [];
+  const missing = (data.missing_plies || []).length;
+  const unanalyzed = (data.unanalyzed_plies || []).length;
+  if (missing) bits.push(`${missing} půltahů nemá měření (chybí druhá perspektiva).`);
+  if (unanalyzed) bits.push(`${unanalyzed} půltahů engine nedoběhl.`);
+  if (data.status !== "complete") {
+    bits.push("Timeline je částečný; chybějící body se spojují interpolací.");
+  }
+  const hasMate = (data.plies || []).some(
+    (ply) =>
+      Math.abs(Number(ply.eval_after_white_cp) || 0) >= MATE_CP ||
+      Math.abs(Number(ply.eval_before_white_cp) || 0) >= MATE_CP
+  );
+  if (hasMate) {
+    bits.push(
+      "V partii se vyskytl mat: hodnocení M je mat v N tazích a ACPL " +
+        "zahrnuje mate sentinely, proto je orientační."
+    );
+  }
+  if (povSource === "default") {
+    bits.push(
+      "Perspektivu hráče nešlo určit (orientace desky nebyla známá) — křivka je z pohledu bílého."
+    );
+  } else if (povSource === "source") {
+    bits.push(
+      "Perspektivu hráče nešlo určit; k dispozici je jen analýza " +
+        (POV === "white" ? "bílého." : "černého.")
+    );
+  }
+  bits.push(
+    "Hodnocení i křivka jsou z pohledu hráče; data v payloadu zůstávají White POV."
+  );
+  $("note").textContent = bits.join(" ");
+}
+
+async function render(data) {
+  if (!POV) {
+    // A report opened later (or from history) has no `pov` query parameter; the
+    // service worker recorded the board side at analysis time.
+    try {
+      const stored = await chrome.storage.local.get({ games: [] });
+      const id = data.game?.id || gameId;
+      const hit = (stored.games || []).find((game) => game.id === id);
+      if (hit && ["white", "black"].includes(hit.side)) {
+        POV = hit.side;
+        povSource = "storage";
+      }
+    } catch (error) {
+      // Storage unavailable: fall through to the payload-based default.
+    }
+  }
+  POV = resolvePov(data);
+  if (!povSource) povSource = "default";
+  $("state").hidden = true;
+  $("content").hidden = false;
+  renderHero(data);
+  renderGameStat(data);
+  drawChart(data);
+  renderErrors(data);
+  renderNote(data);
+  await renderTally();
 }
 
 async function load(refresh) {
@@ -307,11 +578,16 @@ async function load(refresh) {
     setState("Pořád počítám — bridge dopočítává druhou perspektivu…");
   }, 4000);
 
-  const response = await chrome.runtime.sendMessage({
-    type: "timeline",
-    gameId,
-    refresh: Boolean(refresh),
-  });
+  let response;
+  try {
+    response = await chrome.runtime.sendMessage({
+      type: "timeline",
+      gameId,
+      refresh: Boolean(refresh),
+    });
+  } catch (error) {
+    response = { ok: false, error: String(error.message || error) };
+  }
   clearTimeout(slow);
 
   if (!response?.ok) {
@@ -321,20 +597,21 @@ async function load(refresh) {
         ". Běží bridge na 127.0.0.1?",
       "error"
     );
-    const retry = document.createElement("button");
-    retry.type = "button";
-    retry.textContent = "Zkusit znovu";
-    retry.addEventListener("click", () => load(true));
-    $("state").append(retry);
+    addStateAction("Zkusit znovu", () => load(true));
     return;
   }
 
-  const data = response.data;
-  $("state").hidden = true;
-  $("content").hidden = false;
-  summarize(data);
-  drawChart(data);
-  renderErrors(data);
+  await render(response.data);
 }
+
+$("session-new").addEventListener("click", async () => {
+  await chrome.storage.local.set({ sessionStart: Date.now() });
+  await renderTally();
+});
+
+$("session-end").addEventListener("click", async () => {
+  await chrome.storage.local.set({ sessionStart: null });
+  await renderTally();
+});
 
 load(false);

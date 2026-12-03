@@ -65,27 +65,36 @@ async function ensureDownload(file) {
 // One row per analysed game, derived from the card. `side` is the colour the
 // user played; for `both` the report does not say, so it stays null and the
 // W/L/D counter skips the game instead of guessing.
-async function recordGame(file, cards) {
+async function recordGame(file, cards, side) {
   if (!file || !cards) return;
   const { games = [] } = await chrome.storage.local.get({ games: [] });
   if (games.some((game) => game.file === file)) return;
   const entries = Object.entries(cards).filter(([, card]) => card && card.game_id);
   if (!entries.length) return;
+  const id = entries[0][1].game_id;
   const sides = entries.map(([color]) => color);
   const results = [...new Set(entries.map(([, card]) => card.result).filter(Boolean))];
   const only = entries.length === 1 ? entries[0][1] : null;
-  games.unshift({
+  const known = ["white", "black"].includes(side) ? side : only ? sides[0] : null;
+  // One game = one row: an "only white" run followed by "both" must not be
+  // counted twice in the cumulative W/L/D tally.
+  const index = games.findIndex((game) => game.id === id);
+  const existing = index >= 0 ? games[index] : null;
+  const merged = {
     file,
-    id: entries[0][1].game_id,
-    sides,
-    side: only ? sides[0] : null,
-    result: results.length === 1 ? results[0] : null,
-    acpl: only ? only.acpl : null,
-    accuracy: only ? only.accuracy : null,
-    opening: entries[0][1].opening || null,
-    tc: entries[0][1].tc || null,
-    ts: Date.now(),
-  });
+    id,
+    sides: [...new Set([...(existing?.sides || []), ...sides])],
+    side: known || existing?.side || null,
+    result: results.length === 1 ? results[0] : existing?.result || null,
+    acpl: only ? only.acpl : existing?.acpl ?? null,
+    accuracy: only ? only.accuracy : existing?.accuracy ?? null,
+    warning: only ? only.warning || null : existing?.warning || null,
+    opening: entries[0][1].opening || existing?.opening || null,
+    tc: entries[0][1].tc || existing?.tc || null,
+    ts: existing?.ts || Date.now(),
+  };
+  if (existing) games[index] = merged;
+  else games.unshift(merged);
   await chrome.storage.local.set({ games: games.slice(0, 200) });
 }
 
@@ -96,10 +105,11 @@ async function timeline({ gameId, refresh }) {
   return api(`/games/${gameId}/timeline${refresh ? "?refresh=1" : ""}`);
 }
 
-async function openReport({ gameId }) {
-  const url = chrome.runtime.getURL(
-    `report.html?game=${encodeURIComponent(gameId || "")}`
-  );
+async function openReport({ gameId, pov }) {
+  const side = ["white", "black"].includes(pov) ? pov : "";
+  const query = new URLSearchParams({ game: gameId || "" });
+  if (side) query.set("pov", side);
+  const url = chrome.runtime.getURL(`report.html?${query.toString()}`);
   await chrome.tabs.create({ url });
 }
 
@@ -119,25 +129,28 @@ async function trackRemove(jobId) {
   }
 }
 
-async function analyze({ gameId, color, llm }) {
+async function analyze({ gameId, color, llm, side }) {
   const payload = { game_id: gameId, color: color || "white", llm: Boolean(llm) };
+  const seen = ["white", "black"].includes(side) ? side : null;
   const created = await api("/jobs", { method: "POST", body: JSON.stringify(payload) });
   if (created.dedup) {
     const file = created.result?.file || created.dedup;
     await ensureDownload(file);
-    await recordGame(file, created.result?.card);
+    await recordGame(file, created.result?.card, seen);
     return { state: "done", file, dedup: true, card: created.result?.card || null };
   }
-  await trackAdd({ jobId: created.job_id, gameId, color, llm, started: Date.now() });
+  await trackAdd({ jobId: created.job_id, gameId, color, llm, side: seen, started: Date.now() });
   return { state: created.state, jobId: created.job_id };
 }
 
 async function status({ jobId }) {
+  const { activeJobs = {} } = await chrome.storage.local.get({ activeJobs: {} });
+  const side = activeJobs[jobId]?.side || null;
   const job = await api(`/jobs/${encodeURIComponent(jobId)}`);
   if (job.state === "done") {
     if (job.result?.file) {
       job.downloaded = await ensureDownload(job.result.file);
-      await recordGame(job.result.file, job.result.card);
+      await recordGame(job.result.file, job.result.card, side);
     }
     await trackRemove(jobId);
   } else if (job.state === "error") {

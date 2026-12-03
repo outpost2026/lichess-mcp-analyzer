@@ -5,7 +5,14 @@
 
 const $ = (id) => document.getElementById(id);
 
-let state = { tabId: null, gameId: null, side: null, jobId: null, polling: false };
+let state = {
+  tabId: null,
+  gameId: null,
+  side: null,
+  detected: null,
+  jobId: null,
+  polling: false,
+};
 
 function setStatus(text, kind) {
   const el = $("status");
@@ -61,7 +68,7 @@ async function renderStats() {
     el.textContent = "zatím žádná analyzovaná hra";
     return;
   }
-  el.append("analyzováno ");
+  el.append("kumulativně ");
   const total = document.createElement("b");
   total.textContent = String(t.total);
   el.append(total);
@@ -136,6 +143,7 @@ async function start() {
   }
 
   state.gameId = answer.gameId;
+  state.detected = answer.color || null;
   setGame(answer.gameId);
   if (!answer.gameId) {
     setStatus("Panel se ukáže jen na adrese lichess.org/<id>.", "");
@@ -215,6 +223,7 @@ async function run() {
     gameId: state.gameId,
     color: $("color").value,
     llm: $("llm").checked,
+    side: state.detected,
   });
   if (!response?.ok) {
     setStatus("Chyba: " + (response?.error || "bez odpovědi"), "error");
@@ -234,7 +243,11 @@ async function run() {
 
 $("run").addEventListener("click", run);
 $("curve").addEventListener("click", () => {
-  if (state.gameId) chrome.runtime.sendMessage({ type: "openReport", gameId: state.gameId });
+  if (!state.gameId) return;
+  const select = $("color").value;
+  const pov =
+    state.detected || (["white", "black"].includes(select) ? select : null);
+  chrome.runtime.sendMessage({ type: "openReport", gameId: state.gameId, pov });
 });
 $("options").addEventListener("click", () => chrome.runtime.openOptionsPage());
 start().then(renderStats).then(resume);

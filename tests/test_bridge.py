@@ -44,6 +44,7 @@ def _block(game_id, color, llm):
             "summary": {
                 "acpl": 20.0,
                 "acc": 97.0,
+                "acc_warning": "contains_blunder",
                 "phases": {
                     "opening": [10.0, 5],
                     "middlegame": [30.0, 5],
@@ -460,6 +461,7 @@ def test_job_result_contains_card(bridge):
     assert card["phases"]["opening"] == [10.0, 5]
     assert "endgame" not in card["phases"], "a phase with zero moves has no rating"
     assert card["flags"] == {"total": 2, "blunder": 1, "mistake": 0, "inaccuracy": 1}
+    assert card["warning"] == "contains_blunder"
     assert card["top_error"]["move"] == "h3"
     assert card["top_error"]["cp_loss"] == 400
 

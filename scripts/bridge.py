@@ -217,6 +217,7 @@ def _card_from_compact(compact: dict[str, Any]) -> dict[str, Any]:
         "date": game.get("date"),
         "acpl": summary.get("acpl"),
         "accuracy": summary.get("acc"),
+        "warning": summary.get("acc_warning"),
         "phases": measured_phases,
         "flags": {"total": len(flags), **counts},
         "top_error": worst,

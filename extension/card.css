@@ -94,6 +94,12 @@
   color: #b3a06a;
 }
 
+.lcb-warn {
+  margin-top: 5px;
+  font-size: 10px;
+  color: #d8a35a;
+}
+
 .lcb-worst {
   margin-top: 4px;
   font-size: 11px;

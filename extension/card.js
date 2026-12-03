@@ -9,6 +9,10 @@
     inaccuracy: ["nepřesnost", "nepřesnosti", "nepřesností"],
   };
   const PHASE_LABEL = { opening: "zahájení", middlegame: "střední", endgame: "koncovka" };
+  const WARNING = {
+    contains_mate_level_outlier: "ACPL ovlivněn matem",
+    contains_blunder: "ACPL obsahuje hrubku",
+  };
 
   function num(value, digits = 1) {
     if (value === null || value === undefined || Number.isNaN(Number(value))) return "–";
@@ -68,7 +72,9 @@
       ([, value]) => Array.isArray(value) && value[0] !== null
     );
     if (phases.length) {
-      const max = Math.max(60, ...phases.map(([, value]) => Number(value[0]) || 0));
+      // An ACPL of 1 280 (mate sentinels) must not flatten every other bar.
+      const capped = phases.map(([, value]) => Math.min(Number(value[0]) || 0, 200));
+      const max = Math.max(60, ...capped);
       const box = document.createElement("div");
       box.className = "lcb-phases";
       for (const [key, value] of phases) {
@@ -80,7 +86,8 @@
         const bar = document.createElement("div");
         bar.className = "lcb-bar";
         const fill = document.createElement("i");
-        fill.style.width = Math.max(2, Math.min(100, (Number(value[0]) / max) * 100)) + "%";
+        const shown = Math.min(Number(value[0]) || 0, 200);
+        fill.style.width = Math.max(2, Math.min(100, (shown / max) * 100)) + "%";
         bar.append(fill);
         const val = document.createElement("b");
         val.textContent = num(value[0]);
@@ -88,6 +95,13 @@
         box.append(row);
       }
       wrap.append(box);
+    }
+
+    if (card.warning) {
+      const line = document.createElement("div");
+      line.className = "lcb-warn";
+      line.textContent = "⚠ " + (WARNING[card.warning] || card.warning);
+      wrap.append(line);
     }
 
     const flags = card.flags || {};
@@ -112,7 +126,7 @@
       const loss =
         worst.cp_loss === null || worst.cp_loss === undefined
           ? ""
-          : " · −" + slow(worst.cp_loss);
+          : " · ztráta " + slow(worst.cp_loss);
       const cls = CLASS_LABEL[worst.class] || worst.class || "";
       line.textContent =
         `⚠ ${moveLabel(worst.ply, card.color)} ${worst.move}${loss}` +
