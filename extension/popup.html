@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="cs">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      body {
+        width: 268px;
+        margin: 0;
+        padding: 12px;
+        background: #1b1b1b;
+        color: #e6e6e6;
+        font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      h1 {
+        font-size: 13px;
+        font-weight: 600;
+        margin: 0 0 8px;
+        letter-spacing: 0.02em;
+      }
+      #game {
+        display: block;
+        margin-bottom: 8px;
+        padding: 5px 7px;
+        background: #111;
+        border-radius: 5px;
+        color: #9fd0a0;
+        font-family: ui-monospace, Consolas, monospace;
+        overflow-wrap: anywhere;
+      }
+      #game.empty {
+        color: #d8c07a;
+      }
+      button {
+        width: 100%;
+        padding: 7px 10px;
+        margin-top: 6px;
+        border: 0;
+        border-radius: 6px;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+        background: #2c6e3f;
+        color: #fff;
+      }
+      button:disabled {
+        background: #333;
+        color: #888;
+        cursor: default;
+      }
+      button.secondary {
+        background: #333;
+        color: #ddd;
+        font-weight: 400;
+      }
+      #status {
+        margin-top: 8px;
+        font-size: 12px;
+        color: #9a9a9a;
+        overflow-wrap: anywhere;
+      }
+      #status.ok {
+        color: #9fd0a0;
+      }
+      #status.error {
+        color: #e08a8a;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Lichess Coach</h1>
+    <code id="game" class="empty">hledám hru…</code>
+    <button id="run" type="button" disabled>Analyzovat</button>
+    <button id="options" type="button" class="secondary">Nastavení</button>
+    <div id="status"></div>
+    <script src="popup.js"></script>
+  </body>
+</html>

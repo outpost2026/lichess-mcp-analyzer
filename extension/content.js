@@ -2,10 +2,21 @@
 // It never touches the network and never sees the bridge token.
 
 (() => {
+  if (window.__lcbContentLoaded) return;
+  window.__lcbContentLoaded = true;
+
   const PANEL_ID = "lcb-panel";
-  const GAME_RE = /^\/([A-Za-z0-9]{8})\/?$/;
   const MAX_POLLS = 900;
   const STAGE_LIMIT = 50;
+
+  // Top-level lichess routes that look like ids but are not games.
+  const RESERVED = new Set([
+    "training", "analysis", "practice", "insights", "settings", "streamer",
+    "broadcast", "tournament", "challenge", "coordinate", "developers",
+    "learn", "games", "forum", "study", "team", "puzzle", "editor", "player",
+    "relay", "appeal", "donate", "patron", "support", "privacy", "terms",
+    "contact", "mobile", "video", "search", "account", "inbox", "features",
+  ]);
 
   let currentId = null;
   let dismissedId = null;
@@ -30,9 +41,27 @@
     });
   }
 
+  function asGameId(segment) {
+    if (!segment || RESERVED.has(segment.toLowerCase())) return null;
+    // Exactly 8 characters is the real id; up to 4 trailing characters are
+    // tolerated because shared links sometimes append them (seen: ...MUin).
+    const match = segment.match(/^([A-Za-z0-9]{8})(?:[A-Za-z0-9]{0,4})?$/);
+    if (!match) return null;
+    const id = match[1];
+    return RESERVED.has(id.toLowerCase()) ? null : id;
+  }
+
   function detectGameId() {
-    const match = location.pathname.match(GAME_RE);
-    return match ? match[1] : null;
+    const parts = location.pathname.split("/").filter(Boolean);
+    if (parts[0] === "game") return asGameId(parts[1]);
+    if (parts.length === 1) return asGameId(parts[0]);
+    if (parts.length === 2 && /^(white|black)$/.test(parts[1])) {
+      return asGameId(parts[0]);
+    }
+    // Some round layouts expose the id on the app root instead of the path.
+    const node = document.querySelector("[data-game-id]");
+    const id = node?.getAttribute("data-game-id") || "";
+    return /^[A-Za-z0-9]{8}$/.test(id) ? id : null;
   }
 
   function detectColor() {
@@ -243,4 +272,33 @@
 
   tick();
   setInterval(tick, 1000);
+
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (message?.type === "ping") {
+      sendResponse({
+        gameId: detectGameId(),
+        hasPanel: Boolean(ui),
+        path: location.pathname,
+      });
+      return false;
+    }
+    if (message?.type === "open-panel") {
+      const id = detectGameId();
+      if (!id) {
+        sendResponse({ ok: false, reason: "not_a_game" });
+        return false;
+      }
+      dismissedId = null;
+      if (ui) {
+        runAnalysis();
+      } else {
+        init(id).then(() => {
+          if (ui) runAnalysis();
+        });
+      }
+      sendResponse({ ok: true });
+      return false;
+    }
+    return false;
+  });
 })();

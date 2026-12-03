@@ -3,13 +3,14 @@
   "name": "Lichess Coach Bridge",
   "version": "0.1.0",
   "description": "Zachytí ID hry na lichess.org a pošle ho lokálnímu coaching bridge.",
-  "permissions": ["storage", "downloads"],
+  "permissions": ["storage", "downloads", "activeTab", "scripting"],
   "host_permissions": ["http://127.0.0.1/*"],
   "background": {
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "Lichess Coach Bridge — nastavení"
+    "default_title": "Lichess Coach Bridge",
+    "default_popup": "popup.html"
   },
   "options_ui": {
     "page": "options.html",

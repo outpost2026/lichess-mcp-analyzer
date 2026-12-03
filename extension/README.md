@@ -16,8 +16,25 @@ bridge (`scripts/bridge.py`). Funguje pro anonymní i rated hry, protože ID
 
 1. Hraj hru na lichess.org (anonymně i na účtu).
 2. Při načtení hry se ID samo uloží — zavřením tabu už nic neztratíš.
-3. Vpravo dole je panel: vyber perspektivu, případně LLM, klikni *Analyzovat*.
+3. Klikni na ikonu rozšíření: popup ukáže ID, barvu a LLM; *Analyzovat*
+   spustí analýzu. Stejné ovládání je i v panelu vpravo dole.
 4. JSON se uloží do `data/reports/` a zároveň se stáhne do `Downloads/chess/`.
+
+Po prvním načtení rozšíření (nebo po jeho reloadu) nemá už otevřený tab
+content script. Popup ho do tabu sám vstříkne, takže obnovení stránky není
+nutné — pokud se panel přesto neobjeví, zmáčkni F5.
+
+## Přijímané tvary URL
+
+| URL | ID |
+|---|---|
+| `lichess.org/VS5sTzCF` | `VS5sTzCF` |
+| `lichess.org/game/VS5sTzCF` | `VS5sTzCF` |
+| `lichess.org/VS5sTzCF/white` | `VS5sTzCF` |
+| `lichess.org/game/VS5sTzCFMUin` | `VS5sTzCF` (prvních 8) |
+
+Lichess ID hry má přesně 8 znaků. Pokud adresa nese znaků víc, bere se
+prvních osm; rezervované routy (`/training`, `/analysis`, …) se ignorují.
 
 ## Volby
 
@@ -34,7 +51,8 @@ bridge (`scripts/bridge.py`). Funguje pro anonymní i rated hry, protože ID
 | „Bridge neběží" | nespustil jsi `scripts/bridge.py`, nebo jiný port |
 | „Chybí token" | token není uložený v nastavení rozšíření |
 | „Barvu nelze přečíst" | deska nemá orientaci; vyber perspektivu ručně |
-| Panel se neobjeví | otevři přímo `lichess.org/<id>`, ne jinou stránku |
+| Panel se neobjeví | klikni na ikonu rozšíření (popup vstříkne obsah), nebo F5 |
+| Popup píše „tato stránka není hra" | adresa není `lichess.org/<8 znaků>` |
 
 ## Omezení
 

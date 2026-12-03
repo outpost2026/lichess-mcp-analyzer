@@ -61,6 +61,22 @@ async function ensureDownload(file) {
   return true;
 }
 
+// Active jobs survive popup closes; the page panel and the popup both poll.
+// The bridge stays the source of truth, the storage only mirrors what to watch.
+async function trackAdd(entry) {
+  const { activeJobs = {} } = await chrome.storage.local.get({ activeJobs: {} });
+  activeJobs[entry.jobId] = entry;
+  await chrome.storage.local.set({ activeJobs });
+}
+
+async function trackRemove(jobId) {
+  const { activeJobs = {} } = await chrome.storage.local.get({ activeJobs: {} });
+  if (activeJobs[jobId]) {
+    delete activeJobs[jobId];
+    await chrome.storage.local.set({ activeJobs });
+  }
+}
+
 async function analyze({ gameId, color, llm }) {
   const payload = { game_id: gameId, color: color || "white", llm: Boolean(llm) };
   const created = await api("/jobs", { method: "POST", body: JSON.stringify(payload) });
@@ -69,15 +85,26 @@ async function analyze({ gameId, color, llm }) {
     await ensureDownload(file);
     return { state: "done", file, dedup: true };
   }
+  await trackAdd({ jobId: created.job_id, gameId, color, llm, started: Date.now() });
   return { state: created.state, jobId: created.job_id };
 }
 
 async function status({ jobId }) {
   const job = await api(`/jobs/${encodeURIComponent(jobId)}`);
-  if (job.state === "done" && job.result?.file) {
-    job.downloaded = await ensureDownload(job.result.file);
+  if (job.state === "done") {
+    if (job.result?.file) {
+      job.downloaded = await ensureDownload(job.result.file);
+    }
+    await trackRemove(jobId);
+  } else if (job.state === "error") {
+    await trackRemove(jobId);
   }
   return job;
+}
+
+async function jobs() {
+  const { activeJobs = {} } = await chrome.storage.local.get({ activeJobs: {} });
+  return Object.values(activeJobs).sort((a, b) => a.started - b.started);
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -85,6 +112,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     health: () => api("/health"),
     analyze: () => analyze(message),
     status: () => status(message),
+    jobs: () => jobs(),
     settings: async () => {
       const { bridgePort, bridgeToken, defaultColor, defaultLlm } = await settings();
       return { bridgePort, hasToken: Boolean(bridgeToken), defaultColor, defaultLlm };
@@ -100,6 +128,3 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   return true;
 });
 
-chrome.action.onClicked.addListener(() => {
-  chrome.runtime.openOptionsPage();
-});

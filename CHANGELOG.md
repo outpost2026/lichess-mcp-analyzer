@@ -27,6 +27,24 @@ ani runtime kontraktu.**
 - Gates nezměněny (naposledy ověřeno u [2.9]: pytest 571 passed / 18 deselected,
   Ruff clean, mypy 0/74, verify 11/11).
 
+## [ADDON-02] - 2026-12-03
+
+Oprava prvního reálného nasazení: tlačítko v prohlížeči otevíralo jen
+dialog a panel se neobjevil.
+
+- **Popup:** `extension/popup.html` + `popup.js`; klik na ikonu ukáže ID hry,
+  perspektivu, LLM a tlačítko *Analyzovat*. Dřív `onClicked` jen otevíral
+  options page (odtud „dialogové okno").
+- **Vstřikování:** `chrome.scripting` + `activeTab` — popup vstříkne
+  `content.js`/`panel.css` do tabu, který byl otevřený před instalací
+  rozšíření; reload stránky není podmínkou.
+- **Detekce ID:** adresa `lichess.org/game/VS5sTzCFMUin` má 12 znaků, ID je
+  prvních 8. Detektor bere prvních 8, podporuje `/game/<id>`, `/<id>/<barva>`,
+  ignoruje rezervované routy (`/training`, `/analysis`, …).
+- **Resume:** aktivní joby se drží v `chrome.storage` (`activeJobs`), popup po
+  otevření naváže na běžící analýzu.
+- Ověřeno na živém bridge: `VS5sTzCF`, obě perspektivy, done 21,2 s, 63 167 B.
+
 ## [ADDON-01] - 2026-12-03
 
 Browser add-on pro zachycení anonymních her (plán: `docs/04_BROWSER_ADDON_PLAN.md`).

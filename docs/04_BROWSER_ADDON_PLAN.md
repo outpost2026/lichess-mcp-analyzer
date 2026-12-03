@@ -338,11 +338,19 @@ decision bez implementace.
 **Fáze 2 — co je hotové:** staging ID při načtení hry (kruhový buffer 50),
 panel s volbou perspektivy a LLM, polling jobu, automatické stažení do
 `Downloads/chess/`, resume přes `chrome.storage` (bridge je zdroj pravdy),
-options page s testem připojení.
+options page s testem připojení, popup (`popup.html` + `popup.js`) s tlačítkem
+*Analyzovat*, a vstřikování content scriptu do tabu otevřeného před instalací
+(`chrome.scripting`).
 
-**Co zůstává neověřené:** `downloads.download` a DOM selektory pro konec hry
-lze ověřit jen v reálném prohlížeči — unit testy je nepokryjí. První anonymní
-hra je zároveň jejich testem.
+**Nález z prvního nasazení (2026-12-03):** uživatel otevřel
+`lichess.org/game/VS5sTzCFMUin` — adresa nese 12 znaků, platné ID je prvních
+osm (`VS5sTzCF`). Detekce proto bere prvních 8 znaků, toleruje `/game/` i
+`/<id>/<barva>` a ignoruje rezervované routy (`/training`, `/analysis`, …).
+Analýza `VS5sTzCF` (obě perspektivy) doběhla za 21,2 s, 63 167 B.
+
+**Co zůstává neověřené:** `downloads.download`, vstřikování do už otevřeného
+tabu a DOM selektory pro konec hry lze ověřit jen v reálném prohlížeči —
+unit testy je nepokryjí. První anonymní hra je zároveň jejich testem.
 
 ## 14. Zdroje
 
