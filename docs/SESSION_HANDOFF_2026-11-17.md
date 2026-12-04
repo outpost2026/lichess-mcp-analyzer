@@ -7,8 +7,8 @@ contracts: compact 2.9 | detailed 1.2 | cross-game 1.4 | game_full 1.0
 detector: DBCL-20261117-dev
 last_feature_release: 2.15
 last_consolidation: 2.16
-last_calibration: 2026-11-20
-aspirations: docs/03_ASPIRATIONAL_ROADMAP.md (decisions D42-D48 v AUDIT §16 / §16.1 / §16.2)
+last_calibration: 2026-12-04
+aspirations: docs/03_ASPIRATIONAL_ROADMAP.md (decisions D42-D51 v AUDIT §16 / §16.1 / §16.2 / §16.3)
 ---
 
 # Session handoff — aktuální stav pipeline
@@ -153,7 +153,7 @@ Vlastní čtení JSON `v2xHpqXG` (Stafford, 39 ply → `h64`) a `7l9g62Eo` (Bird
 | `CHANGELOG.md` | Historie releasů [2.1]–[2.16], přijaté/zamítnuté změny |
 | `README.md` | Proč, jak to funguje, 18 toolů, CLI příklady |
 | `docs/SESSION_HANDOFF_2026-11-17.md` | **Tento dokument** — current state |
-| `docs/03_ASPIRATIONAL_ROADMAP.md` | Aspirační roadmapa 2026-11-20 — záměry H1/H2/H3, komparace původních roadmap, hranice (D42-D48) |
+| `docs/03_ASPIRATIONAL_ROADMAP.md` | Aspirační roadmapa (poslední kalibrace 2026-12-04) — H1/H2/H3 + E-track, hranice (D42-D51) |
 | `docs/04_BROWSER_ADDON_PLAN.md` | Specifikace browser add-onu — bridge + MV3 extension, fáze 0–2, ověření, rešerše |
 | `docs/COMPACT_JSON_FOR_LLM.md` | Runtime kontrakt compact 2.9 + Appendix A (`game_full` 1.0) |
 | `docs/CLI_USAGE.md` | CLI, MCP tool volání, výstupní cesty |
@@ -197,8 +197,8 @@ Schémata: `schemas/single_game_v2_compact_2.9.json` (current),
 ## 8. Kalibrační vlákno 2026-11-20 (Tutor + Insights) — CURRENT THREAD
 
 Tato sekce je **předávací artifact pro další session**; ověřená fakta, ne plány.
-Plány a záměry jsou v `docs/03_ASPIRATIONAL_ROADMAP.md`, decisiony D42-D48 v
-`AUDIT_INTEGRATION` §16.
+Plány a záměry jsou v `docs/03_ASPIRATIONAL_ROADMAP.md`, decisiony D42-D51 v
+`AUDIT_INTEGRATION` §16 / §16.1 / §16.2 / §16.3.
 
 | Co se stalo | Výsledek / zdroj |
 |---|---|
@@ -216,3 +216,18 @@ Plány a záměry jsou v `docs/03_ASPIRATIONAL_ROADMAP.md`, decisiony D42-D48 v
 **Pro další agenta:** pokud dostane úkol "implementovat tutor/insights", nezačínej
 od nuly - načti `03_ASPIRATIONAL_ROADMAP.md` §3 a ověř, zda I1 uzavřel acceptance
 criterion. Nový pattern bez D4 gate nebo rating-derived pole je nepřípustné.
+
+## 9. Extension UX výzkum 2026-12-04 — CURRENT THREAD
+
+Tato sekce je předávací artifact, ne seznam plánů: věci níže jsou **výzkum
+a decisiony**, implementace je v `04_BROWSER_ADDON_PLAN.md` §13.2-13.4.
+
+| Co se stalo | Výsledek / zdroj |
+|---|---|
+| Hloubková analýza `docs/` | E-track v `03_ASPIRATIONAL_ROADMAP.md` §3.1; D49-D51 v `AUDIT_INTEGRATION` §16.3; hranice frontend/GUI vyjasněna. |
+| Kalibrace `C:\Users\PC\Downloads\chess\` | 24 souborů / 26 bloků (původně uváděno 13/15), 3/26 mate outlier = 79,4 % cp_loss, 4 varianty `summary.src`, jen bullet+blitz. |
+| Veřejné zdroje (2026-12-04) | `lichess-org/lila`, `scalachess`, `lichess-org/api`, `LichessNeo`, Chrome MV3 docs; konvence Win%, klasifikace, accuracy, 6 speed kategorií. |
+| Zásah do kódu | Pouze oprava komentáře v `scripts/bridge.py` (`phases[1] = flagged_count`, ne move_count). Žádný runtime/schema/detector bump. |
+
+**Pro další agenta:** nezačínej od E4/E7 — první je E1 (K0 provenance), bez
+něhož ACPL trend nesmí být prezentován jako srovnání (D51, GT-072/P57).

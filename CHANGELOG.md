@@ -8,6 +8,27 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [RESEARCH-UX] - 2026-12-04
+
+Hloubkový výzkum extension UX jako vstup do další iterace. **Žádná změna
+runtime, schémat, detektoru ani kontraktu**; jediná změna kódu je oprava
+komentáře v `scripts/bridge.py` (`summary.phases[1]` je `flagged_count`).
+
+- Dokumentace: E-track E0-E10 v `docs/03_ASPIRATIONAL_ROADMAP.md` §3.1;
+  decisiony D49-D51 v `AUDIT_INTEGRATION` §16.3 (D49 registrace dřívějšího
+  add-on návrhu, D50 report-only hranice UX analýz, D51 K0 comparability gate).
+- Kalibrace: korpus v `C:\Users\PC\Downloads\chess\` má **24 souborů / 26 bloků**
+  (starší 13/15 překonáno). 3 bloky s `contains_mate_level_outlier` nesou
+  79,4 % všech cp_loss; 4 varianty `summary.src`; jen bullet a blitz.
+- Externí konvence (lila/scalachess/API 2026-12-04): Win% logistická formule,
+  klasifikace 0.3/0.2/0.1 z win chances, accuracy exp výraz, 6 speed kategorií,
+  anonymně dostupné `game/export`, `cloud-eval`, `tablebase`, `explorer/masters`;
+  `/lichess` a `/player` explorer 401; ongoing export zpožděn o 3 tahy.
+- GT podklad: GT-072/P57 (ACPL napříč depth neporovnatelné), GT-106/P97
+  (hash degradace → 0 ACPL), GT-074/P58 (stale cache bez verze).
+- Aktualizovány `00_DOCS_CONTRACT.md`, `SESSION_HANDOFF` §9, `04_BROWSER_ADDON_PLAN.md`
+  §5.1/§12/§13.4/§14.
+
 ## [ADDON-05] - 2026-12-03
 
 White POV, reset bilance, filtr stran, ACPL trend a typ hry. **Žádná změna

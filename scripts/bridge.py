@@ -214,7 +214,9 @@ def _card_from_compact(compact: dict[str, Any]) -> dict[str, Any]:
     measured_phases = {}
     for key in PHASE_KEYS:
         value = phases.get(key)
-        # [acpl, moves]; a phase with no moves has no rating and must not render.
+        # [acpl, flagged_count]; a phase with no flags has no rating in compact.
+        # NOTE: this is NOT move_count - phase aggregation from the card is
+        # conditioned on having made an error.
         if isinstance(value, (list, tuple)) and len(value) == 2 and (value[1] or 0) > 0:
             measured_phases[key] = value
     worst = None

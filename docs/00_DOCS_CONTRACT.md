@@ -9,10 +9,10 @@
 
 1. `README.md` (root) — rychlý přehled, proč a jak, 18 toolů, CLI příklady.
 2. `docs/SESSION_HANDOFF_2026-11-17.md` — **current state**: kontrakty, příkazy, validační vzorek, otevřené položky, pravidla pro agenta.
-3. `docs/03_ASPIRATIONAL_ROADMAP.md` — **forward-looking**: aspirační záměry, komparace původních roadmap, hranice a decisiony D42-D48. Číst před jakýmkoliv novým záměrem.
+3. `docs/03_ASPIRATIONAL_ROADMAP.md` — **forward-looking**: aspirační záměry, komparace původních roadmap, hranice a decisiony D42-D51. Číst před jakýmkoliv novým záměrem.
 4. `docs/COMPACT_JSON_FOR_LLM.md` — **runtime kontrakt** compact 2.9 + Appendix A (`game_full` 1.0). Číst vždy před prací s payloadem.
 5. `docs/CLI_USAGE.md` — konkrétní volání 18 MCP toolů, PowerShell quoting, exit codes.
-6. `docs/AUDIT_INTEGRATION_2026-11-13.md` — **závazná rozhodnutí D1–D48** (§16 = D42-D45, §16.1 = D46, §16.2 = D47-D48; při rozhodování o změně kontraktu nebo plánu).
+6. `docs/AUDIT_INTEGRATION_2026-11-13.md` — **závazná rozhodnutí D1–D48** (§16 = D42-D45, §16.1 = D46, §16.2 = D47-D48, §16.3 = D49-D51; při rozhodování o změně kontraktu nebo plánu).
 7. `docs/PATTERN_DISCOVERY_METHODOLOGY.md` — **závazná metodologie v1.7** (při práci s patterny).
 8. `docs/01_EVIDENCE_DIGEST.md` — historická evidence, root causes a decision provenance. **Číst jen pro pochopení, proč věci jsou jak jsou** — nikdy jako aktuální kontrakt.
 9. `docs/02_COACHING_EXEMPLARS.md` — reprezentativní výstupy a katalog nálezů.
@@ -27,7 +27,7 @@
 | Oblast | Kanonický zdroj | Poznámka |
 |---|---|---|
 | Current stav projektu | `SESSION_HANDOFF_2026-11-17.md` | Jediný „CURRENT STATE" artefakt |
-| Aspirační roadmapa / plánovací decisiony D42-D48 | `03_ASPIRATIONAL_ROADMAP.md` + `AUDIT_INTEGRATION` §16 / §16.1 / §16.2 | Forward-looking záměry, komparace roadmap, hranice; žádné runtime tvrzení |
+| Aspirační roadmapa / plánovací decisiony D42-D51 | `03_ASPIRATIONAL_ROADMAP.md` + `AUDIT_INTEGRATION` §16 / §16.1 / §16.2 / §16.3 | Forward-looking záměry, komparace roadmap, hranice; žádné runtime tvrzení |
 | Browser add-on (bridge + extension) | `04_BROWSER_ADDON_PLAN.md` | Specifikace rozhraní; nemění runtime kontrakt ani schéma |
 | Kontrakt compact 2.9 / game_full 1.0 | `COMPACT_JSON_FOR_LLM.md` + `schemas/` | `schemas/single_game_v2_compact_2.9.json`, `game_full_v1.0.json` |
 | Kontrakt detailed 1.2 | `schemas/single_game_v1.2.json` | kód: `coaching_single_game.py` |
@@ -63,5 +63,5 @@
 Archivace provedena: checkpoint `6f2694d` → W1 `f6eaa98` → W2 `4eb9741` → W3 (tento commit).
 
 `docs/03_ASPIRATIONAL_ROADMAP.md` je **living forward-looking artefakt**, nikoli
-deník ani jednorázový plán: drží decisiony D42-D48, hranice mezi tracky a review
+deník ani jednorázový plán: drží decisiony D42-D51, hranice mezi tracky a review
 triggery. Patří proto do aktivní sady (P2 test trvalosti).

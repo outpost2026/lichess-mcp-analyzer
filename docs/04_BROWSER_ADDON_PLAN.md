@@ -1,6 +1,6 @@
 # 04 Browser Add-on — plán, ověření a rešerše
 
-**Datum:** 2026-12-03 | **Status:** implementováno (fáze 1–2), D49 čeká na potvrzení | **Typ:** specifikace nového rozhraní, nikoli deník
+**Datum:** 2026-12-04 | **Status:** implementováno (fáze 1–2), D49 registrovaná | **Typ:** specifikace nového rozhraní, nikoli deník
 **Rozsah:** lichess.org, anonymní i rated hry, desktop
 **Kontrakt:** beze změny — compact `2.9`, detailed `1.2`, `game_full 1.0`
 
@@ -241,19 +241,33 @@ Křivka i seznam chyb jsou UX vrstva extensionu; schéma `game_full` 1.0 ani
 | Kumulativní bilance | Unikátní hry podle ID; tlačítko *Reset počítadla* nastaví `cumulativeStart` a zobrazí datum | hry bez strany se počítají zvlášť |
 | Session | `sessionStart` v `chrome.storage.local`; *Nová session* / *Ukončit*; zobrazuje datum i čas | bez session se zobrazí „neběží“ |
 | ACPL dlouhodobě | Medián ACPL her se známou stranou; trend = medián posledních 5 vs předchozích 5; sparkline z posledních 12 | méně než 4 hry → „málo dat“ |
-| Typ hry | Bridge odvodí `speed` z `tc` (Lichess: base + 40×increment; hranice 3/8/25 min) a uloží do karty i historie | neznámý `tc` → bez filtru |
+| Typ hry | Bridge odvodí `speed` z `tc` (vlastní 4 koše; Lichess má 6 kategorií dle `limit + 40×increment`) a uloží do karty i historie | neznámý `tc` → bez filtru; `speed` není time-trouble metrika (E0) |
 
 **Proč ne datová změna:** `game_full` už nese `eval_before/after_white_cp`,
 `mover_color` a `cp_loss`; perspektivu hráče i White POV lze dopočítat.
 `speed` je odvozené pole v `result.card`, ne nová verze schématu.
 
-**Naměřeno na 13 nových JSONech** (`C:\Users\PC\Downloads\chess\`, 15 bloků:
-11 single + 2 both): všechny mají `pipeline.analysis = complete`,
-`partial = false`, `unanalyzed_plies = []` a `status = degraded` pouze kvůli
-`llm.reason = llm_disabled` (deterministický report). Karta musí zvládnout
-mate sentinely: `KF8OroDw` má ACPL 786,6 a `acc_warning =
-contains_mate_level_outlier`, proto se fáze v kartě kreslí s stropem 200 a
-warning se vypisuje.
+**Naměřeno na 24 JSONech** (`C:\Users\PC\Downloads\chess\`, stav 2026-12-04;
+26 perspektivních bloků = 22 single + 2×2 both): všechny mají
+`pipeline.analysis = complete`, `partial = false`, `unanalyzed_plies = []`
+a `status = degraded` pouze kvůli `llm.reason = llm_disabled`.
+
+**Kalibrační omezení, která mění interpretaci karet:**
+
+- `summary.phases[phase]` je `[acpl, flagged_count]`, **ne** `[acpl, move_count]`
+  (`schemas/single_game_v2_compact_2.9.json:947`). Fáze bez flagu se v kartě
+  nevykreslí — agregace fází z karty je selektivní na chyby.
+- Mate sentinely kontaminují 3/26 bloků: `KF8OroDw` ACPL 786,6 (95 % ztráty
+  z 5 matových flagů), `UeJgjR4S` 614,1, `4Yxg9KDi` 213,6. Bez nich je ACPL
+  `KF8OroDw` 36,5. 11 flagů ≥9000 cp tvoří 79,4 % všech cp_loss v korpusu.
+- `summary.src` má 4 varianty (`d14n150k_h64_live` 11, `h128` 10, `h256` 3,
+  `hash_unknown_cache` 2). ACPL napříč nimi není bez K0 korekce srovnatelné
+  (GT-072/P57); `hash_unknown_cache` je navíc podezřelý z GT-106/P97 degradace.
+- V korpusu jsou jen `120+1` (bullet, 10×) a `180+2` (blitz, 16×); rapid,
+  klasická i time-trouble metriky jsou **nezkalibrované**.
+- `date`, `eco`, `src`, `detector_version`, `engine_timeouts` a per-color ACPL
+  se do `games` historie neukládají; trend v kartě je tedy seřazený podle
+  času analýzy (`ts`), ne podle data hry.
 
 
 ---
@@ -378,15 +392,13 @@ což je mimo tento plán.
 
 ---
 
-## 12. Návrh rozhodnutí (k potvrzení, neregistrováno)
+## 12. Rozhodnutí (D49 registrovaná 2026-12-04)
 
-**D49 (návrh):** Browser add-on je kanonická cesta zachycení anonymních her.
+**D49:** Browser add-on je kanonická cesta zachycení anonymních her.
 Bridge je výhradně localhost, chráněný tokenem a Origin allowlistem. ID se
 stageuje při načtení hry, ne při konci. Add-on nemění žádné schéma
 (compact `2.9`, detailed `1.2`, `game_full 1.0`) ani chování pipeline.
-
-Registrace do `AUDIT_INTEGRATION` proběhne až po schválení, aby nevznikl
-decision bez implementace.
+Registrace: `AUDIT_INTEGRATION` §16.3.
 
 ---
 
@@ -491,11 +503,28 @@ hráče určit; stránka to přizná a použije bílého. Historické záznamy b
 | Typ hry | Bridge `speed` z `tc` (bullet/blitz/rapid/classical); select filtruje bilanci i ACPL | `180+2` → blitz; blitz filtr 5 her / 3–1–0 |
 | Karta | `speed` v metadatech karty | `tests/test_bridge.py` 38/38 |
 
-**Naměřené hodnoty:** 13 flagovaných tahů, 7× černý / 6× bílý (hráč černý);
-kumulativně 8 her → 6–1–0, session 3–0–0; sparkline 1 path, 0 chyb v konzoli.
-Bridge testy 38/38.
+**Naměřené hodnoty (harness, syntetická data):** 13 flagovaných tahů, 7× černý
+/ 6× bílý (hráč černý); kumulativně 8 her → 6–1–0, session 3–0–0; sparkline
+1 path, 0 chyb v konzoli. Bridge testy 38/38. Nejde o korpus v
+`C:\Users\PC\Downloads\chess\` — ten má 24 souborů / 26 bloků a je rozebraný
+v §5.1.
 
 **Deployment:** manifest `0.2.2`; bridge restart + reload extension.
+
+### 13.4 Výzkumné kolo 2026-12-04 — vstup do E-tracku
+
+Hloubkový research (docs, 24 JSONů / 26 bloků, veřejné Lichess repos a API)
+vytvořil v `03_ASPIRATIONAL_ROADMAP.md` nový **E-track** (E0-E10) a decisiony
+**D49-D51** v `AUDIT_INTEGRATION` §16.3. Pro rozhraní z toho plynou tři opravy
+budoucího chování, **ne změna současného kódu**:
+
+1. ACPL napříč hrami je třeba filtrovat podle `src`/depth/hash/detector verze
+   (D51). Dnes karta takovou provenanci neukládá, takže trend je orientační.
+2. `speed` je hrubý 4košový odvoz; Lichess `Speed.scala` definuje 6 kategorií
+   (`limit + 40×increment`, 30/180/480/1500/21600 s).
+3. Lichess klasifikace vychází z rozdílu win chances (0.3/0.2/0.1) a accuracy
+   je exp výraz, ne `internal_cp_linear` — stínové metriky smí být jen vedle
+   kanonických, nesmí je nahradit (E9).
 
 ## 14. Zdroje
 
@@ -510,3 +539,12 @@ Bridge testy 38/38.
   https://github.com/zotero/zotero-connectors
 - Lichess export PGN podle ID (ověřeno empiricky, §2):
   https://lichess.org/game/export/{gameId}
+- Lichess API spec (version 2.0.185, 2026-12-04): https://lichess.org/api
+  a https://github.com/lichess-org/api/blob/master/doc/specs/lichess-api.yaml
+- Lichess úroveň/klasifikace a accuracy (2026-12-04): https://lichess.org/page/accuracy
+- lila — `winningChances.ts`, `Advice.scala`, `AccuracyPercent.scala`, `nodeFinder.ts`:
+  https://github.com/lichess-org/lila
+- scalachess — `eval.scala`, `Speed.scala`: https://github.com/lichess-org/scalachess
+- LichessNeo (prior art pro „Debrief“): https://github.com/theophile-wallez/LichessNeo
+- MV3 remotely hosted code (JS/WASM):
+  https://developer.chrome.com/docs/extensions/develop/migrate/remote-hosted-code.md.txt

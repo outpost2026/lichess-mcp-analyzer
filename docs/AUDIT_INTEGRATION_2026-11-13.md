@@ -448,3 +448,19 @@ Ověření: `mGb6sf1L` white divergence=2 → poznámka přítomna; black compac
 poznámka, alignment P0-3 funguje. `llm.status` `degraded -> failed` je záměrná
 komprese (`compact_serializer.py:494`), ne bug; top-level `username:""` zůstává
 kanonicky defer.
+
+## 16.3 Rozhodnutí D49-D51 (2026-12-04) - browser add-on a UX analýza
+
+Podklad: `04_BROWSER_ADDON_PLAN.md` §5.1/§12/§13.2-13.3, kalibrace 24 souborů /
+26 bloků v `C:\Users\PC\Downloads\chess\` a GT-072/P57, GT-106/P97, GT-074/P58.
+D49 byl dříve návrh v `04_BROWSER_ADDON_PLAN.md` §12; fáze 0-2 jsou hotové,
+proto se registruje.
+
+| ID | Rozhodnutí | Dopad |
+|---|---|---|
+| **D49** | Browser add-on je kanonická cesta zachycení **anonymních** her. Bridge je výhradně localhost s tokenem a Origin allowlistem; ID se stageuje při načtení hry. Add-on je rozhraní: nemění `compact 2.9`, `detailed 1.2`, cross-game 1.4 ani `game_full 1.0`, detektor ani prompt. | Registrace dřívějšího návrhu. Fáze 0-2 hotovo (`04_BROWSER_ADDON_PLAN.md` §13); Dockerfile/Python frontend zůstává v DROP. |
+| **D50** | Analytické nástroje extensionu jsou **report-only projekce**. Každá metrika v UI nese `n`, rozlišuje `ts` (čas analýzy) od `game.date` a White POV od POV hráče; `speed` je hrubý koš z `tc`, ne měření time-troublingu. Nesmí se publikovat `precision`, `behavioral_confidence` ani rating/peer/ ELO odvozeniny. | Žádný schema/detector bump; nové pole jen v odvozené `result.card` nebo v `chrome.storage.local`. `A1/A2/A5` zůstávají aspiration track. |
+| **D51** | ACPL napříč hrami je srovnatelný **jen po K0 filtru**: shodný `summary.src`, depth, hash/engine timeouts a `detector_version`. Chybí-li provenance nebo se liší, UI napíše „ne porovnatelné" a neřadí/trenduje. Hry s `acc_warning = contains_mate_level_outlier` se zobrazují zvlášť. | Doplněk D50: GT-072 (d12 vs d14 = 171 cp), GT-106 (0 ACPL po hash degradaci), GT-074 (stale cache bez verze). Prakticky: `card` měl nést `engine_policy`/`depth`/`detector_version`; dokud ne, ACPL karta je orientační. |
+
+**Změny 2026-12-04:** D49 registrace, D50 hranice UX analýzy, D51 K0 gate.
+Žádné z rozhodnutí nemění runtime kontrakt, schéma ani detektor.

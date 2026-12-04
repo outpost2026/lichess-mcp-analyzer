@@ -3,15 +3,17 @@ title: Aspirační roadmapa - kalibrační vlákno 2026-11-20
 status: AKTIVNI (living document, ne jednorazovy plan)
 repo: outpost2026/lichess-mcp-analyzer
 contracts: compact 2.9 | detailed 1.2 | cross-game 1.4 | game_full 1.0
-decisions: D42-D48 (autorita v AUDIT_INTEGRATION §16 / §16.1 / §16.2)
-last_calibration: 2026-11-20
+decisions: D42-D51 (autorita v AUDIT_INTEGRATION §16 / §16.1 / §16.2 / §16.3)
+last_calibration: 2026-12-04
 ---
 
 # Aspirační roadmapa - kalibrační vlákno 2026-11-20
 
 **Účel.** Jediný kanonický zdroj pro *forward-looking* záměry, nápady a perspektivy
 vzešlé z kalibračního vlákna (Tutor, Insights, hloubkový rozbor pipeline).
-Žádný zdejší bod není implementován; každý má gate a měřítko přijetí.
+Žádný zdejší bod není považován za hotový bez záznamu o stavu pod tabulkou
+(I1/I4/I5/I3/I7 jsou hotové, A2/A5 částečně realizované v extensionu).
+Každý má gate a měřítko přijetí.
 
 **Hranice (P1 - jeden zdroj pravdy).** Tento soubor nekopíruje:
 - current state -> `SESSION_HANDOFF_2026-11-17.md`,
@@ -37,7 +39,12 @@ se přidává decide ID (AUDIT §10 pravidlo 7), ne tichá editace.
 | `luck/phase` | 28.8 % / 153; 30.7 % / 446; 32.4 % / 253 | P>0.8 |
 | `clockPercent/phase` | 94.42 / 67.51 / 32.6 (100 % = full clock, 0 % = flagging, se započtením incrementu) | P>0.8 |
 | `acpl/openingFamily` | Sicilian 60.15 / 1 100; Scotch 76.96 / 260; Vienna 46.84 / 354 | P>0.8 |
-| `ratingDiff/opponentStrength` | Weaker -0.15 / 41; Similar +0.29 / 845; Stronger +0.58 / 48 | P>0.8 |
+| `ratingDiff/opponentStrength` | Weaker -0.15 / 41; Similar +0.29 / 845; Stronger +0.58 / 48; **anonymní hry uživatel-scoped endpointy nemají** | P>0.8 (přímé UI + API spec 2026-12-04) |
+| Lichess konvence (lila / scalachess, 2026-12-04) | `Win% = 50 + 50·(2/(1+exp(-0.00368208·cp))−1)`, cp clamp ±1000; klasifikace z rozdílu win chances 0.3/0.2/0.1; accuracy je exp formula, **ne** `internal_cp_linear`; `renderEval` = znaménko + 1 desetina, mat `#N` | P>0.8 (https://lichess.org/page/accuracy, `lila/modules/tree/src/main/Advice.scala`, `lila/ui/lib/src/ceval/winningChances.ts`, `scalachess/.../eval.scala`) |
+| Lichess `Speed` (scalachess, 2026-12-04) | `estimate = limit + 40·increment`; UltraBullet <30 s, Bullet 30–179, Blitz 180–479, Rapid 480–1499, Classical 1500–21599, Correspondence ≥21600 | P>0.8 (https://github.com/lichess-org/scalachess/blob/master/core/src/main/scala/Speed.scala) |
+| Lichess API anonymně (live 2026-12-04) | `game/export/{id}?clocks&evals&accuracy` 200 bez tokenu; `cloud-eval` 200/404; `tablebase` 200; `explorer/masters` 200 anonymně; `explorer/lichess` a `/player` 401; ongoing export zpožděn o 3 tahy | P>0.8 (https://lichess.org/api, https://github.com/lichess-org/api) |
+| LichessNeo (prior art) | Extension s „Debrief after every game“ (advantage graph, turning points, accuracy, per-move klasifikace); repertoire sync vyžaduje přihlášení | P>0.8 (https://github.com/theophile-wallez/LichessNeo) |
+| MV3 remote code | „Remotely hosted code ... JavaScript and WASM“ zakázáno; Stockfish proto v bridge nebo bundled v balíčku, ne dynamicky z CDN | P>0.8 (https://developer.chrome.com/docs/extensions/develop/migrate/remote-hosted-code.md.txt) |
 | AUDIT §6/§12/§15, HANDOFF §5, EVIDENCE §11, PATTERN §12, CHANGELOG | Původní roadmapy, decisiony a otevřené smyčky (viz §2) | P>0.8 |
 
 **Ústřední kalibrační věta.** Lichess je account-scale statistika nad 982 rated
@@ -69,7 +76,8 @@ za hranou - D42.
 
 **Výsledek komparace:** žádný rozpor s kanonickými rozhodnutími. Nový plán
 přidává *formu* a jednu novou metriku; veškeré staré decisiony zůstávají v
-platnosti. Jediná věcná změna je **D42-D48** (AUDIT §16 / §16.1 / §16.2).
+platnosti. Nové decisiony této kalibrace jsou **D42-D51**
+(AUDIT §16 / §16.1 / §16.2 / §16.3).
 
 ---
 
@@ -120,13 +128,45 @@ I8 (D41 re-measurement) zůstává otevřené.
 | A4 | Insight -> deterministický drill (pozice + nejlepší tah z cache) | Tutor CTA "Train with puzzles"; my máme vlastní cache | M-L | vysoké, designově náročné | P~0.4 | A1 přijato; D45: odděleno od cross-game P5 |
 | A5 | Cross-game store + reader | Handoff jej má v DEFER právě proto, že neexistuje čtenář | L | střední | P~0.5 | Nejdřív read/query kontrakt |
 
+**Stav 2026-12-04:** A1 má v extensionu částečnou formu (karta + křivka), ale
+nesplňuje D42 úplně — chybí `n` u každé metriky a drill-down na deterministický
+ply. A2 je v extensionu částečně realizovaná (medián ACPL, trend, sparkline
+z vlastní historie, bez ELO) podle D44; **A5 zůstává DEFER**, protože
+`chrome.storage.local` není read/query kontrakt pro cross-game 1.4.
+
+### 3.1 E-track: UX analýzy v extensionu (2026-12-04)
+
+Samostatný track **interfaces/UX**, ne rozšíření detektoru ani cross-game
+pattern tracku. Řídí se D49-D51 a specifikací `04_BROWSER_ADDON_PLAN.md`.
+Kalibrace: 24 souborů / 26 bloků (`C:\Users\PC\Downloads\chess\`), nikoli
+13/15 — starší počet v §13.3 add-on plánu byl překonán novými soubory.
+
+| ID | Co | Zdroj dat | Změna | Gate | Složitost | ROI |
+|---|---|---|---|---|---|---|
+| E0 | **Speed taxonomy parity** — rozšířit 4 koše na 6 Lichess kategorií (UltraBullet <30 s, Bullet 30–179, Blitz 180–479, Rapid 480–1499, Classical 1500–21599, Correspondence ≥21600) | `compact.game.tc`, `scalachess/Speed.scala` | změna odvozeného `card.speed`, žádné schéma | korpus má jen 120+1 a 180+2, takže parita není na datech ověřená; `speed` zůstává hrubý koš | S | střední |
+| E1 | **K0 provenance badge + comparability gate** — u ACPL ukázat `src`, depth, hash, `detector_version`, `engine_timeouts`; při rozdílu „ne porovnatelné" | `compact.summary.src`, `detailed.engine`, `patterns_meta.detector_version` | aditivní pole `result.card` | D51; 4 varianty `src` v korpusu, 2× `hash_unknown_cache` | M | vysoké |
+| E2 | **Mate separation** — 3/26 bloků s `contains_mate_level_outlier` zobrazit zvlášť; ACPL bez nich (`KF8OroDw` 786,6 → 36,5) | `games.warning`, `flags[].cp_loss ≥9000` | aditivní `mate_flag_count` | D50/D51; 11 flagů = 79,4 % všech cp_loss | S | vysoké |
+| E3 | **Blunder differential per strana** — „moje vs soupeř" rozdíl, ne počet flagů | `compact.flags[].game_impact` (209/209), `mover_color` | aditivní `flags_by_color` v kartě | I6 gate ≥5 her, bez `game.result` leakage, D8 jedna perspektiva | M | vysoké |
+| E4 | **Kritické zlomy** — největší skoky `win_prob`, kdo je způsobil, `mate_missed` jako issue; Lichess Retrospect používá `|povDiff| > 0.1` nebo mate ≤3 → ne-mate, opening omlouvá masters explorer | timeline `plies[].win_prob_white_*`, `compact.decisive_moves` (39 v 19/26) | aditivní seznam v kartě nebo nový endpoint | D43 hypotéza, ≥3 her, D47 missed mate = issue; `povDiff` je report-only, nemění detektor | M | střední-vysoké |
+| E5 | **Fázový profil se správným jmenovatelem** — `phase_stats{move_count, flagged, acpl}` | `detailed.analysis.phase_stats`; karta nyní zahazuje fáze s 0 flagy | aditivní `card.phases_full` | ukázat `n_moves` i `n_flags`; endgame chybí v 15/26 | M | střední |
+| E6 | **ECO/otevření výkon** — skupiny dle ECO prefixu s `n`, ACPL a výsledkem | `compact.game.opening` 26/26 (ECO prefix), `detailed.game.opening_eco` | aditivní `card.eco` | min `n` na skupinu; žádné `ratingDiff` (D42) | S | střední |
+| E7 | **Pattern recurrence (report-only)** — četnost ID T/U/B/C/V/R/J napříč hrami | `compact.patterns[]` 69 objektů v 20/26, `patterns_meta.detector_version` | aditivní seznam nebo nový endpoint | D4 gate; `scope=single_game`, `cross_game_suppressed=true`; `precision` nikdy jako kalibrovaná | L | nejisté (P~0.5) |
+| E8 | **Auditní export** — CSV/JSON z `games` + odvozené metriky s `n_games` a `dataset_sha256` | `games` + provenance z E1 | aditivní pole/storage | PATTERN §94; bez exportu nelze nárok reprodukovat | S-M | střední (epistemická) |
+| E9 | **Lichess-parity „stínové“ metriky** — ukázat Win% dle logisticé formule, klasifikaci dle 0.3/0.2/0.1 a označení `acc_method` vedle našich hodnot | Win% z `eval_*_white_cp`, `acc_method` z compact | report-only výpočet v extensionu | žádná změna detektoru ani canonical class; parity měřit na ≥3 hrách, `precision` zůstává `not_calibrated` | M | střední |
+| E10 | **Masters-explorer hint** — `masters?play=…` přes bridge + CC0 názvy, „volba mistrů“, ne „správnost“ | `explorer.lichess.org/masters` (live 200 anonymně), `lichess-org/chess-openings` CC0 | nový bridge endpoint + cache | `/lichess` a `/player` vracejí 401; elite data mohou penalizovat klubové otevření; pouze jako hint, ne pattern | L | nejisté (P~0.4) |
+
+**Pořadí E-tracku:** E1 → E2 → E0/E5/E6 → E3 → E4 → E8 → E9 → E7 → E10.
+E1 je předpokladem pro to, aby ACPL trend vůbec směl být prezentován jako
+srovnání. E9 je „stín“ — nesmí nahradit kanonickou klasifikaci pipeline.
+
 ---
 
 ## 4. Explicitní hranice
 
 | Kategorie | Položky |
 |---|---|
-| DROP | FSRS, frontend/GUI, R1/R2/R3 entropy, TOT třetí stav, nové tooly `hsnr_extract`/`compare_sides`, detailed 1.3 kosmeticky, "zvýšení matched na 50 %" uvolněním prahu |
+| DROP | FSRS, frontend/GUI **v jádru pipeline**, R1/R2/R3 entropy, TOT třetí stav, nové tooly `hsnr_extract`/`compare_sides`, detailed 1.3 kosmeticky, "zvýšení matched na 50 %" uvolněním prahu |
+| HRANICE | MV3 add-on je **nové rozhraní**, ne frontend jádra: řídí se `04_BROWSER_ADDON_PLAN.md` a D49-D51. DROP frontend/GUI se na něj nevztahuje; add-on nesmí měnit schéma/detektor/prompt. |
 | DEFER | ELO ETL/bands, `performance`/`ratingDiff`, peers/`opponentStrength`, account-level batch ETL, async fronta + ETA + fishnet, teacher/multi-user, castling/queen-trade dimenze (N=1 -> nízký SNR) |
 | NE | Outcome leakage (`game.result` potlačuje flagy), fabrikovaný rank, nový pattern bez D4 gate, nová verze schématu bez nutnosti, publikace `precision` bez labelů |
 
@@ -140,6 +180,9 @@ I1 --+-- I4 --+
      +-- I2 --+          A2 ---- A5 (reader first)
 I3 (parallel)            A3 (parallel)
 I6 ---- I7 ---- I8 (closure track)
+
+E1 -> E2 -> {E5, E6} -> E3 -> E4 -> E8 -> E7   (extension UX; E1 = K0 gate)
+E2 + E5 + E6 + E8 --------> A2 (self-baseline, D44); A5 stays DEFER
 ```
 
 Každý bod musí projít: DATA-FABRICATION-001 (AGENTS §6), D4 gate u patternů,
@@ -147,15 +190,30 @@ měření před rozhodnutím, žádný schema bump bez nutnosti, gates pytest/Ru
 verify, jeden kanonický dokument dle `00_DOCS_CONTRACT.md`.
 
 **Jistota celku:** H1 P>0.8 (konvergence Tutor + Insights + kanonické docs),
-H2 P~0.7, H3 P~0.5 (vědomě otevřené).
+H2 P~0.7, H3 P~0.5 (vědomě otevřené). E-track P~0.7 pro E0/E1/E2/E5/E6/E8, P~0.5 pro E3/E4/E9,
+P~0.4 pro E7/E10 — hodnocení z kalibrace 26 bloků a veřejných zdrojů,
+ne z A/B testu.
 
 ---
 
 ## 6. Review a aktualizace
 
 - Review trigger: nová externí analýza, >=10 nových her, změna detektoru nebo
-  prahů (D41a), změna runtime kontraktu, nebo nové decide ID.
+  prahů (D41a), změna runtime kontraktu, nové decide ID, **nová verze extensionu**
+  nebo **růst korpusu v `C:\Users\PC\Downloads\chess\`**.
 - Změna směru = nové decide ID v `AUDIT_INTEGRATION` (§10 pravidlo 7), ne tichá
   editace; zápis do `CHANGELOG.md`.
 - Po přijetí I1/I4/I5 se stav v `SESSION_HANDOFF` aktualizuje na "implemented"
   se odkazem na konkrétní commit a release; tento soubor zůstává zdrojem záměru.
+
+## 7. Změny 2026-12-04 (E-track)
+
+- Přidán E-track (E0-E10) jako samostatná větev UX analýz extensionu; D49-D51
+  registrované v `AUDIT_INTEGRATION` §16.3. Žádný schema/detector bump.
+- Externí kalibrace (lila/scalachess, API, MV3 docs, LichessNeo) vložena do §1
+  a promítnuta do E0 (6 speed kategorií), E4 (`povDiff` turning point),
+  E9 (stínové Lichess metriky), E10 (masters explorer, CC0 názvy).
+- Opraven stavový nárok v úvodu: I1/I4/I5/I3/I7 hotovo, A2 částečně v extensionu.
+- Kalibrační podklad aktualizován z 13/15 na **24 souborů / 26 bloků**; starší
+  počet v `04_BROWSER_ADDON_PLAN.md` §13.3 označen jako syntetický harness.
+- Hranice DROP frontend/GUI doplněna o výjimku pro MV3 add-on (D49).
