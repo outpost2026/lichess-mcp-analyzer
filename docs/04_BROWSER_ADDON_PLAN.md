@@ -242,6 +242,8 @@ Křivka i seznam chyb jsou UX vrstva extensionu; schéma `game_full` 1.0 ani
 | Session | `sessionStart` v `chrome.storage.local`; *Nová session* / *Ukončit*; zobrazuje datum i čas | bez session se zobrazí „neběží“ |
 | ACPL dlouhodobě | Medián ACPL her se známou stranou, **jen při stejné engine politice/detektoru** (E1); trend = medián posledních 5 vs předchozích 5; matové hry zvlášť (E2) | rozdílná provenance → „ne porovnatelné“; méně než 4 hry → „málo dat“ |
 | Typ hry | Bridge odvodí `speed` z `tc` podle 6 Lichess kategorií (E0: `limit + 40×increment`, hranice 30/180/480/1500/21600 s) | neznámý `tc` → bez filtru; `speed` není time-trouble metrika |
+| Fázový profil | `phases_full{acpl, moves, flagged}` z `detailed.analysis.phase_stats`; ACPL vážený `moves`, ne jen flagované fáze (E5) | fáze bez flagu se zobrazí; při neporovnatelné provenanci jen počty |
+| Otevírání ECO | `card.eco` z `detailed.game.opening_eco`, skupiny dle ECO s `n`, bilancí a mediánem ACPL (E6) | min. 2 hry na skupinu, max 6 skupin; bez ratingu/peerů |
 
 **Proč ne datová změna:** `game_full` už nese `eval_before/after_white_cp`,
 `mover_color` a `cp_loss`; perspektivu hráče i White POV lze dopočítat.
@@ -540,6 +542,19 @@ variantách. Schémata `compact 2.9`, `detailed 1.2`, `game_full 1.0` beze změn
 vše jsou aditivní pole odvozené karty a lokálního storage.
 
 **Deployment:** manifest `0.2.3`; bridge restart + reload extension.
+
+### 13.6 v0.2.4 — E5/E6 (2026-12-04)
+
+| Položka | Co se změnilo | Důkaz |
+|---|---|---|
+| E5 | Karta nese `phases_full{acpl, moves, flagged}` z `detailed.analysis.phase_stats`; report má panel *Fázový profil* s ACPL váženým počtem tahů a součty `n her / tahů / flagů`. Fáze s 0 flagů už není zahozena. | harness `known`: zahájení 12,0 / 80 tahů / 8 flagů; střední 28,0; koncovka 44,0 / 48 tahů |
+| E6 | Karta nese `eco`; report má panel *Otevírání podle ECO* s bilancí a mediánem ACPL pro skupiny s min. 2 hrami | harness: C42 4 hry / 4–0–0 / ACPL 27,1; C31 2 hry / 2–0–0 / 49,3 |
+| Gate | Oba panely respektují speed filtr, kumulativní okno a D51 provenanci | `mixed`: ACPL „–“, zobrazeny jen počty; 0 chyb v konzoli |
+
+Schéma beze změny; `phases_full` a `eco` jsou aditivní pole odvozené karty.
+Gates: pytest 643 passed / 18 deselected, bridge 46/46, ruff/mypy clean.
+
+**Deployment:** manifest `0.2.4`; bridge restart + reload extension.
 
 ## 14. Zdroje
 

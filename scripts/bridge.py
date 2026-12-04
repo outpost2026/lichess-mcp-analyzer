@@ -220,6 +220,7 @@ def _card_from_compact(
     analysis = detailed.get("analysis") or {}
     patterns_meta = compact.get("patterns_meta") or {}
     phases = summary.get("phases") or {}
+    phase_stats = analysis.get("phase_stats") or {}
     flags = compact.get("flags") or []
     counts = dict.fromkeys(CLASS_KEYS, 0)
     for flag in flags:
@@ -242,6 +243,16 @@ def _card_from_compact(
         # conditioned on having made an error.
         if isinstance(value, (list, tuple)) and len(value) == 2 and (value[1] or 0) > 0:
             measured_phases[key] = value
+    # E5: keep the unfiltered denominator from detailed.analysis.phase_stats.
+    phases_full = {}
+    for key in PHASE_KEYS:
+        value = phase_stats.get(key)
+        if isinstance(value, dict):
+            phases_full[key] = {
+                "acpl": value.get("acpl"),
+                "moves": value.get("move_count"),
+                "flagged": value.get("flagged"),
+            }
     worst = None
     if flags:
         # compact flags carry the loss in "cp" (best_eval - eval_after)
@@ -276,6 +287,8 @@ def _card_from_compact(
         "detector_version": patterns_meta.get("detector_version"),
         "acc_method": summary.get("acc_method"),
         "phases": measured_phases,
+        "phases_full": phases_full,
+        "eco": (detailed.get("game") or {}).get("opening_eco"),
         "flags": {"total": len(flags), **counts},
         "top_error": worst,
         "patterns": len(compact.get("patterns") or []),

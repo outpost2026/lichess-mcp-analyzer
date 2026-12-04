@@ -103,6 +103,8 @@ async function recordGame(file, cards, side) {
       entries[0][1].evaluation_errors ?? existing?.evaluation_errors ?? null,
     mate_flags: entries[0][1].mate_flags ?? existing?.mate_flags ?? 0,
     acc_method: entries[0][1].acc_method || existing?.acc_method || null,
+    eco: entries[0][1].eco || existing?.eco || null,
+    phases_full: entries[0][1].phases_full || existing?.phases_full || null,
     ts: existing?.ts || Date.now(),
   };
   if (existing) games[index] = merged;

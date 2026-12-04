@@ -145,6 +145,49 @@
         height: 46px;
         margin-top: 6px;
       }
+      .agg-list {
+        display: grid;
+        gap: 4px;
+      }
+      .agg-row {
+        display: grid;
+        grid-template-columns: minmax(120px, 1.4fr) minmax(60px, 1fr) 62px;
+        align-items: center;
+        gap: 3px 10px;
+        padding: 6px 9px;
+        border: 1px solid #262626;
+        border-radius: 8px;
+        background: var(--panel-2);
+        font-size: 12px;
+      }
+      .agg-name {
+        color: #cfcfcf;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .agg-bar {
+        height: 6px;
+        border-radius: 999px;
+        background: #282828;
+        overflow: hidden;
+      }
+      .agg-bar i {
+        display: block;
+        height: 100%;
+        border-radius: 999px;
+        background: #8fd39a;
+      }
+      .agg-value {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        color: var(--text);
+      }
+      .agg-sub {
+        grid-column: 2 / -1;
+        color: var(--dim);
+        font-size: 11px;
+      }
       .stat-sub {
         display: block;
         margin-top: 2px;
@@ -478,6 +521,12 @@
         .errors .state-label {
           display: none;
         }
+        .agg-row {
+          grid-template-columns: 1fr 62px;
+        }
+        .agg-bar {
+          display: none;
+        }
       }
     </style>
   </head>
@@ -539,6 +588,22 @@
             <span id="acpl-sub" class="stat-sub">–</span>
             <svg id="acpl-spark" class="spark" viewBox="0 0 240 46" aria-hidden="true"></svg>
           </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Fázový profil</h2>
+            <span id="phase-note" class="axis-note"></span>
+          </div>
+          <div id="phase-list" class="agg-list"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Otevírání podle ECO</h2>
+            <span id="opening-note" class="axis-note"></span>
+          </div>
+          <div id="opening-list" class="agg-list"></div>
         </section>
 
         <section class="panel">

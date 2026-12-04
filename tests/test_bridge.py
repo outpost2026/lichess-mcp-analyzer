@@ -75,7 +75,15 @@ def _block(game_id, color, llm):
             },
             "engine": {"depth": 14, "hash_mb": 64, "threads": 4},
             "timings": {"engine_timeouts": 0},
-            "analysis": {"evaluation_errors": 0},
+            "analysis": {
+                "evaluation_errors": 0,
+                "phase_stats": {
+                    "opening": {"acpl": 10.0, "move_count": 10, "flagged": 5},
+                    "middlegame": {"acpl": 30.0, "move_count": 8, "flagged": 5},
+                    "endgame": {"acpl": None, "move_count": 4, "flagged": 0},
+                },
+            },
+            "game": {"opening_eco": "C42"},
         },
     }
 
@@ -479,6 +487,9 @@ def test_job_result_contains_card(bridge):
     assert card["engine_timeouts"] == 0
     assert card["evaluation_errors"] == 0
     assert card["mate_flags"] == 0
+    assert card["eco"] == "C42"
+    assert card["phases_full"]["opening"] == {"acpl": 10.0, "moves": 10, "flagged": 5}
+    assert card["phases_full"]["endgame"]["moves"] == 4, "zero-flag phase must be kept"
     assert card["top_error"]["move"] == "h3"
     assert card["top_error"]["cp_loss"] == 400
 

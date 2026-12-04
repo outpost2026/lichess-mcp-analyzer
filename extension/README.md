@@ -53,6 +53,9 @@ Karta *ACPL dlouhodobě* ukazuje medián, trend posledních 5 vs předchozích 5
 a sparkline — **jen pokud mají hry stejnou engine politiku a detektor**. Při
 rozdílu napíše „ne porovnatelné“ a trend neukáže. Hry s matovými sentinely
 (výstraha `contains_mate_level_outlier`) jsou z agregace vyčleněné zvlášť.
+Dva panely pod statistikami ukazují *Fázový profil* (ACPL vážený počtem tahů,
+včetně fází bez chyb) a *Otevírání podle ECO* (bilance a medián ACPL, min. 2
+hry). Oba respektují filtr typu hry a kumulativní okno.
  Hry bez známé strany se do bilance nepočítají a jsou vidět jako
 samostatné číslo. Počítadlo je jen o analyzovaných hrách, ne o všech
 odehraných — anonymní hry nejde dohledat zpětně.

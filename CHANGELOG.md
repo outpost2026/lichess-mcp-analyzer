@@ -8,6 +8,22 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [ADDON-07] - 2026-12-04
+
+Druhá E-track iterace (E5, E6). **Žádná změna schémat** — `phases_full` a `eco`
+jsou aditivní pole odvozené karty a lokálního storage.
+
+- **E5 — fázový profil:** karta nese `phases_full{acpl, moves, flagged}` z
+  `detailed.analysis.phase_stats`; report zobrazuje ACPL vážený počtem tahů
+  a součty her/tahů/flagů. Fáze s nulovým `flagged` se už nezahazuje.
+- **E6 — ECO:** karta nese `eco`; report groups hry podle ECO (min. 2, max 6)
+  s bilancí a mediánem ACPL. Žádné ratingy, peery ani `ratingDiff`.
+- Oba panely sdílejí D51 provenance gate — při rozdílné politice ukazují jen
+  počty, ne ACPL.
+- **Ověření:** harness `known` (fáze 12,0/28,0/44,0; C42 27,1; C31 49,3),
+  `mixed` (bez ACPL), `mate` (matová hra oddělená); 0 chyb v konzoli;
+  pytest 643 / bridge 46, ruff a mypy clean.
+
 ## [ADDON-06] - 2026-12-04
 
 První E-track iterace extensionu (E0, E1, E2). **Žádná změna schémat**

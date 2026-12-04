@@ -35,6 +35,8 @@ let FLAGGED = [];
 let ALL_FLAGGED = [];
 let sideFilter = "all"; // "all" or a colour
 let speedFilter = "all"; // "all" or bullet/blitz/rapid/classical
+let LAST_ROWS = [];
+let LAST_ACPL = null;
 
 function el(name, attrs = {}) {
   const node = document.createElementNS(NS, name);
@@ -276,6 +278,21 @@ function acplSeries(rows) {
     .sort((a, b) => a.ts - b.ts);
 }
 
+function computeAcpl(rows) {
+  const series = acplSeries(rows);
+  const mateCount = series.filter((point) => point.mate > 0).length;
+  const policies = new Set(series.map((point) => point.provenance).filter(Boolean));
+  const missing = series.filter((point) => !point.provenance).length;
+  return {
+    series,
+    mateCount,
+    policies,
+    missing,
+    comparable: Boolean(series.length) && !missing && policies.size <= 1,
+    clean: series.filter((point) => !point.mate),
+  };
+}
+
 function drawAcplSpark(series) {
   const svg = $("acpl-spark");
   svg.textContent = "";
@@ -343,6 +360,8 @@ async function renderTally() {
     Infinity
   );
   const cumFrom = cumulativeStart || (Number.isFinite(firstTs) ? firstTs : null);
+  LAST_ROWS = cumRows;
+  LAST_ACPL = computeAcpl(cumRows);
   const cum = tally(cumRows);
   $("cum").textContent = cum.known ? record(cum) : "–";
   $("cum-sub").textContent =
@@ -363,7 +382,7 @@ async function renderTally() {
     $("session-end").disabled = true;
   }
 
-  const series = acplSeries(cumRows);
+  const series = LAST_ACPL.series;
   const agg = $("acpl-agg");
   const spark = $("acpl-spark");
   if (!series.length) {
@@ -374,22 +393,20 @@ async function renderTally() {
     return;
   }
 
-  const mateCount = series.filter((point) => point.mate > 0).length;
-  const policies = new Set(series.map((point) => point.provenance).filter(Boolean));
-  const missing = series.filter((point) => !point.provenance).length;
-  if (missing || policies.size > 1) {
+  const mateCount = LAST_ACPL.mateCount;
+  if (LAST_ACPL.missing || LAST_ACPL.policies.size > 1) {
     // D51: never rank or trend across different K0 policies or unknown provenance.
     agg.textContent = "–";
     agg.className = "stat-value";
     $("acpl-sub").textContent =
-      `ne porovnatelné · ${policies.size || 1} engine politika` +
-      (missing ? ` · ${missing} bez provenance` : "") +
+      `ne porovnatelné · ${LAST_ACPL.policies.size || 1} engine politika` +
+      (LAST_ACPL.missing ? ` · ${LAST_ACPL.missing} bez provenance` : "") +
       (mateCount ? ` · ${mateCount} matová hra` : "");
     spark.textContent = "";
     return;
   }
 
-  const clean = series.filter((point) => !point.mate);
+  const clean = LAST_ACPL.clean;
   if (!clean.length) {
     agg.textContent = "–";
     agg.className = "stat-value";
@@ -416,6 +433,130 @@ async function renderTally() {
   }
   $("acpl-sub").textContent = sub;
   drawAcplSpark(clean);
+}
+
+function aggRow(name, value, sub, ratio) {
+  const row = document.createElement("div");
+  row.className = "agg-row";
+  const label = document.createElement("span");
+  label.className = "agg-name";
+  label.textContent = name;
+  const bar = document.createElement("div");
+  bar.className = "agg-bar";
+  const fill = document.createElement("i");
+  fill.style.width = Number.isFinite(ratio)
+    ? Math.max(2, Math.min(100, ratio * 100)) + "%"
+    : "0%";
+  bar.append(fill);
+  const val = document.createElement("b");
+  val.className = "agg-value";
+  val.textContent = value;
+  const detail = document.createElement("span");
+  detail.className = "agg-sub";
+  detail.textContent = sub;
+  row.append(label, bar, val, detail);
+  return row;
+}
+
+const PHASE_LABEL = {
+  opening: "zahájení",
+  middlegame: "střední hra",
+  endgame: "koncovka",
+};
+
+function renderPhases() {
+  const box = $("phase-list");
+  box.textContent = "";
+  const rows = LAST_ROWS.filter(
+    (game) => game.phases_full && typeof game.phases_full === "object"
+  );
+  if (!rows.length) {
+    box.textContent = "Fázová data nejsou v historii (starší analýzy).";
+    $("phase-note").textContent = "";
+    return;
+  }
+  const stats = {};
+  for (const key of Object.keys(PHASE_LABEL)) {
+    let sum = 0;
+    let moves = 0;
+    let flags = 0;
+    let games = 0;
+    for (const game of rows) {
+      const phase = game.phases_full[key];
+      if (!phase) continue;
+      const acpl = Number(phase.acpl);
+      if (!Number.isFinite(acpl)) continue;
+      sum += acpl * (Number(phase.moves) || 1);
+      moves += Number(phase.moves) || 1;
+      flags += Number(phase.flagged) || 0;
+      games += 1;
+    }
+    stats[key] = {
+      acpl: moves ? sum / moves : null,
+      moves,
+      flags,
+      games,
+    };
+  }
+  const capped = Object.values(stats)
+    .map((item) => Math.min(Number(item.acpl) || 0, 200))
+    .filter((value) => value > 0);
+  const max = Math.max(60, ...capped);
+  const comparable = Boolean(LAST_ACPL?.comparable);
+  $("phase-note").textContent = comparable
+    ? "ACPL vážený počtem tahů"
+    : "provenance neporovnatelná — jen počty";
+  for (const [key, label] of Object.entries(PHASE_LABEL)) {
+    const item = stats[key];
+    const value = comparable && item.acpl !== null ? num(item.acpl) : "–";
+    const ratio = comparable && item.acpl !== null ? Math.min(item.acpl, 200) / max : NaN;
+    const sub = `${item.games} her · ${item.moves} tahů · ${item.flags} flagů`;
+    box.append(aggRow(label, value, sub, ratio));
+  }
+}
+
+function renderOpenings() {
+  const box = $("opening-list");
+  box.textContent = "";
+  const groups = new Map();
+  for (const game of LAST_ROWS.filter((row) => row.side && row.result)) {
+    const eco = game.eco || (game.opening || "?").trim().split(" ")[0] || "?";
+    if (!groups.has(eco)) {
+      const label = (game.opening || eco).replace(/^\S+\s*/, "") || eco;
+      groups.set(eco, { eco, label, rows: [] });
+    }
+    groups.get(eco).rows.push(game);
+  }
+  const ranked = [...groups.values()]
+    .filter((group) => group.rows.length >= 2)
+    .sort((a, b) => b.rows.length - a.rows.length)
+    .slice(0, 6);
+  if (!ranked.length) {
+    box.textContent = "Málo her na jednu šachovou variantu (min. 2).";
+    $("opening-note").textContent = "";
+    return;
+  }
+  const comparable = Boolean(LAST_ACPL?.comparable);
+  $("opening-note").textContent = comparable
+    ? "medián ACPL, jen stejná engine politika"
+    : "ACPL ne porovnatelné — jen bilance";
+  for (const group of ranked) {
+    const t = tally(group.rows);
+    const values = comparable
+      ? group.rows
+          .filter((game) => !(Number(game.mate_flags) > 0))
+          .map((game) => Number(game.acpl))
+          .filter((value) => Number.isFinite(value))
+      : [];
+    const value = values.length ? num(median(values)) : "–";
+    const sub = `${record(t)} · ${group.rows.length} her`;
+    box.append(aggRow(`${group.eco} ${group.label}`, value, sub, NaN));
+  }
+}
+
+function renderAggregates() {
+  renderPhases();
+  renderOpenings();
 }
 
 function points(plies) {
@@ -821,6 +962,7 @@ async function render(data) {
   renderErrors(data);
   renderNote(data);
   await renderTally();
+  renderAggregates();
 }
 
 async function load(refresh) {
@@ -863,21 +1005,25 @@ async function load(refresh) {
 $("session-new").addEventListener("click", async () => {
   await chrome.storage.local.set({ sessionStart: Date.now() });
   await renderTally();
+  renderAggregates();
 });
 
 $("session-end").addEventListener("click", async () => {
   await chrome.storage.local.set({ sessionStart: null });
   await renderTally();
+  renderAggregates();
 });
 
 $("cum-reset").addEventListener("click", async () => {
   await chrome.storage.local.set({ cumulativeStart: Date.now() });
   await renderTally();
+  renderAggregates();
 });
 
 $("speed").addEventListener("change", async (event) => {
   speedFilter = event.target.value;
   await renderTally();
+  renderAggregates();
 });
 
 load(false);
