@@ -153,6 +153,7 @@ def bridge(tmp_path):
         reports_dir=str(tmp_path),
         runner=_fake_runner,
         timeline_runner=timeline_runner,
+        analytics_path=str(tmp_path / "analytics.db"),
     )
     thread = threading.Thread(
         target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
@@ -337,7 +338,7 @@ def test_second_request_is_queued_not_parallel(bridge):
         created.append(payload["job_id"])
     for job_id in created:
         assert wait_done(bridge["base"], job_id)["state"] == "done"
-    assert len(os.listdir(bridge["dir"])) == 2
+    assert len([name for name in os.listdir(bridge["dir"]) if name.endswith(".json")]) == 2
 
 
 def test_queue_full_is_409(tmp_path):
@@ -688,3 +689,29 @@ def test_job_store_capacity():
     assert store.submit({"game_id": "abcd1234"}) is not None
     assert store.submit({"game_id": "abcd1235"}) is None
     assert store.pending() == 1
+
+
+def test_analytics_endpoints(bridge):
+    name = _write_report(bridge["dir"], "abcd1234")
+    status, body, _ = call(
+        bridge["base"],
+        "/analytics/ingest",
+        method="POST",
+        body={"file": name},
+        token=TOKEN,
+    )
+    assert status == 200
+    assert body["games"] == 1
+
+    status, summary, _ = call(bridge["base"], "/analytics/summary", token=TOKEN)
+    assert status == 200
+    assert summary["games"] == 1
+    assert summary["by_speed"][0]["speed"] == "blitz"
+
+    status, patterns, _ = call(bridge["base"], "/analytics/patterns", token=TOKEN)
+    assert status == 200
+    assert patterns["patterns"] == []
+
+    status, games, _ = call(bridge["base"], "/analytics/games", token=TOKEN)
+    assert status == 200
+    assert games["games"][0]["game_id"] == "abcd1234"

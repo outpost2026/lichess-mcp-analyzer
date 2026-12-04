@@ -464,3 +464,17 @@ proto se registruje.
 
 **Změny 2026-12-04:** D49 registrace, D50 hranice UX analýzy, D51 K0 gate.
 Žádné z rozhodnutí nemění runtime kontrakt, schéma ani detektor.
+
+## 16.4 Rozhodnutí D52-D53 (2026-12-05) - SQLite a studijní pattern vektor
+
+Podklad: průzkum `outprep` (šachové monorepo v `_github/outprep`), E-track
+v `03_ASPIRATIONAL_ROADMAP.md` §3.1 a odpovědi autora na decision-gated dotazy
+(bridge-side DB, analytika + pattern výskyty, statický replay desky).
+
+| ID | Rozhodnutí | Dopad |
+|---|---|---|
+| **D52** | Analytická SQLite databáze běží **v bridge** (`data/analytics.db`, gitignored). Obsahuje výhradně odvozené projekce z existujících reportů: game meta/metriky, flag counts a výskyty patternů. Každý řádek nese engine politiku a `detector_version` (D51); DB je rebuildovatelná z `data/reports/` a `data/game_cache/`. Extension ji čte jen přes lokální bridge s tokenem; žádné tajemství, žádný remote kód. | Nové bridge endpointy, **žádná změna** compact/detailed/cross-game/`game_full`. `chrome.storage.local` zůstává rychlá UX vrstva (200 her), DB je dlouhodobá analytická vrstva. Destruktivní operace s DB jen po echo-back (AGENTS §2.4). |
+| **D53** | Studijní pattern vektor = výskyty **již detekovaných** `compact.patterns[].id` (T/U/B/C/V/R/J) s počty, `detector_version` a zdrojovou hrou. Není to nový detektor — D4 gate zůstává nedotčen. Záznamy s `patterns_meta.scope = single_game` / `cross_game_suppressed = true` se nesmí prezentovat jako cross-game objevené patterny. | Report-only studijní dotazy nad DB; žádné nové pattern ID, žádný `DETECTOR_VERSION` bump. Min. `n` u každého výskytu; `precision` zůstává `not_calibrated`. |
+
+**Změny 2026-12-05:** D52 (bridge-side SQLite), D53 (studijní pattern vektor).
+Obě rozhodnutí jsou v souladu s D49-D51 a zachovávají deterministickou vrstvu.

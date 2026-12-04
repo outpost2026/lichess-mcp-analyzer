@@ -40,13 +40,23 @@ from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+from scripts.analytics_db import (  # noqa: E402  (ROOT must be on sys.path)
+    default_db_path,
+    ingest_report,
+    recent_games,
+    summary as analytics_summary,
+    top_patterns,
+)
+
 DATA_DIR = os.path.join(ROOT, "data")
 REPORTS_DIR = os.path.join(DATA_DIR, "reports")
 TOKEN_PATH = os.path.join(DATA_DIR, "bridge_token")
 COACH = os.path.join(ROOT, "scripts", "coach_single.py")
 COACH_FULL = os.path.join(ROOT, "scripts", "coach.py")
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 GAME_ID_RE = re.compile(r"^[A-Za-z0-9]{8}$")
 FILE_RE = re.compile(r"^[A-Za-z0-9._-]+\.json$")
 COLORS = ("white", "black", "both")
@@ -490,7 +500,13 @@ def run_timeline(game_id: str, timeout_s: int = TIMELINE_TIMEOUT_S) -> dict[str,
     return payload
 
 
-def worker_loop(store: JobStore, runner: Callable[..., dict[str, Any]], reports_dir: str) -> None:
+def worker_loop(
+    store: JobStore,
+    runner: Callable[..., dict[str, Any]],
+    reports_dir: str,
+    analytics_path: str | None = None,
+) -> None:
+    analytics_path = analytics_path or default_db_path(reports_dir)
     while True:
         job = store.next_job()
         job_id = job["job_id"]
@@ -501,18 +517,19 @@ def worker_loop(store: JobStore, runner: Callable[..., dict[str, Any]], reports_
         store.set_state(job_id, "running")
         try:
             meta = runner(game_id, request["color"], request["llm"], out_path)
-            store.set_state(
-                job_id,
-                "done",
-                result={
-                    "game_id": game_id,
-                    "color": request["color"],
-                    "llm": request["llm"],
-                    "elapsed_s": round(time.time() - started, 1),
-                    "card": build_card(out_path),
-                    **meta,
-                },
-            )
+            result = {
+                "game_id": game_id,
+                "color": request["color"],
+                "llm": request["llm"],
+                "elapsed_s": round(time.time() - started, 1),
+                "card": build_card(out_path),
+                **meta,
+            }
+            store.set_state(job_id, "done", result=result)
+            try:
+                ingest_report(analytics_path, out_path)
+            except Exception:  # noqa: BLE001 - analytics must never fail a job
+                pass
         except PipelineError as exc:
             store.set_state(job_id, "error", error={"code": exc.code, "message": str(exc)})
         except Exception as exc:  # noqa: BLE001 - report, never crash the worker
@@ -541,10 +558,12 @@ class BridgeServer(ThreadingHTTPServer):
         timeline_runner: Callable[[str], dict[str, Any]] = run_timeline,
         max_queue: int = MAX_QUEUE,
         verbose: bool = False,
+        analytics_path: str | None = None,
     ) -> None:
         super().__init__(address, BridgeHandler)
         self.token = token
         self.reports_dir = reports_dir
+        self.analytics_path = analytics_path or default_db_path(reports_dir)
         self.runner = runner
         self.timeline_runner = timeline_runner
         self.store = JobStore(max_queue=max_queue)
@@ -555,7 +574,7 @@ class BridgeServer(ThreadingHTTPServer):
         self._timeline_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._worker = threading.Thread(
             target=worker_loop,
-            args=(self.store, self.runner, self.reports_dir),
+            args=(self.store, self.runner, self.reports_dir, self.analytics_path),
             daemon=True,
         )
         self._worker.start()
@@ -718,6 +737,31 @@ class BridgeHandler(BaseHTTPRequestHandler):
             self._json(200, payload)
             return
 
+        if path.startswith("/analytics/"):
+            if not self._token_ok(query):
+                self._json(401, {"error": "unauthorized"})
+                return
+            if path == "/analytics/summary":
+                speed = (query.get("speed") or [None])[0]
+                self._json(200, analytics_summary(self.server.analytics_path, speed))
+                return
+            if path == "/analytics/patterns":
+                try:
+                    limit = int((query.get("limit") or ["20"])[0])
+                except ValueError:
+                    limit = 20
+                self._json(200, {"patterns": top_patterns(self.server.analytics_path, limit)})
+                return
+            if path == "/analytics/games":
+                try:
+                    limit = int((query.get("limit") or ["20"])[0])
+                except ValueError:
+                    limit = 20
+                self._json(200, {"games": recent_games(self.server.analytics_path, limit)})
+                return
+            self._json(404, {"error": "not_found"})
+            return
+
         if path.startswith("/files/"):
             if not self._token_ok(query):
                 self._json(401, {"error": "unauthorized"})
@@ -732,6 +776,29 @@ class BridgeHandler(BaseHTTPRequestHandler):
         body, size_ok = self._read_body()
         if not size_ok:
             self._json(413, {"error": "body_too_large", "max": MAX_BODY_BYTES})
+            return
+        if path == "/analytics/ingest":
+            if not self._origin_allowed():
+                self._json(403, {"error": "origin_forbidden", "detail": self._origin()})
+                return
+            if not self._token_ok():
+                self._json(401, {"error": "unauthorized"})
+                return
+            name = str((body or {}).get("file") or "")
+            if not FILE_RE.match(name):
+                self._json(400, {"error": "invalid_file"})
+                return
+            target = os.path.realpath(os.path.join(self.server.reports_dir, name))
+            if os.path.commonpath(
+                [target, os.path.realpath(self.server.reports_dir)]
+            ) != os.path.realpath(self.server.reports_dir):
+                self._json(400, {"error": "invalid_file"})
+                return
+            if not os.path.isfile(target):
+                self._json(404, {"error": "file_not_found"})
+                return
+            counts = ingest_report(self.server.analytics_path, target)
+            self._json(200, {"ok": True, "file": name, **counts})
             return
         if path != "/jobs":
             self._json(404, {"error": "not_found"})
@@ -761,6 +828,10 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
         existing = None if force else find_existing(self.server.reports_dir, game_id, color, llm)
         if existing:
+            try:
+                ingest_report(self.server.analytics_path, existing)
+            except Exception:  # noqa: BLE001 - dedup must still return the file
+                pass
             self._json(
                 202,
                 {

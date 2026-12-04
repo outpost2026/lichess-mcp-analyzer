@@ -246,6 +246,8 @@ Křivka i seznam chyb jsou UX vrstva extensionu; schéma `game_full` 1.0 ani
 | Otevírání ECO | `card.eco` z `detailed.game.opening_eco`, skupiny dle ECO s `n`, bilancí a mediánem ACPL (E6) | min. 2 hry na skupinu, max 6 skupin; bez ratingu/peerů |
 | Rozdíl chyb | `flags_by_color` z karet obou barev, počty blunder/mistake/inaccuracy „moje vs soupeř“ (E3) | jen hry s analyzovanými oběma barvami; N<5 → „orientační“ |
 | Kritické zlomy | Z timeline `win_prob_white_before/after`, práh 10 procentních bodů, top 5 (E4) | D43 hypotéza; `mate_missed` není v `game_full` 1.0 |
+| Mini deska + eval bar | Statický DOM+SVG replay z `fen_before`, orientace POV, clamp ±1000 (E11) | žádné legální tahy, žlutá šipka = odehraný tah |
+| Bridge SQLite | `data/analytics.db` + `/analytics/*` (E13, D52/D53) | metriky + výskyty existujících pattern ID, rebuildovatelné z reportů |
 
 **Proč ne datová změna:** `game_full` už nese `eval_before/after_white_cp`,
 `mover_color` a `cp_loss`; perspektivu hráče i White POV lze dopočítat.
@@ -352,6 +354,27 @@ Nenašel se veřejný projekt, který by dělal přesně tohle pro anonymní Lic
 hry. Existující nástroje se soustředí na hromadnou analýzu vlastního účtu
 (poller, který anonymní hru nikdy neuvidí). To je zároveň potvrzení, že mezera
 je reálná, i riziko, že si okrajové chování Lichess DOM musíme ověřit sami.
+
+### 8.5 Outprep — šachový monorepo jako UX referenční zdroj (2026-12-05)
+
+Read-only průzkum `_github/outprep` (Next.js, `chess.js`, `react-chessboard`,
+Stockfish WASM, balíčky `engine` / `fide-pipeline` / `harness`). Níže jsou
+**konvence a vzory**, ne kód, který bychom měli importovat:
+
+| Vzor | Zdroj | Adaptace pro extension |
+|---|---|---|
+| DOM grid + inline SVG figury + SVG vrstva šipek, bez canvasu a remote sprites | `outprep/src/components/ChessBoard.tsx:651-683`, `node_modules/react-chessboard/dist/index.esm.js:4555,5179-5205,5382-5389` | statická deska z `fen_before`, žádná nová knihovna (E11) |
+| Eval bar: clamp ±1000, `whitePct = 50 + cp/1000·50`, mat `M<n>` od |cp|≥29000, převrácení dle orientace | `outprep/src/components/analysis-shared.tsx:57-98` | eval bar vedle desky; číslo zůstává White POV (D50) |
+| Best (zelená) / exploit (červená) šipka, `data-ply` a klávesy ←→/Home/End | `AnalysisCard.tsx:236-262`, `GameReplay.tsx:203-245` | E12; `best` je SAN, šipku kreslíme jen z `uci` |
+| FEN normalizace (drop halfmove/fullmove) a trie s `count`/`winRate` | `packages/engine/src/opening-trie.ts:9-13,25-145` | studijní dotazy nad SQLite (E13), NE pro detekci nových patternů (D53) |
+| Seedovaný PRNG, `gitCommit` + resolved config v results, `NaN` místo 0 pro chybějící data | `packages/harness/src/seeded-random.ts`, `version.ts`, `metrics.ts` | auditovatelnost finálních agregací (E8) |
+
+**Nekopyrovat:** remote explorer volání (`eco-lookup.ts:50-141`,
+`opening-lookup.ts:37-54`), `Math.random()` v jádru výběru tahu, globální
+monkey-patch RNG, `sessionStorage` jako store, `execSync`/`unzip`/`rm -rf`
+a načítání `.env` v pipeline. Repo má čtyři odlišné klasifikační prahy —
+musíme zvolit jeden a zdokumentovat. E2E testy měly v `test-results` 4 failure
+způsobené chybějícím Playwright chromium binaries, nikoli logikou aplikace.
 
 ---
 
@@ -571,6 +594,19 @@ a storage. E3 u single-perspective her zobrazí „Soupeř nebyl analyzován“.
 
 **Deployment:** manifest `0.2.5`; bridge restart + reload extension.
 
+### 13.8 v0.2.6 — E11/E12/E13 (2026-12-05)
+
+| Položka | Co se změnilo | Důkaz |
+|---|---|---|
+| E11 | Statická DOM+SVG deska z `fen_before` v panelu *Vývoj hry*, 64 polí, orientace POV, eval bar clamp ±1000; klik na chybu mění pozici | harness `known`: 64 squares / 32 pieces, `4. Nf3 → 9… Nxf4`, `−0,19 → +3,67`; `unknown`: a8 vs h1 |
+| E12 | Žlutá šipka z `uci` odehraného tahu; `data-square` pro testovatelnost; žádné legální tahy | 1 arrow/overlay, `board-arrow` uvnitř desky, 0 chyb v konzoli |
+| E13 | `scripts/analytics_db.py` → `data/analytics.db`; bridge `POST /analytics/ingest`, `GET /analytics/{summary,patterns,games}`; auto-ingest po `done` i u dedup | `tests/test_analytics_db.py` 3/3, endpoint test v `test_bridge.py`; pytest 647/18 |
+
+D52/D53 dodrženy: žádná změna compact/detailed/`game_full`, DB rebuildovatelná,
+pouze existující pattern ID s `detector_version`. Schema verze bridge `0.3.0`.
+
+**Deployment:** manifest `0.2.6`; bridge restart + reload extension.
+
 ## 14. Zdroje
 
 - Chrome native messaging — registr, per-OS cesty, 1MB limit, `allowed_origins`:
@@ -593,3 +629,7 @@ a storage. E3 u single-perspective her zobrazí „Soupeř nebyl analyzován“.
 - LichessNeo (prior art pro „Debrief“): https://github.com/theophile-wallez/LichessNeo
 - MV3 remotely hosted code (JS/WASM):
   https://developer.chrome.com/docs/extensions/develop/migrate/remote-hosted-code.md.txt
+- outprep — šachové UX a harness (read-only reference, 2026-12-05):
+  `C:\Users\PC\Documents\Repozitar_Dev\_github\outprep\` (README.md,
+  `src/components/analysis-shared.tsx`, `packages/engine/src/opening-trie.ts`,
+  `packages/harness/README.md`)

@@ -8,7 +8,7 @@ detector: DBCL-20261117-dev
 last_feature_release: 2.15
 last_consolidation: 2.16
 last_calibration: 2026-12-04
-aspirations: docs/03_ASPIRATIONAL_ROADMAP.md (decisions D42-D51 v AUDIT §16 / §16.1 / §16.2 / §16.3)
+aspirations: docs/03_ASPIRATIONAL_ROADMAP.md (decisions D42-D53 v AUDIT §16 / §16.1 / §16.2 / §16.3)
 ---
 
 # Session handoff — aktuální stav pipeline
@@ -153,7 +153,7 @@ Vlastní čtení JSON `v2xHpqXG` (Stafford, 39 ply → `h64`) a `7l9g62Eo` (Bird
 | `CHANGELOG.md` | Historie releasů [2.1]–[2.16], přijaté/zamítnuté změny |
 | `README.md` | Proč, jak to funguje, 18 toolů, CLI příklady |
 | `docs/SESSION_HANDOFF_2026-11-17.md` | **Tento dokument** — current state |
-| `docs/03_ASPIRATIONAL_ROADMAP.md` | Aspirační roadmapa (poslední kalibrace 2026-12-04) — H1/H2/H3 + E-track, hranice (D42-D51) |
+| `docs/03_ASPIRATIONAL_ROADMAP.md` | Aspirační roadmapa (poslední kalibrace 2026-12-04) — H1/H2/H3 + E-track, hranice (D42-D53) |
 | `docs/04_BROWSER_ADDON_PLAN.md` | Specifikace browser add-onu — bridge + MV3 extension, fáze 0–2, ověření, rešerše |
 | `docs/COMPACT_JSON_FOR_LLM.md` | Runtime kontrakt compact 2.9 + Appendix A (`game_full` 1.0) |
 | `docs/CLI_USAGE.md` | CLI, MCP tool volání, výstupní cesty |
@@ -197,7 +197,7 @@ Schémata: `schemas/single_game_v2_compact_2.9.json` (current),
 ## 8. Kalibrační vlákno 2026-11-20 (Tutor + Insights) — CURRENT THREAD
 
 Tato sekce je **předávací artifact pro další session**; ověřená fakta, ne plány.
-Plány a záměry jsou v `docs/03_ASPIRATIONAL_ROADMAP.md`, decisiony D42-D51 v
+Plány a záměry jsou v `docs/03_ASPIRATIONAL_ROADMAP.md`, decisiony D42-D53 v
 `AUDIT_INTEGRATION` §16 / §16.1 / §16.2 / §16.3.
 
 | Co se stalo | Výsledek / zdroj |
@@ -231,3 +231,14 @@ a decisiony**, implementace je v `04_BROWSER_ADDON_PLAN.md` §13.2-13.4.
 
 **Pro další agenta:** nezačínej od E4/E7 — první je E1 (K0 provenance), bez
 něhož ACPL trend nesmí být prezentován jako srovnání (D51, GT-072/P57).
+
+## 10. Průzkum outprep 2026-12-05 — CURRENT THREAD
+
+| Co se stalo | Výsledek / zdroj |
+|---|---|
+| Read-only průzkum `_github/outprep` | Šachové UX vzory: DOM+SVG deska, eval bar clamp ±1000, best/exploit šipky, `data-ply`, klávesová navigace, FEN-normalizovaný opening trie, seedovaný harness. Zdroje v `04_BROWSER_ADDON_PLAN.md` §8.5. |
+| Decision-gated dotazy | Autor zvolil bridge-side SQLite, analytiku + pattern výskyty, statický replay desky → D52/D53 v `AUDIT_INTEGRATION` §16.4. |
+| Roadmapa | E11 (mini deska + eval bar), E12 (šipky + klávesy), E13 (SQLite + studijní pattern vektor) v `03_ASPIRATIONAL_ROADMAP.md` §3.1. |
+
+**Pro další agenta:** E11/E12 jsou report-only a jdou před E13; SQLite nesmí
+měnit compact/detailed/game_full a musí být rebuildovatelná z reportů (D52).

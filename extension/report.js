@@ -46,6 +46,136 @@ function el(name, attrs = {}) {
   return node;
 }
 
+const PIECE_LETTER = { k: "K", q: "Q", r: "R", b: "B", n: "N", p: "P" };
+
+function parseFen(fen) {
+  if (typeof fen !== "string") return null;
+  const [placement, side] = fen.trim().split(/\s+/);
+  if (!placement) return null;
+  const ranks = placement.split("/");
+  if (ranks.length !== 8) return null;
+  const cells = [];
+  for (const rank of ranks) {
+    for (const char of rank) {
+      if (/\d/.test(char)) {
+        for (let i = 0; i < Number(char); i += 1) cells.push(null);
+      } else {
+        cells.push(char);
+      }
+    }
+  }
+  return cells.length === 64 ? { cells, side: side === "b" ? "black" : "white" } : null;
+}
+
+function pieceSvg(piece) {
+  const white = piece === piece.toUpperCase();
+  const svg = el("svg", { viewBox: "0 0 45 45", "aria-hidden": "true" });
+  svg.append(
+    el("circle", {
+      cx: 22.5,
+      cy: 22.5,
+      r: 16,
+      fill: white ? "#f4f4f4" : "#2b2b2b",
+      stroke: white ? "#2b2b2b" : "#0d0d0d",
+      "stroke-width": 2,
+    })
+  );
+  const text = el("text", {
+    x: 22.5,
+    y: 29,
+    "text-anchor": "middle",
+    "font-family": "Georgia, serif",
+    "font-size": 19,
+    "font-weight": 700,
+    fill: white ? "#2b2b2b" : "#f4f4f4",
+  });
+  text.textContent = PIECE_LETTER[piece.toLowerCase()] || "?";
+  svg.append(text);
+  return svg;
+}
+
+function squareXY(square, flipped) {
+  const file = square.charCodeAt(0) - 97;
+  const rank = Number(square[1]) - 1;
+  const row = flipped ? rank : 7 - rank;
+  const col = flipped ? 7 - file : file;
+  return { x: (col + 0.5) * 100, y: (row + 0.5) * 100 };
+}
+
+function renderBoard(fen, ply) {
+  const box = $("board");
+  box.textContent = "";
+  const parsed = parseFen(fen);
+  if (!parsed) {
+    $("board-move").textContent = "–";
+    return;
+  }
+  const flipped = POV === "black";
+  for (let row = 0; row < 8; row += 1) {
+    for (let col = 0; col < 8; col += 1) {
+      const cellRow = flipped ? 7 - row : row;
+      const cellCol = flipped ? 7 - col : col;
+      const piece = parsed.cells[cellRow * 8 + cellCol];
+      const square = document.createElement("div");
+      square.className = "sq " + ((cellRow + cellCol) % 2 === 0 ? "light" : "dark");
+      square.dataset.square =
+        String.fromCharCode(97 + cellCol) + String(8 - cellRow);
+      if (piece) square.append(pieceSvg(piece));
+      box.append(square);
+    }
+  }
+  $("board-move").textContent = ply
+    ? `${moveLabel(ply.ply, ply.mover_color)} ${ply.san || ply.uci || "?"}`
+    : "–";
+
+  const uci = ply?.uci;
+  if (typeof uci === "string" && uci.length >= 4) {
+    const from = squareXY(uci.slice(0, 2), flipped);
+    const to = squareXY(uci.slice(2, 4), flipped);
+    const overlay = el("svg", {
+      class: "board-arrow",
+      viewBox: "0 0 800 800",
+      "aria-hidden": "true",
+    });
+    overlay.append(
+      el("line", {
+        x1: from.x,
+        y1: from.y,
+        x2: to.x,
+        y2: to.y,
+        stroke: "#d8c07a",
+        "stroke-width": 16,
+        "stroke-linecap": "round",
+        opacity: 0.8,
+      }),
+      el("circle", {
+        cx: to.x,
+        cy: to.y,
+        r: 22,
+        fill: "none",
+        stroke: "#d8c07a",
+        "stroke-width": 9,
+        opacity: 0.9,
+      })
+    );
+    box.append(overlay);
+  }
+}
+
+function updateEvalBar(whiteCp) {
+  const text = evalText(whiteCp);
+  $("eval-text").textContent = text;
+  const cp = Number(whiteCp);
+  if (!Number.isFinite(cp)) {
+    $("eval-white").style.height = "50%";
+    return;
+  }
+  const clamped = Math.max(-1000, Math.min(1000, cp));
+  let whitePct = 50 + (clamped / 1000) * 50;
+  if (POV === "black") whitePct = 100 - whitePct;
+  $("eval-white").style.height = whitePct + "%";
+}
+
 function num(value, digits = 1) {
   if (value === null || value === undefined || Number.isNaN(Number(value))) return "–";
   return Number(value).toFixed(digits).replace(".", ",");
@@ -794,6 +924,8 @@ function drawChart(data) {
 
 function select(ply) {
   if (!ply) return;
+  renderBoard(ply.fen_before, ply);
+  updateEvalBar(ply.eval_after_white_cp);
   const root = $("detail");
   root.textContent = "";
   const head = document.createElement("span");
@@ -1015,6 +1147,10 @@ function renderNote(data) {
     "ACPL karta porovnává jen hry se stejnou engine politikou a detektorem; " +
       "při rozdílu ukáže „ne porovnatelné“. Hry s matem jsou zvlášť."
   );
+  bits.push(
+    "Šachovnice je statický replay z `fen_before` — negeneruje legální tahy; " +
+      "žlutá šipka ukazuje odehraný tah."
+  );
   $("note").textContent = bits.join(" ");
 }
 
@@ -1042,6 +1178,10 @@ async function render(data) {
   renderGameStat(data);
   drawChart(data);
   renderErrors(data);
+  const initial =
+    FLAGGED[0] ||
+    (data.plies || []).find((ply) => typeof ply.fen_before === "string");
+  if (initial) select(initial);
   renderNote(data);
   renderSwings(data);
   await renderTally();

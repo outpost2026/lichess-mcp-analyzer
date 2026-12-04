@@ -8,6 +8,40 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [ADDON-09] - 2026-12-05
+
+E11/E12/E13 — mini deska, žlutá šipka a bridge SQLite. **Žádná změna schémat**
+(compact 2.9, detailed 1.2, cross-game 1.4, `game_full 1.0`), bridge verze `0.3.0`.
+
+- **E11/E12:** statická DOM+SVG šachovnice z `fen_before` v `report.html/js`,
+  orientace POV hráče, svislý eval bar (clamp ±1000, `M<n>`), klik na chybu
+  mění pozici; žlutá šipka z `uci`; `data-square` pro testy. Žádné legální tahy,
+  žádná nová knihovna.
+- **E13:** `scripts/analytics_db.py` + `data/analytics.db`; endpointy
+  `POST /analytics/ingest`, `GET /analytics/summary|patterns|games`; ingest
+  po dokončení jobu i u dedup. DB obsahuje odvozené metriky a výskyty
+  existujících pattern ID s `detector_version`; rebuildovatelná z reportů.
+- **Ověření:** harness `known`/`unknown` (64 polí, 32 figur, orientace a8/h1,
+  eval −0,19 → +3,67), 0 chyb v konzoli; `tests/test_analytics_db.py` 3/3,
+  endpoint test; pytest 647 passed / 18 deselected, ruff/mypy clean.
+
+## [RESEARCH-OUTPREP] - 2026-12-05
+
+Read-only průzkum šachového monorepa `_github/outprep` a aktualizace roadmapy.
+**Žádná změna runtime, schémat ani detektoru v tomto kroku.**
+
+- Do `03_ASPIRATIONAL_ROADMAP.md` §3.1 přidány E11 (mini deska + eval bar),
+  E12 (best/exploit šipka + klávesová navigace), E13 (bridge SQLite +
+  studijní pattern vektor).
+- Nové decisiony D52/D53 v `AUDIT_INTEGRATION` §16.4: SQLite běží v bridge
+  (`data/analytics.db`), obsahuje odvozené metriky a výskyty existujících
+  pattern ID; je rebuildovatelná, bez nového detektoru a bez změny kontraktů.
+- `04_BROWSER_ADDON_PLAN.md` §8.5 a §14: převzaté vzory (DOM+SVG deska,
+  eval bar clamp ±1000, `data-ply`, seedovaný harness) a seznam vzorů,
+  které se nekopyrovat (remote explorer, `Math.random`, `.env`, `rm -rf`).
+- Rozhodnutí autora na dotazy: bridge-side DB, analytika + pattern výskyty,
+  statický replay desky bez legal moves.
+
 ## [ADDON-08] - 2026-12-04
 
 Třetí E-track iterace (E3, E4). **Žádná změna schémat** — `impact_counts` a

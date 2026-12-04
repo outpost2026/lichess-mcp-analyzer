@@ -294,11 +294,99 @@
         outline-offset: 1px;
       }
 
-      /* ---- chart ---- */
+      /* ---- game flow: board + chart ---- */
+      .game-flow {
+        display: grid;
+        grid-template-columns: 270px minmax(0, 1fr);
+        gap: 16px;
+        align-items: start;
+      }
+      .board-head {
+        font-size: 11px;
+        color: var(--dim);
+        margin-bottom: 6px;
+      }
+      .board-head b {
+        color: #d8d8d8;
+        font-weight: 600;
+      }
+      .board-eval {
+        display: flex;
+        gap: 8px;
+        align-items: flex-start;
+      }
+      .eval-wrap {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+      }
+      .eval-bar {
+        width: 18px;
+        height: 232px;
+        display: flex;
+        flex-direction: column;
+        border: 1px solid #3a3a3a;
+        border-radius: 4px;
+        overflow: hidden;
+      }
+      .eval-white {
+        height: 50%;
+        background: #e9e9e9;
+        transition: height 0.18s ease;
+      }
+      .eval-black {
+        flex: 1;
+        background: #2e2e2e;
+      }
+      .eval-text {
+        font: 11px/1.2 ui-monospace, Consolas, monospace;
+        color: #cfcfcf;
+        font-variant-numeric: tabular-nums;
+      }
+      .board {
+        position: relative;
+        display: grid;
+        grid-template-columns: repeat(8, 1fr);
+        width: 232px;
+        height: 232px;
+        border: 1px solid #3a3a3a;
+        border-radius: 4px;
+        overflow: hidden;
+        flex: 0 0 auto;
+      }
+      .sq {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .sq.light {
+        background: #edeed1;
+      }
+      .sq.dark {
+        background: #779952;
+      }
+      .sq svg {
+        width: 90%;
+        height: 90%;
+      }
+      .board-arrow {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+      }
+      .board-status {
+        margin-top: 6px;
+        font-size: 11px;
+        color: var(--dim);
+      }
       .chart-wrap {
         margin-top: 2px;
       }
-      svg {
+      #chart {
         display: block;
         width: 100%;
         height: auto;
@@ -499,6 +587,9 @@
       }
 
       @media (max-width: 720px) {
+        .game-flow {
+          grid-template-columns: 1fr;
+        }
         .errors button {
           grid-template-columns: 44px minmax(48px, 1fr) auto auto;
           gap: 2px 7px;
@@ -613,21 +704,39 @@
               osa Y: pravděpodobnost výhry <b id="pov-name">–</b> v %
             </span>
           </div>
-          <div class="chart-wrap">
-            <svg
-              id="chart"
-              viewBox="0 0 780 330"
-              role="img"
-              aria-label="Vývoj pravděpodobnosti výhry v průběhu hry"
-            ></svg>
+          <div class="game-flow">
+            <div class="board-col">
+              <div class="board-head">pozice před tahem · <b id="board-move">–</b></div>
+              <div class="board-eval">
+                <div class="eval-wrap">
+                  <div id="eval-bar" class="eval-bar">
+                    <div id="eval-white" class="eval-white"></div>
+                    <div class="eval-black"></div>
+                  </div>
+                  <span id="eval-text" class="eval-text">–</span>
+                </div>
+                <div id="board" class="board" role="img" aria-label="Šachovnice pozice před tahem"></div>
+              </div>
+              <div id="board-status" class="board-status">hodnocení po tahu (White POV)</div>
+            </div>
+            <div class="chart-col">
+              <div class="chart-wrap">
+                <svg
+                  id="chart"
+                  viewBox="0 0 780 330"
+                  role="img"
+                  aria-label="Vývoj pravděpodobnosti výhry v průběhu hry"
+                ></svg>
+              </div>
+              <div class="legend">
+                <span><i style="background: #d8c07a"></i>nepřesnost</span>
+                <span><i style="background: #e0a05a"></i>chyba</span>
+                <span><i style="background: #e06a6a"></i>hrubá chyba</span>
+                <span class="note" id="legend-note"></span>
+              </div>
+              <div id="detail" class="detail">Klikni na bod v grafu nebo na řádek níže.</div>
+            </div>
           </div>
-          <div class="legend">
-            <span><i style="background: #d8c07a"></i>nepřesnost</span>
-            <span><i style="background: #e0a05a"></i>chyba</span>
-            <span><i style="background: #e06a6a"></i>hrubá chyba</span>
-            <span class="note" id="legend-note"></span>
-          </div>
-          <div id="detail" class="detail">Klikni na bod v grafu nebo na řádek níže.</div>
         </section>
 
         <section class="panel">

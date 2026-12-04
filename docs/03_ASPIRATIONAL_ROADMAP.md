@@ -3,8 +3,8 @@ title: Aspirační roadmapa - kalibrační vlákno 2026-11-20
 status: AKTIVNI (living document, ne jednorazovy plan)
 repo: outpost2026/lichess-mcp-analyzer
 contracts: compact 2.9 | detailed 1.2 | cross-game 1.4 | game_full 1.0
-decisions: D42-D51 (autorita v AUDIT_INTEGRATION §16 / §16.1 / §16.2 / §16.3)
-last_calibration: 2026-12-04
+decisions: D42-D53 (autorita v AUDIT_INTEGRATION §16 / §16.1 / §16.2 / §16.3 / §16.4)
+last_calibration: 2026-12-05
 ---
 
 # Aspirační roadmapa - kalibrační vlákno 2026-11-20
@@ -76,7 +76,7 @@ za hranou - D42.
 
 **Výsledek komparace:** žádný rozpor s kanonickými rozhodnutími. Nový plán
 přidává *formu* a jednu novou metriku; veškeré staré decisiony zůstávají v
-platnosti. Nové decisiony této kalibrace jsou **D42-D51**
+platnosti. Nové decisiony této kalibrace jsou **D42-D53**
 (AUDIT §16 / §16.1 / §16.2 / §16.3).
 
 ---
@@ -154,13 +154,16 @@ Kalibrace: 24 souborů / 26 bloků (`C:\Users\PC\Downloads\chess\`), nikoli
 | E8 | **Auditní export** — CSV/JSON z `games` + odvozené metriky s `n_games` a `dataset_sha256` | `games` + provenance z E1 | aditivní pole/storage | PATTERN §94; bez exportu nelze nárok reprodukovat | S-M | střední (epistemická) |
 | E9 | **Lichess-parity „stínové“ metriky** — ukázat Win% dle logisticé formule, klasifikaci dle 0.3/0.2/0.1 a označení `acc_method` vedle našich hodnot | Win% z `eval_*_white_cp`, `acc_method` z compact | report-only výpočet v extensionu | žádná změna detektoru ani canonical class; parity měřit na ≥3 hrách, `precision` zůstává `not_calibrated` | M | střední |
 | E10 | **Masters-explorer hint** — `masters?play=…` přes bridge + CC0 názvy, „volba mistrů“, ne „správnost“ | `explorer.lichess.org/masters` (live 200 anonymně), `lichess-org/chess-openings` CC0 | nový bridge endpoint + cache | `/lichess` a `/player` vracejí 401; elite data mohou penalizovat klubové otevření; pouze jako hint, ne pattern | L | nejisté (P~0.4) |
+| E11 | **Mini šachovnice + eval bar** — statická 8×8 deska z `fen_before`, orientace POV hráče, clamp ±1000, mat `M<n>`, klik na tah mění pozici | `timeline.plies[].fen_before`, `eval_after_white_cp`, `uci`; vzor `outprep/src/components/analysis-shared.tsx:57-98`, `ChessBoard.tsx:651-683` | report-only, žádná knihovna | D50: číslo zůstává White POV, deska se jen otáčí; bez legal moves | S | **vysoké** |
+| E12 | **Best/exploit šipka + klávesová navigace** — zelená šipka `uci`, text `best`, ←→/Home/End v seznamu chyb | `timeline.plies[].{uci,best}`, `outprep/AnalysisCard.tsx:236-262`, `GameReplay.tsx:203-245` | report-only SVG vrstva | `best` je SAN → pro šipku jen odehraný tah; ARIA místo `title` | M | středně-vysoké |
+| E13 | **Bridge SQLite analytics + studijní pattern vektor** — `data/analytics.db`, endpoiny pro game metrics a pattern výskyty; překoná limit 200 her | `compact.patterns`, `flags`, `summary`, `detailed.engine`; `outprep/packages/harness` (version traceability) | nové bridge endpointy + modul | D52/D53; rebuildovatelné z reportů, `detector_version` v klíči, žádné nové pattern ID | M-L | **vysoké** (studium) |
 
-**Stav 2026-12-04 (konec dne):** E0, E1, E2, E3, E4, E5 a E6
-**implementovány** v manifestu `0.2.5` (`04_BROWSER_ADDON_PLAN.md` §13.5-13.7).
-E7/E10 zůstávají aspirace (nový endpoint / D4 gate), E8/E9 jsou report-only
-doplňky.
+**Stav 2026-12-05 (v0.2.6):** E0-E6, E11, E12 a E13 **implementovány**;
+E7/E8/E9/E10 zůstávají otevřené (D4 gate / report-only / nový endpoint).
 
 **Pořadí E-tracku:** E1 → E2 → E0/E5/E6 → E3 → E4 → E8 → E9 → E7 → E10.
+E11 → E12 → E13 je nová větev z průzkumu `outprep` (vizualizace a studijní DB),
+začíná hned po E4; E13 je závislé na D52/D53.
 E1 je předpokladem pro to, aby ACPL trend vůbec směl být prezentován jako
 srovnání. E9 je „stín“ — nesmí nahradit kanonickou klasifikaci pipeline.
 
@@ -224,3 +227,5 @@ ne z A/B testu.
 - Hranice DROP frontend/GUI doplněna o výjimku pro MV3 add-on (D49).
 - Implementace E0/E1/E2 (0.2.3), E5/E6 (0.2.4), E3/E4 (0.2.5): testy 643,
   bridge 46/46, 7 harness variant; žádný schema/detector bump.
+- 2026-12-05: E11/E12/E13 z průzkumu outprep implementovány (0.2.6), D52/D53 pro
+  bridge SQLite a studijní pattern vektor.
