@@ -41,7 +41,8 @@ a použije bílého — nikdy nepředstírá, že ví, za koho jsi hrál.
 v pěšcích; seznam jde chronologicky a tlačítky *předchozí / další*.
 Segmenty *vše / moje / soupeř* filtrují vlastní a soupeřovy chyby (při
 neznámé straně *bílý / černý*). Select *Typ hry* filtruje bilanci i ACPL
-podle bullet/blitz/rapid/klasická; bridge odvozuje `speed` z časové kontroly.
+podle 6 Lichess kategorií (`limit + 40×increment`: ultra bullet, bullet,
+blitz, rapid, klasická, korespondenční).
 
 Popup drží bilanci W/L/D v `chrome.storage.local` (klíč `games`, max 200).
 Kumulativní bilance počítá unikátní hry (podle ID, ne podle souboru) a jde
@@ -49,7 +50,10 @@ resetovat tlačítkem *Reset počítadla* — od té chvíle se zobrazuje i datu
 zahájení (`cumulativeStart`). Session se zapíná a vypíná v `report.html`;
 její začátek (`sessionStart`) přežije zavření tabu a zobrazuje se datum i čas.
 Karta *ACPL dlouhodobě* ukazuje medián, trend posledních 5 vs předchozích 5
-a sparkline. Hry bez známé strany se do bilance nepočítají a jsou vidět jako
+a sparkline — **jen pokud mají hry stejnou engine politiku a detektor**. Při
+rozdílu napíše „ne porovnatelné“ a trend neukáže. Hry s matovými sentinely
+(výstraha `contains_mate_level_outlier`) jsou z agregace vyčleněné zvlášť.
+ Hry bez známé strany se do bilance nepočítají a jsou vidět jako
 samostatné číslo. Počítadlo je jen o analyzovaných hrách, ne o všech
 odehraných — anonymní hry nejde dohledat zpětně.
 

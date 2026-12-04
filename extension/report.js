@@ -18,10 +18,12 @@ const CLASS_LABEL = {
   blunder: "hrubá chyba",
 };
 const SPEED_LABEL = {
+  ultra_bullet: "ultra bullet",
   bullet: "bullet",
   blitz: "blitz",
   rapid: "rapid",
   classical: "klasická",
+  correspondence: "korespondenční",
 };
 const MATE_CP = 9000;
 
@@ -85,6 +87,20 @@ function speedFromTc(tc) {
 
 function speedOf(game) {
   return game.speed || speedFromTc(game.tc) || null;
+}
+
+// D51: ACPL is only comparable inside one engine/detector policy.
+function provenanceKey(game) {
+  if (!game.engine_policy) return null;
+  return [
+    game.engine_policy,
+    game.depth ?? "",
+    game.hash_mb ?? "",
+    game.threads ?? "",
+    game.detector ?? "",
+    game.engine_timeouts ?? "",
+    game.evaluation_errors ?? "",
+  ].join("|");
 }
 
 function dateLabel(ts) {
@@ -251,7 +267,12 @@ function acplSeries(rows) {
         ["white", "black"].includes(game.side) &&
         Number.isFinite(Number(game.acpl))
     )
-    .map((game) => ({ acpl: Number(game.acpl), ts: Number(game.ts) || 0 }))
+    .map((game) => ({
+      acpl: Number(game.acpl),
+      ts: Number(game.ts) || 0,
+      provenance: provenanceKey(game),
+      mate: Number(game.mate_flags) || 0,
+    }))
     .sort((a, b) => a.ts - b.ts);
 }
 
@@ -344,18 +365,45 @@ async function renderTally() {
 
   const series = acplSeries(cumRows);
   const agg = $("acpl-agg");
+  const spark = $("acpl-spark");
   if (!series.length) {
     agg.textContent = "–";
     agg.className = "stat-value";
     $("acpl-sub").textContent = "žádná hra se známou stranou";
-    $("acpl-spark").textContent = "";
+    spark.textContent = "";
     return;
   }
-  const values = series.map((point) => point.acpl);
+
+  const mateCount = series.filter((point) => point.mate > 0).length;
+  const policies = new Set(series.map((point) => point.provenance).filter(Boolean));
+  const missing = series.filter((point) => !point.provenance).length;
+  if (missing || policies.size > 1) {
+    // D51: never rank or trend across different K0 policies or unknown provenance.
+    agg.textContent = "–";
+    agg.className = "stat-value";
+    $("acpl-sub").textContent =
+      `ne porovnatelné · ${policies.size || 1} engine politika` +
+      (missing ? ` · ${missing} bez provenance` : "") +
+      (mateCount ? ` · ${mateCount} matová hra` : "");
+    spark.textContent = "";
+    return;
+  }
+
+  const clean = series.filter((point) => !point.mate);
+  if (!clean.length) {
+    agg.textContent = "–";
+    agg.className = "stat-value";
+    $("acpl-sub").textContent =
+      `jen matové hry (${mateCount}) · ACPL neporovnatelný`;
+    spark.textContent = "";
+    return;
+  }
+  const values = clean.map((point) => point.acpl);
   const recent = values.slice(-5);
   const previous = values.slice(-10, -5);
   agg.textContent = num(median(values));
   let sub = `medián · ${values.length} her`;
+  if (mateCount) sub += ` · ${mateCount} matových odděleno`;
   if (previous.length >= 2 && recent.length >= 2) {
     const delta = median(recent) - median(previous);
     sub +=
@@ -367,7 +415,7 @@ async function renderTally() {
     agg.className = "stat-value";
   }
   $("acpl-sub").textContent = sub;
-  drawAcplSpark(series);
+  drawAcplSpark(clean);
 }
 
 function points(plies) {
@@ -739,6 +787,10 @@ function renderNote(data) {
   bits.push(
     "Číselné hodnocení je vždy White POV: + = bílý, − = černý; křivka je " +
       "pravděpodobnost výhry hráče."
+  );
+  bits.push(
+    "ACPL karta porovnává jen hry se stejnou engine politikou a detektorem; " +
+      "při rozdílu ukáže „ne porovnatelné“. Hry s matem jsou zvlášť."
   );
   $("note").textContent = bits.join(" ");
 }

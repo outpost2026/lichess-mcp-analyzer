@@ -155,6 +155,10 @@ Kalibrace: 24 souborů / 26 bloků (`C:\Users\PC\Downloads\chess\`), nikoli
 | E9 | **Lichess-parity „stínové“ metriky** — ukázat Win% dle logisticé formule, klasifikaci dle 0.3/0.2/0.1 a označení `acc_method` vedle našich hodnot | Win% z `eval_*_white_cp`, `acc_method` z compact | report-only výpočet v extensionu | žádná změna detektoru ani canonical class; parity měřit na ≥3 hrách, `precision` zůstává `not_calibrated` | M | střední |
 | E10 | **Masters-explorer hint** — `masters?play=…` přes bridge + CC0 názvy, „volba mistrů“, ne „správnost“ | `explorer.lichess.org/masters` (live 200 anonymně), `lichess-org/chess-openings` CC0 | nový bridge endpoint + cache | `/lichess` a `/player` vracejí 401; elite data mohou penalizovat klubové otevření; pouze jako hint, ne pattern | L | nejisté (P~0.4) |
 
+**Stav 2026-12-04 (večer):** E0, E1 a E2 **implementovány** v manifestu
+`0.2.3` (`04_BROWSER_ADDON_PLAN.md` §13.5). E5/E6 jsou další v pořadí; E3/E4
+zůstávají gated hypotézy, E7/E10 aspirace.
+
 **Pořadí E-tracku:** E1 → E2 → E0/E5/E6 → E3 → E4 → E8 → E9 → E7 → E10.
 E1 je předpokladem pro to, aby ACPL trend vůbec směl být prezentován jako
 srovnání. E9 je „stín“ — nesmí nahradit kanonickou klasifikaci pipeline.
@@ -217,3 +221,4 @@ ne z A/B testu.
 - Kalibrační podklad aktualizován z 13/15 na **24 souborů / 26 bloků**; starší
   počet v `04_BROWSER_ADDON_PLAN.md` §13.3 označen jako syntetický harness.
 - Hranice DROP frontend/GUI doplněna o výjimku pro MV3 add-on (D49).
+- Implementace E0/E1/E2 v `0.2.3`: testy 643, bridge 46/46, 7 harness variant.

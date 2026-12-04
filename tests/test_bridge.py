@@ -22,6 +22,8 @@ if ROOT not in sys.path:
 from scripts.bridge import (  # noqa: E402  (sys.path must be set first)
     BridgeServer,
     JobStore,
+    _card_from_compact,
+    _speed_from_tc,
     find_existing,
     report_filename,
 )
@@ -40,10 +42,12 @@ def _block(game_id, color, llm):
                 "opening": "Test Opening",
                 "tc": "180+2",
                 "date": "2026-12-03",
+                "depth": 14,
             },
             "summary": {
                 "acpl": 20.0,
                 "acc": 97.0,
+                "src": "d14n150k_h64_live",
                 "acc_warning": "contains_blunder",
                 "phases": {
                     "opening": [10.0, 5],
@@ -56,6 +60,7 @@ def _block(game_id, color, llm):
                 {"ply": 15, "move": "h3", "class": "blunder", "cp": 400, "best": "Qd2"},
             ],
             "patterns": [],
+            "patterns_meta": {"detector_version": "DBCL-20261117-dev"},
             "llm": {
                 "status": "ok" if llm else "degraded",
                 "provider": "test" if llm else "deterministic",
@@ -68,6 +73,9 @@ def _block(game_id, color, llm):
                 "analysis": "complete",
                 "coaching": "llm" if llm else "deterministic_fallback",
             },
+            "engine": {"depth": 14, "hash_mb": 64, "threads": 4},
+            "timings": {"engine_timeouts": 0},
+            "analysis": {"evaluation_errors": 0},
         },
     }
 
@@ -463,8 +471,42 @@ def test_job_result_contains_card(bridge):
     assert card["flags"] == {"total": 2, "blunder": 1, "mistake": 0, "inaccuracy": 1}
     assert card["warning"] == "contains_blunder"
     assert card["speed"] == "blitz"
+    assert card["engine_policy"] == "d14n150k_h64_live"
+    assert card["detector_version"] == "DBCL-20261117-dev"
+    assert card["depth"] == 14
+    assert card["hash_mb"] == 64
+    assert card["threads"] == 4
+    assert card["engine_timeouts"] == 0
+    assert card["evaluation_errors"] == 0
+    assert card["mate_flags"] == 0
     assert card["top_error"]["move"] == "h3"
     assert card["top_error"]["cp_loss"] == 400
+
+
+def test_card_mate_flags_and_provenance():
+    block = _block("abcd1234", "black", False)
+    block["compact"]["flags"].append(
+        {"ply": 70, "move": "Qh8", "class": "blunder", "cp": 9300, "best": "Ke7"}
+    )
+    card = _card_from_compact(block["compact"], block["detailed"])
+    assert card["mate_flags"] == 1
+    assert card["engine_policy"] == "d14n150k_h64_live"
+
+
+@pytest.mark.parametrize(
+    ("tc", "expected"),
+    [
+        ("20+0", "ultra_bullet"),
+        ("60+0", "bullet"),
+        ("180+2", "blitz"),
+        ("600+0", "rapid"),
+        ("1800+0", "classical"),
+        ("21600+1", "correspondence"),
+        ("?", None),
+    ],
+)
+def test_speed_categories_follow_lichess(tc, expected):
+    assert _speed_from_tc(tc) == expected
 
 
 def test_both_card_has_two_perspectives(bridge):

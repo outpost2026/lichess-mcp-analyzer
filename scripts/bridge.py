@@ -180,30 +180,45 @@ TC_RE = re.compile(r"^(\d+)\s*\+\s*(\d+)$")
 
 
 def _speed_from_tc(tc: Any) -> str | None:
-    """Map a Lichess time control to bullet/blitz/rapid/classical.
+    """Map a Lichess time control to its six `Speed.scala` categories.
 
-    Lichess estimates duration as base minutes plus 40 increments; the
-    boundaries are 3, 8 and 25 minutes. Unknown controls stay unknown.
+    Estimated duration is base seconds + 40 increments; boundaries are
+    30/180/480/1500/21600 seconds. Unknown controls stay unknown.
     """
     if not isinstance(tc, str):
         return None
     match = TC_RE.match(tc.strip())
     if not match:
         return None
-    minutes = int(match.group(1)) / 60 + int(match.group(2)) * 40 / 60
-    if minutes < 3:
+    seconds = int(match.group(1)) + 40 * int(match.group(2))
+    if seconds < 30:
+        return "ultra_bullet"
+    if seconds < 180:
         return "bullet"
-    if minutes < 8:
+    if seconds < 480:
         return "blitz"
-    if minutes < 25:
+    if seconds < 1500:
         return "rapid"
-    return "classical"
+    if seconds < 21600:
+        return "classical"
+    return "correspondence"
 
 
-def _card_from_compact(compact: dict[str, Any]) -> dict[str, Any]:
-    """Reduce a compact payload to what the in-page card renders."""
+def _card_from_compact(
+    compact: dict[str, Any], detailed: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """Reduce a compact payload to what the in-page card renders.
+
+    `detailed` is optional provenance (engine, timeouts, detector version).
+    It is additive: no versioned schema is changed.
+    """
     game = compact.get("game") or {}
     summary = compact.get("summary") or {}
+    detailed = detailed or {}
+    engine = detailed.get("engine") or {}
+    timings = detailed.get("timings") or {}
+    analysis = detailed.get("analysis") or {}
+    patterns_meta = compact.get("patterns_meta") or {}
     phases = summary.get("phases") or {}
     flags = compact.get("flags") or []
     counts = dict.fromkeys(CLASS_KEYS, 0)
@@ -211,6 +226,14 @@ def _card_from_compact(compact: dict[str, Any]) -> dict[str, Any]:
         name = str(flag.get("class") or "")
         if name in counts:
             counts[name] += 1
+    mate_flags = sum(
+        1
+        for flag in flags
+        if float(flag.get("cp") or 0) >= 9000
+        or flag.get("mate_after")
+        or flag.get("mate_in")
+        or flag.get("mate_via")
+    )
     measured_phases = {}
     for key in PHASE_KEYS:
         value = phases.get(key)
@@ -243,6 +266,15 @@ def _card_from_compact(compact: dict[str, Any]) -> dict[str, Any]:
         "acpl": summary.get("acpl"),
         "accuracy": summary.get("acc"),
         "warning": summary.get("acc_warning"),
+        "mate_flags": mate_flags,
+        "engine_policy": summary.get("src"),
+        "depth": game.get("depth"),
+        "hash_mb": engine.get("hash_mb"),
+        "threads": engine.get("threads"),
+        "engine_timeouts": timings.get("engine_timeouts"),
+        "evaluation_errors": analysis.get("evaluation_errors"),
+        "detector_version": patterns_meta.get("detector_version"),
+        "acc_method": summary.get("acc_method"),
         "phases": measured_phases,
         "flags": {"total": len(flags), **counts},
         "top_error": worst,
@@ -264,13 +296,13 @@ def build_card(path: str) -> dict[str, Any] | None:
     if not isinstance(doc, dict):
         return None
     if "compact" in doc:
-        card = _card_from_compact(doc["compact"])
+        card = _card_from_compact(doc["compact"], doc.get("detailed"))
         return {str(card.get("color") or "white"): card}
     cards = {}
     for color in ("white", "black"):
         block = doc.get(color)
         if isinstance(block, dict) and isinstance(block.get("compact"), dict):
-            cards[color] = _card_from_compact(block["compact"])
+            cards[color] = _card_from_compact(block["compact"], block.get("detailed"))
     return cards or None
 
 

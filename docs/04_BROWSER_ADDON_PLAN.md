@@ -240,8 +240,8 @@ Křivka i seznam chyb jsou UX vrstva extensionu; schéma `game_full` 1.0 ani
 | Filtr strany | Segmenty *vše / moje / soupeř* (při neznámé straně *bílý / černý*); v grafu se druhá strana ztlumí | bez strany se zobrazí barvy |
 | Kumulativní bilance | Unikátní hry podle ID; tlačítko *Reset počítadla* nastaví `cumulativeStart` a zobrazí datum | hry bez strany se počítají zvlášť |
 | Session | `sessionStart` v `chrome.storage.local`; *Nová session* / *Ukončit*; zobrazuje datum i čas | bez session se zobrazí „neběží“ |
-| ACPL dlouhodobě | Medián ACPL her se známou stranou; trend = medián posledních 5 vs předchozích 5; sparkline z posledních 12 | méně než 4 hry → „málo dat“ |
-| Typ hry | Bridge odvodí `speed` z `tc` (vlastní 4 koše; Lichess má 6 kategorií dle `limit + 40×increment`) a uloží do karty i historie | neznámý `tc` → bez filtru; `speed` není time-trouble metrika (E0) |
+| ACPL dlouhodobě | Medián ACPL her se známou stranou, **jen při stejné engine politice/detektoru** (E1); trend = medián posledních 5 vs předchozích 5; matové hry zvlášť (E2) | rozdílná provenance → „ne porovnatelné“; méně než 4 hry → „málo dat“ |
+| Typ hry | Bridge odvodí `speed` z `tc` podle 6 Lichess kategorií (E0: `limit + 40×increment`, hranice 30/180/480/1500/21600 s) | neznámý `tc` → bez filtru; `speed` není time-trouble metrika |
 
 **Proč ne datová změna:** `game_full` už nese `eval_before/after_white_cp`,
 `mover_color` a `cp_loss`; perspektivu hráče i White POV lze dopočítat.
@@ -519,12 +519,27 @@ vytvořil v `03_ASPIRATIONAL_ROADMAP.md` nový **E-track** (E0-E10) a decisiony
 budoucího chování, **ne změna současného kódu**:
 
 1. ACPL napříč hrami je třeba filtrovat podle `src`/depth/hash/detector verze
-   (D51). Dnes karta takovou provenanci neukládá, takže trend je orientační.
-2. `speed` je hrubý 4košový odvoz; Lichess `Speed.scala` definuje 6 kategorií
-   (`limit + 40×increment`, 30/180/480/1500/21600 s).
+   (D51). V době výzkumu karta provenanci neukládala; E1 v §13.5 to opravuje.
+2. `speed` byl hrubý 4košový odvoz; Lichess `Speed.scala` definuje 6 kategorií
+   (`limit + 40×increment`, 30/180/480/1500/21600 s) — E0 v §13.5 sjednocuje.
 3. Lichess klasifikace vychází z rozdílu win chances (0.3/0.2/0.1) a accuracy
    je exp výraz, ne `internal_cp_linear` — stínové metriky smí být jen vedle
    kanonických, nesmí je nahradit (E9).
+
+### 13.5 v0.2.3 — E0/E1/E2 (2026-12-04)
+
+| Položka | Co se změnilo | Důkaz |
+|---|---|---|
+| E0 | `speed` má 6 kategorií dle `Speed.scala` (`ultra_bullet`, `bullet`, `blitz`, `rapid`, `classical`, `correspondence`); select v reportu i karta | parametrizovaný test 7 TC, bridge **46/46** |
+| E1 | `result.card` nese `engine_policy`, `depth`, `hash_mb`, `threads`, `engine_timeouts`, `evaluation_errors`, `detector_version`, `acc_method`; `games` je ukládá. Při rozdílné provenanci ACPL karta píše „ne porovnatelné“ a netrenduje | harness `mixed` → 2 politiky / `–`, `missing` → 1 bez provenance / `–` |
+| E2 | `result.card` nese `mate_flags`; matové hry se z ACPL agregace vyčleňují | harness `mate` → medián 6 her, „1 matových odděleno“; `KF8OroDw` 5 matů |
+
+**Gates:** pytest **643 passed** / 18 deselected; bridge 46/46; ruff čistý;
+mypy 0/75; `verify_docs_trimming.py` PASS; 0 chyb v konzoli ve 7 harness
+variantách. Schémata `compact 2.9`, `detailed 1.2`, `game_full 1.0` beze změny —
+vše jsou aditivní pole odvozené karty a lokálního storage.
+
+**Deployment:** manifest `0.2.3`; bridge restart + reload extension.
 
 ## 14. Zdroje
 

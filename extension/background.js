@@ -92,6 +92,17 @@ async function recordGame(file, cards, side) {
     opening: entries[0][1].opening || existing?.opening || null,
     tc: entries[0][1].tc || existing?.tc || null,
     speed: entries[0][1].speed || existing?.speed || null,
+    engine_policy: entries[0][1].engine_policy || existing?.engine_policy || null,
+    detector: entries[0][1].detector_version || existing?.detector || null,
+    depth: entries[0][1].depth ?? existing?.depth ?? null,
+    hash_mb: entries[0][1].hash_mb ?? existing?.hash_mb ?? null,
+    threads: entries[0][1].threads ?? existing?.threads ?? null,
+    engine_timeouts:
+      entries[0][1].engine_timeouts ?? existing?.engine_timeouts ?? null,
+    evaluation_errors:
+      entries[0][1].evaluation_errors ?? existing?.evaluation_errors ?? null,
+    mate_flags: entries[0][1].mate_flags ?? existing?.mate_flags ?? 0,
+    acc_method: entries[0][1].acc_method || existing?.acc_method || null,
     ts: existing?.ts || Date.now(),
   };
   if (existing) games[index] = merged;

@@ -8,6 +8,25 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [ADDON-06] - 2026-12-04
+
+První E-track iterace extensionu (E0, E1, E2). **Žádná změna schémat**
+(compact 2.9, detailed 1.2, cross-game 1.4, `game_full 1.0`) — vše jsou
+aditivní pole odvozené karty a lokálního storage.
+
+- **E0 — speed parita:** `speed` se odvozuje podle 6 kategorií `Speed.scala`
+  (`limit + 40×increment`, hranice 30/180/480/1500/21600 s); select v reportu
+  i metadata karty znají `ultra_bullet` a `correspondence`.
+- **E1 — K0 provenance:** karta nese `engine_policy` (`summary.src`), `depth`,
+  `hash_mb`, `threads`, `engine_timeouts`, `evaluation_errors`,
+  `detector_version` a `acc_method`; historie `games` je ukládá. Když se
+  provenance liší nebo chybí, ACPL karta napíše „ne porovnatelné“ a netrenduje.
+- **E2 — mate separation:** karta nese `mate_flags`; hry s matovými sentinely
+  se z mediánu/trendu vyčleňují a zobrazují se zvlášť.
+- **Ověření:** bridge 46/46 (nové parametrizované testy TC + mate flags),
+  pytest 643 passed / 18 deselected, ruff clean, mypy 0/75; 7 harness variant
+  (known/inferred/unknown/window/mixed/missing/mate), 0 chyb v konzoli.
+
 ## [RESEARCH-UX] - 2026-12-04
 
 Hloubkový výzkum extension UX jako vstup do další iterace. **Žádná změna

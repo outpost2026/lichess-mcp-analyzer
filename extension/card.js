@@ -10,10 +10,12 @@
   };
   const PHASE_LABEL = { opening: "zahájení", middlegame: "střední", endgame: "koncovka" };
   const SPEED_LABEL = {
+    ultra_bullet: "ultra bullet",
     bullet: "bullet",
     blitz: "blitz",
     rapid: "rapid",
     classical: "klasická",
+    correspondence: "korespondenční",
   };
   const WARNING = {
     contains_mate_level_outlier: "ACPL ovlivněn matem",
@@ -112,7 +114,14 @@
     if (card.warning) {
       const line = document.createElement("div");
       line.className = "lcb-warn";
-      line.textContent = "⚠ " + (WARNING[card.warning] || card.warning);
+      const count = Number(card.mate_flags) || 0;
+      line.textContent =
+        "⚠ " +
+        (WARNING[card.warning] || card.warning) +
+        (count ? ` (${count} matových tahů)` : "");
+      if (card.engine_policy) {
+        line.title = `Engine: ${card.engine_policy}, depth ${card.depth ?? "?"}`;
+      }
       wrap.append(line);
     }
 
