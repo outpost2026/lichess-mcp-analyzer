@@ -358,8 +358,8 @@ je reálná, i riziko, že si okrajové chování Lichess DOM musíme ověřit s
 ### 8.5 Outprep — šachový monorepo jako UX referenční zdroj (2026-12-05)
 
 Read-only průzkum `_github/outprep` (Next.js, `chess.js`, `react-chessboard`,
-Stockfish WASM, balíčky `engine` / `fide-pipeline` / `harness`). Níže jsou
-**konvence a vzory**, ne kód, který bychom měli importovat:
+Stockfish WASM, `engine`/`fide-pipeline`/`harness`). Jen konvence a vzory,
+ne kód k importu:
 
 | Vzor | Zdroj | Adaptace pro extension |
 |---|---|---|
@@ -369,12 +369,10 @@ Stockfish WASM, balíčky `engine` / `fide-pipeline` / `harness`). Níže jsou
 | FEN normalizace (drop halfmove/fullmove) a trie s `count`/`winRate` | `packages/engine/src/opening-trie.ts:9-13,25-145` | studijní dotazy nad SQLite (E13), NE pro detekci nových patternů (D53) |
 | Seedovaný PRNG, `gitCommit` + resolved config v results, `NaN` místo 0 pro chybějící data | `packages/harness/src/seeded-random.ts`, `version.ts`, `metrics.ts` | auditovatelnost finálních agregací (E8) |
 
-**Nekopyrovat:** remote explorer volání (`eco-lookup.ts:50-141`,
-`opening-lookup.ts:37-54`), `Math.random()` v jádru výběru tahu, globální
-monkey-patch RNG, `sessionStorage` jako store, `execSync`/`unzip`/`rm -rf`
-a načítání `.env` v pipeline. Repo má čtyři odlišné klasifikační prahy —
-musíme zvolit jeden a zdokumentovat. E2E testy měly v `test-results` 4 failure
-způsobené chybějícím Playwright chromium binaries, nikoli logikou aplikace.
+**Nekopyrovat:** remote explorer, `Math.random()`, globální RNG patch,
+`sessionStorage`, `execSync`/`unzip`/`rm -rf`, `.env` v pipeline. Čtyři odlišné
+klasifikační prahy repa nejsou konvence — vybrat jeden. E2E failure byly
+způsobené chybějícím Playwright chromium binary, ne logikou.
 
 ---
 
@@ -606,6 +604,16 @@ D52/D53 dodrženy: žádná změna compact/detailed/`game_full`, DB rebuildovate
 pouze existující pattern ID s `detector_version`. Schema verze bridge `0.3.0`.
 
 **Deployment:** manifest `0.2.6`; bridge restart + reload extension.
+
+### 13.9 v0.2.7 — polish dashboardu (2026-12-05)
+
+- První panel nese plný název zahájení, ECO, `tc`, speed, datum, výsledek;
+  šachovnice 320 px s Cburnett figurkami (CC BY-SA 3.0, `pieces.js`).
+- Eval bar: bílý = výhoda bílého, černý = černého (bez POV inverze).
+- Zlomy: „tvá chyba / soupeřova chyba / …“, jednotka `p.b.`; „Křivka“ → „Analýza“.
+- Snapshoty: 64 polí, h1/a8, `+7,84` → 98,9 % bílého, 0 chyb.
+
+**Deployment:** manifest `0.2.7`; bridge restart + reload extension.
 
 ## 14. Zdroje
 

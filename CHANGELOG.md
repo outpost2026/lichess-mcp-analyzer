@@ -8,6 +8,22 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [ADDON-10] - 2026-12-05
+
+Polish koučinkového dashboardu. **Žádná změna schémat ani runtime.**
+
+- Panel *Vývoj hry* přesunut na začátek stránky a doplněn o plný název
+  zahájení, ECO, časovou kontrolu, speed, datum a výsledek.
+- Šachovnice zvětšena na 320 px a používá inline SVG figurky Cburnett
+  (CC BY-SA 3.0, `extension/pieces.js`) místo textových symbolů.
+- Eval bar opraven: bílý sloupec = výhoda bílého, černý = výhoda černého,
+  bez inverze podle POV; výchozí poměr z `win_prob_white_after`.
+- *Kritické zlomy*: opravena čeština („tvá chyba / soupeřova chyba / …“)
+  a jednotka `p.b.`.
+- UI název „Křivka“ → „Analýza“; JSON generace nadále „vyhodnocení engine“.
+- Ověřeno snapshoty + konzolí: 64 polí, 82 SVG path, orientace h1/a8,
+  `+7,84` → 98,9 % bílého v obou POV.
+
 ## [ADDON-09] - 2026-12-05
 
 E11/E12/E13 — mini deska, žlutá šipka a bridge SQLite. **Žádná změna schémat**

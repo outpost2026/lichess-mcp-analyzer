@@ -46,8 +46,6 @@ function el(name, attrs = {}) {
   return node;
 }
 
-const PIECE_LETTER = { k: "K", q: "Q", r: "R", b: "B", n: "N", p: "P" };
-
 function parseFen(fen) {
   if (typeof fen !== "string") return null;
   const [placement, side] = fen.trim().split(/\s+/);
@@ -68,29 +66,18 @@ function parseFen(fen) {
 }
 
 function pieceSvg(piece) {
-  const white = piece === piece.toUpperCase();
+  const key =
+    (piece === piece.toUpperCase() ? "w" : "b") + piece.toUpperCase();
+  const markup = (window.LCB_PIECES || {})[key];
   const svg = el("svg", { viewBox: "0 0 45 45", "aria-hidden": "true" });
-  svg.append(
-    el("circle", {
-      cx: 22.5,
-      cy: 22.5,
-      r: 16,
-      fill: white ? "#f4f4f4" : "#2b2b2b",
-      stroke: white ? "#2b2b2b" : "#0d0d0d",
-      "stroke-width": 2,
-    })
+  if (!markup) return svg;
+  const parsed = new DOMParser().parseFromString(
+    `<svg xmlns="${NS}">${markup}</svg>`,
+    "image/svg+xml"
   );
-  const text = el("text", {
-    x: 22.5,
-    y: 29,
-    "text-anchor": "middle",
-    "font-family": "Georgia, serif",
-    "font-size": 19,
-    "font-weight": 700,
-    fill: white ? "#2b2b2b" : "#f4f4f4",
-  });
-  text.textContent = PIECE_LETTER[piece.toLowerCase()] || "?";
-  svg.append(text);
+  for (const node of Array.from(parsed.documentElement.childNodes)) {
+    svg.append(document.importNode(node, true));
+  }
   return svg;
 }
 
@@ -162,18 +149,18 @@ function renderBoard(fen, ply) {
   }
 }
 
-function updateEvalBar(whiteCp) {
-  const text = evalText(whiteCp);
-  $("eval-text").textContent = text;
-  const cp = Number(whiteCp);
-  if (!Number.isFinite(cp)) {
-    $("eval-white").style.height = "50%";
-    return;
-  }
-  const clamped = Math.max(-1000, Math.min(1000, cp));
-  let whitePct = 50 + (clamped / 1000) * 50;
-  if (POV === "black") whitePct = 100 - whitePct;
-  $("eval-white").style.height = whitePct + "%";
+function updateEvalBar(ply) {
+  const cp = Number(ply?.eval_after_white_cp);
+  $("eval-text").textContent = evalText(ply?.eval_after_white_cp);
+  const probability = Number(ply?.win_prob_white_after);
+  const clamped = Number.isFinite(cp) ? Math.max(-1000, Math.min(1000, cp)) : 0;
+  const whitePct = Number.isFinite(probability)
+    ? probability * 100
+    : Number.isFinite(cp)
+      ? 50 + (clamped / 1000) * 50
+      : 50;
+  // No POV flip: white column = White advantage, black column = Black advantage.
+  $("eval-white").style.height = Math.max(0, Math.min(100, whitePct)) + "%";
 }
 
 function num(value, digits = 1) {
@@ -290,6 +277,29 @@ function resolvePov(data) {
     return "white";
   }
   return "white";
+}
+
+function renderGameInfo(data) {
+  const box = $("game-info");
+  box.textContent = "";
+  const game = data.game || {};
+  const title = document.createElement("b");
+  title.className = "game-info-title";
+  title.textContent = game.opening || "Neznámé zahájení";
+  const meta = document.createElement("span");
+  meta.className = "game-info-meta";
+  const speed = speedOf(game);
+  meta.textContent = [
+    game.eco,
+    game.tc,
+    SPEED_LABEL[speed],
+    game.date,
+    game.result,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  box.append(title, meta);
+  box.title = [game.white, game.black].filter(Boolean).join(" vs ");
 }
 
 function renderHero(data) {
@@ -761,9 +771,16 @@ function renderSwings(data) {
   for (const swing of swings) {
     const ply = swing.ply;
     const label = `${moveLabel(ply.ply, ply.mover_color)} ${ply.san || ply.uci || "?"}`;
-    const value = `${Math.round(swing.magnitude * 100)} pp`;
-    const direction = swing.gain >= 0 ? "v tvůj prospěch" : "proti tobě";
-    const sub = `${swing.mine ? "tvář" : "soupeř"} · ${direction} · ${CLASS_LABEL[ply.class] || "tah"}`;
+    const value = `${Math.round(swing.magnitude * 100)} p.b.`;
+    const good = swing.gain >= 0;
+    const actor = swing.mine
+      ? good
+        ? "tvůj dobrý tah"
+        : "tvá chyba"
+      : good
+        ? "soupeřova chyba"
+        : "soupeřův dobrý tah";
+    const sub = `${actor} · ${CLASS_LABEL[ply.class] || "tah"}`;
     box.append(aggRow(label, value, sub, NaN));
   }
   const note = $("note");
@@ -925,7 +942,7 @@ function drawChart(data) {
 function select(ply) {
   if (!ply) return;
   renderBoard(ply.fen_before, ply);
-  updateEvalBar(ply.eval_after_white_cp);
+  updateEvalBar(ply);
   const root = $("detail");
   root.textContent = "";
   const head = document.createElement("span");
@@ -1149,7 +1166,7 @@ function renderNote(data) {
   );
   bits.push(
     "Šachovnice je statický replay z `fen_before` — negeneruje legální tahy; " +
-      "žlutá šipka ukazuje odehraný tah."
+      "žlutá šipka ukazuje odehraný tah. Figury: Cburnett (CC BY-SA 3.0)."
   );
   $("note").textContent = bits.join(" ");
 }
@@ -1175,6 +1192,7 @@ async function render(data) {
   $("state").hidden = true;
   $("content").hidden = false;
   renderHero(data);
+  renderGameInfo(data);
   renderGameStat(data);
   drawChart(data);
   renderErrors(data);

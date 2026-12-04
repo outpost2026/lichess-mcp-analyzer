@@ -166,7 +166,7 @@
     const curve = document.createElement("button");
     curve.className = "lcb-curve";
     curve.type = "button";
-    curve.textContent = "Křivka";
+    curve.textContent = "Analýza";
     curve.title = "Otevřít graf výhry v průběhu hry";
 
     const actions = document.createElement("div");
@@ -197,7 +197,7 @@
         detectColor() ||
         (["white", "black"].includes(color.value) ? color.value : null);
       send({ type: "openReport", gameId, pov }).then((response) => {
-        if (!response.ok) setStatus("Křivka: " + response.error, "error");
+        if (!response.ok) setStatus("Analýza: " + response.error, "error");
       });
     });
 

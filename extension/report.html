@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Křivka hry — Lichess Coach</title>
+    <title>Analýza hry — Lichess Coach</title>
     <style>
       :root {
         color-scheme: dark;
@@ -297,9 +297,29 @@
       /* ---- game flow: board + chart ---- */
       .game-flow {
         display: grid;
-        grid-template-columns: 270px minmax(0, 1fr);
-        gap: 16px;
+        grid-template-columns: 350px minmax(0, 1fr);
+        gap: 18px;
         align-items: start;
+      }
+      .game-info {
+        margin-bottom: 10px;
+        padding: 9px 11px;
+        border: 1px solid #2e2e2e;
+        border-radius: 9px;
+        background: var(--panel-2);
+      }
+      .game-info-title {
+        display: block;
+        color: var(--text);
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1.35;
+      }
+      .game-info-meta {
+        display: block;
+        margin-top: 3px;
+        color: var(--muted);
+        font-size: 11px;
       }
       .board-head {
         font-size: 11px;
@@ -322,8 +342,8 @@
         gap: 4px;
       }
       .eval-bar {
-        width: 18px;
-        height: 232px;
+        width: 22px;
+        height: 320px;
         display: flex;
         flex-direction: column;
         border: 1px solid #3a3a3a;
@@ -348,8 +368,8 @@
         position: relative;
         display: grid;
         grid-template-columns: repeat(8, 1fr);
-        width: 232px;
-        height: 232px;
+        width: 320px;
+        height: 320px;
         border: 1px solid #3a3a3a;
         border-radius: 4px;
         overflow: hidden;
@@ -625,7 +645,7 @@
     <main>
       <header class="hero">
         <div class="hero-row">
-          <h1>Křivka hry</h1>
+          <h1>Analýza hry</h1>
           <code id="gid">…</code>
           <span id="result" class="pill">…</span>
           <span id="pov-pill" class="pill">perspektiva hráče</span>
@@ -649,6 +669,49 @@
             <option value="correspondence">korespondenční</option>
           </select>
         </div>
+
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Vývoj hry</h2>
+            <span class="axis-note">
+              osa Y: pravděpodobnost výhry <b id="pov-name">–</b> v %
+            </span>
+          </div>
+          <div class="game-flow">
+            <div class="board-col">
+              <div id="game-info" class="game-info"></div>
+              <div class="board-head">pozice před tahem · <b id="board-move">–</b></div>
+              <div class="board-eval">
+                <div class="eval-wrap">
+                  <div id="eval-bar" class="eval-bar" title="bílý sloupec = výhoda bílého, černý = výhoda černého">
+                    <div id="eval-white" class="eval-white"></div>
+                    <div class="eval-black"></div>
+                  </div>
+                  <span id="eval-text" class="eval-text">–</span>
+                </div>
+                <div id="board" class="board" role="img" aria-label="Šachovnice pozice před tahem"></div>
+              </div>
+              <div id="board-status" class="board-status">hodnocení po tahu (White POV)</div>
+            </div>
+            <div class="chart-col">
+              <div class="chart-wrap">
+                <svg
+                  id="chart"
+                  viewBox="0 0 780 330"
+                  role="img"
+                  aria-label="Vývoj pravděpodobnosti výhry v průběhu hry"
+                ></svg>
+              </div>
+              <div class="legend">
+                <span><i style="background: #d8c07a"></i>nepřesnost</span>
+                <span><i style="background: #e0a05a"></i>chyba</span>
+                <span><i style="background: #e06a6a"></i>hrubá chyba</span>
+                <span class="note" id="legend-note"></span>
+              </div>
+              <div id="detail" class="detail">Klikni na bod v grafu nebo na řádek níže.</div>
+            </div>
+          </div>
+        </section>
 
         <section class="stats" aria-label="Bilance">
           <div class="stat">
@@ -699,48 +762,6 @@
 
         <section class="panel">
           <div class="panel-head">
-            <h2>Vývoj hry</h2>
-            <span class="axis-note">
-              osa Y: pravděpodobnost výhry <b id="pov-name">–</b> v %
-            </span>
-          </div>
-          <div class="game-flow">
-            <div class="board-col">
-              <div class="board-head">pozice před tahem · <b id="board-move">–</b></div>
-              <div class="board-eval">
-                <div class="eval-wrap">
-                  <div id="eval-bar" class="eval-bar">
-                    <div id="eval-white" class="eval-white"></div>
-                    <div class="eval-black"></div>
-                  </div>
-                  <span id="eval-text" class="eval-text">–</span>
-                </div>
-                <div id="board" class="board" role="img" aria-label="Šachovnice pozice před tahem"></div>
-              </div>
-              <div id="board-status" class="board-status">hodnocení po tahu (White POV)</div>
-            </div>
-            <div class="chart-col">
-              <div class="chart-wrap">
-                <svg
-                  id="chart"
-                  viewBox="0 0 780 330"
-                  role="img"
-                  aria-label="Vývoj pravděpodobnosti výhry v průběhu hry"
-                ></svg>
-              </div>
-              <div class="legend">
-                <span><i style="background: #d8c07a"></i>nepřesnost</span>
-                <span><i style="background: #e0a05a"></i>chyba</span>
-                <span><i style="background: #e06a6a"></i>hrubá chyba</span>
-                <span class="note" id="legend-note"></span>
-              </div>
-              <div id="detail" class="detail">Klikni na bod v grafu nebo na řádek níže.</div>
-            </div>
-          </div>
-        </section>
-
-        <section class="panel">
-          <div class="panel-head">
             <h2>Kritické zlomy</h2>
             <span id="swing-note" class="axis-note"></span>
           </div>
@@ -770,6 +791,7 @@
         <p id="note" class="note"></p>
       </div>
     </main>
+    <script src="pieces.js"></script>
     <script src="report.js"></script>
   </body>
 </html>
