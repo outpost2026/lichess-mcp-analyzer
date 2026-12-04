@@ -235,6 +235,11 @@ def _card_from_compact(
         or flag.get("mate_in")
         or flag.get("mate_via")
     )
+    impact_counts = {}
+    for flag in flags:
+        impact = str(flag.get("game_impact") or "")
+        if impact:
+            impact_counts[impact] = impact_counts.get(impact, 0) + 1
     measured_phases = {}
     for key in PHASE_KEYS:
         value = phases.get(key)
@@ -290,6 +295,7 @@ def _card_from_compact(
         "phases_full": phases_full,
         "eco": (detailed.get("game") or {}).get("opening_eco"),
         "flags": {"total": len(flags), **counts},
+        "impact_counts": impact_counts,
         "top_error": worst,
         "patterns": len(compact.get("patterns") or []),
     }

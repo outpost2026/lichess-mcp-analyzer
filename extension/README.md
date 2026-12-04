@@ -56,6 +56,11 @@ rozdílu napíše „ne porovnatelné“ a trend neukáže. Hry s matovými sent
 Dva panely pod statistikami ukazují *Fázový profil* (ACPL vážený počtem tahů,
 včetně fází bez chyb) a *Otevírání podle ECO* (bilance a medián ACPL, min. 2
 hry). Oba respektují filtr typu hry a kumulativní okno.
+Panel *Rozdíl chyb* porovnává počty hrubek, chyb a nepřesností moje vs soupeř,
+ale jen u her, kde byly analyzovány obě barvy (N<5 je označeno jako orientační).
+Panel *Kritické zlomy* ukazuje největší skoky pravděpodobnosti výhry (práh 10
+procentních bodů) se směrem vůči hráči; je to hypotéza (D43) a `game_full` 1.0
+neobsahuje `mate_missed`, takže se u jednotlivých tahů nevykazuje.
  Hry bez známé strany se do bilance nepočítají a jsou vidět jako
 samostatné číslo. Počítadlo je jen o analyzovaných hrách, ne o všech
 odehraných — anonymní hry nejde dohledat zpětně.

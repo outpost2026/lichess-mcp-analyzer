@@ -8,6 +8,22 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [ADDON-08] - 2026-12-04
+
+Třetí E-track iterace (E3, E4). **Žádná změna schémat** — `impact_counts` a
+`flags_by_color` jsou odvozená pole karty a storage.
+
+- **E3 — rozdíl chyb:** karta nese `impact_counts`; `games` ukládá
+  `flags_by_color` pro oba analyzované pohledy. Panel porovnává hrubky/chyby/
+  nepřesnosti „moje vs soupeř“ bez `game.result` leakage. U single-perspective
+  her hlásí „Soupeř nebyl analyzován“; N<5 je orientační.
+- **E4 — kritické zlomy:** panel z `win_prob_white_before/after` s prahem
+  10 procentních bodů a top 5; směr převeden do POV hráče. Označeno jako
+  hypotéza D43 — `game_full` 1.0 neobsahuje `mate_missed`.
+- **Ověření:** harness 7 variant, 0 chyb v konzoli; E3 5 her s oběma barvami
+  (+5 hrubek, +5 nepřesností), E4 4 zlomy (max 31 pp); pytest 643, bridge 46/46,
+  ruff a mypy clean.
+
 ## [ADDON-07] - 2026-12-04
 
 Druhá E-track iterace (E5, E6). **Žádná změna schémat** — `phases_full` a `eco`

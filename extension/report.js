@@ -554,9 +554,91 @@ function renderOpenings() {
   }
 }
 
+function renderDifferential() {
+  const box = $("diff-list");
+  box.textContent = "";
+  const rows = LAST_ROWS.filter(
+    (game) =>
+      game.side &&
+      game.flags_by_color &&
+      Object.keys(game.flags_by_color).length >= 2
+  );
+  if (!rows.length) {
+    box.textContent = "Soupeř nebyl analyzován — rozdíl nelze spočítat.";
+    $("diff-note").textContent = "jen hry s oběma barvami";
+    return;
+  }
+  $("diff-note").textContent =
+    rows.length < 5
+      ? `N=${rows.length} — pod pragem 5 her, orientační`
+      : `${rows.length} her s oběma barvami`;
+  const totals = { blunder: [0, 0], mistake: [0, 0], inaccuracy: [0, 0] };
+  for (const game of rows) {
+    const mine = game.flags_by_color[game.side]?.flags || {};
+    const otherSide = game.side === "white" ? "black" : "white";
+    const theirs = game.flags_by_color[otherSide]?.flags || {};
+    for (const key of Object.keys(totals)) {
+      totals[key][0] += Number(mine[key]) || 0;
+      totals[key][1] += Number(theirs[key]) || 0;
+    }
+  }
+  const labels = {
+    blunder: "hrubé chyby",
+    mistake: "chyby",
+    inaccuracy: "nepřesnosti",
+  };
+  for (const [key, label] of Object.entries(labels)) {
+    const [mine, theirs] = totals[key];
+    const diff = mine - theirs;
+    const value = `${diff >= 0 ? "+" : "−"}${Math.abs(diff)}`;
+    const sub = `moje ${mine} · soupeř ${theirs}`;
+    box.append(aggRow(label, value, sub, NaN));
+  }
+}
+
 function renderAggregates() {
   renderPhases();
   renderOpenings();
+  renderDifferential();
+}
+
+function renderSwings(data) {
+  const box = $("swing-list");
+  box.textContent = "";
+  const plies = data.plies || [];
+  const swings = plies
+    .map((ply) => {
+      const before = Number(ply.win_prob_white_before);
+      const after = Number(ply.win_prob_white_after);
+      if (!Number.isFinite(before) || !Number.isFinite(after)) return null;
+      const delta = after - before;
+      if (Math.abs(delta) <= 0.1) return null; // Lichess Retrospect threshold.
+      return {
+        ply,
+        magnitude: Math.abs(delta),
+        mine: ply.mover_color === POV,
+        gain: POV === "black" ? -delta : delta,
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.magnitude - a.magnitude)
+    .slice(0, 5);
+  $("swing-note").textContent = "D43 hypotéza · práh 10 procentních bodů";
+  if (!swings.length) {
+    box.textContent = "Žádné výrazné zlomy (nad 10 procentních bodů).";
+    return;
+  }
+  for (const swing of swings) {
+    const ply = swing.ply;
+    const label = `${moveLabel(ply.ply, ply.mover_color)} ${ply.san || ply.uci || "?"}`;
+    const value = `${Math.round(swing.magnitude * 100)} pp`;
+    const direction = swing.gain >= 0 ? "v tvůj prospěch" : "proti tobě";
+    const sub = `${swing.mine ? "tvář" : "soupeř"} · ${direction} · ${CLASS_LABEL[ply.class] || "tah"}`;
+    box.append(aggRow(label, value, sub, NaN));
+  }
+  const note = $("note");
+  note.textContent +=
+    " Kritické zlomy jsou hypotéza (D43); `game_full` 1.0 neobsahuje `mate_missed`, proto se u jednotlivých tahů nevykazuje.";
 }
 
 function points(plies) {
@@ -961,6 +1043,7 @@ async function render(data) {
   drawChart(data);
   renderErrors(data);
   renderNote(data);
+  renderSwings(data);
   await renderTally();
   renderAggregates();
 }

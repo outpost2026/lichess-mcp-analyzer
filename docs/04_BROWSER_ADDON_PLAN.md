@@ -244,6 +244,8 @@ Křivka i seznam chyb jsou UX vrstva extensionu; schéma `game_full` 1.0 ani
 | Typ hry | Bridge odvodí `speed` z `tc` podle 6 Lichess kategorií (E0: `limit + 40×increment`, hranice 30/180/480/1500/21600 s) | neznámý `tc` → bez filtru; `speed` není time-trouble metrika |
 | Fázový profil | `phases_full{acpl, moves, flagged}` z `detailed.analysis.phase_stats`; ACPL vážený `moves`, ne jen flagované fáze (E5) | fáze bez flagu se zobrazí; při neporovnatelné provenanci jen počty |
 | Otevírání ECO | `card.eco` z `detailed.game.opening_eco`, skupiny dle ECO s `n`, bilancí a mediánem ACPL (E6) | min. 2 hry na skupinu, max 6 skupin; bez ratingu/peerů |
+| Rozdíl chyb | `flags_by_color` z karet obou barev, počty blunder/mistake/inaccuracy „moje vs soupeř“ (E3) | jen hry s analyzovanými oběma barvami; N<5 → „orientační“ |
+| Kritické zlomy | Z timeline `win_prob_white_before/after`, práh 10 procentních bodů, top 5 (E4) | D43 hypotéza; `mate_missed` není v `game_full` 1.0 |
 
 **Proč ne datová změna:** `game_full` už nese `eval_before/after_white_cp`,
 `mover_color` a `cp_loss`; perspektivu hráče i White POV lze dopočítat.
@@ -555,6 +557,19 @@ Schéma beze změny; `phases_full` a `eco` jsou aditivní pole odvozené karty.
 Gates: pytest 643 passed / 18 deselected, bridge 46/46, ruff/mypy clean.
 
 **Deployment:** manifest `0.2.4`; bridge restart + reload extension.
+
+### 13.7 v0.2.5 — E3/E4 (2026-12-04)
+
+| Položka | Co se změnilo | Důkaz |
+|---|---|---|
+| E3 | Karta nese `impact_counts`; `games` ukládá `flags_by_color` (barva → `flags` + `impacts`). Panel *Rozdíl chyb* ukazuje blunder/mistake/inaccuracy moje vs soupeř | harness: 5 her s oběma barvami → +5 hrubek, 0/+0 chyb, +5 nepřesností |
+| E4 | Panel *Kritické zlomy* bere z `win_prob_white_before/after`, práh 10 pp, top 5; směr se počítá v POV hráče | harness: 4 zlomy, nejsilnější 9… Nxf4 = 31 pp proti hráči |
+| Gate | E3 bez `game.result` leakage a jen u her s oběma barvami; E4 označen jako D43 hypotéza, protože `game_full` 1.0 neobsahuje `mate_missed` | `mixed`/`mate`/`unknown` varianty bez chyb v konzoli |
+
+Žádná změna schémat; `impact_counts` a `flags_by_color` jsou odvozená pole karty
+a storage. E3 u single-perspective her zobrazí „Soupeř nebyl analyzován“.
+
+**Deployment:** manifest `0.2.5`; bridge restart + reload extension.
 
 ## 14. Zdroje
 

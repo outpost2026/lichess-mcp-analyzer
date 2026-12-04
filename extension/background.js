@@ -80,6 +80,10 @@ async function recordGame(file, cards, side) {
   // counted twice in the cumulative W/L/D tally.
   const index = games.findIndex((game) => game.id === id);
   const existing = index >= 0 ? games[index] : null;
+  const byColor = { ...(existing?.flags_by_color || {}) };
+  for (const [color, card] of entries) {
+    byColor[color] = { flags: card.flags || {}, impacts: card.impact_counts || {} };
+  }
   const merged = {
     file,
     id,
@@ -105,6 +109,7 @@ async function recordGame(file, cards, side) {
     acc_method: entries[0][1].acc_method || existing?.acc_method || null,
     eco: entries[0][1].eco || existing?.eco || null,
     phases_full: entries[0][1].phases_full || existing?.phases_full || null,
+    flags_by_color: byColor,
     ts: existing?.ts || Date.now(),
   };
   if (existing) games[index] = merged;

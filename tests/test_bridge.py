@@ -56,8 +56,22 @@ def _block(game_id, color, llm):
                 },
             },
             "flags": [
-                {"ply": 9, "move": "d4", "class": "inaccuracy", "cp": 60, "best": "Ne5"},
-                {"ply": 15, "move": "h3", "class": "blunder", "cp": 400, "best": "Qd2"},
+                {
+                    "ply": 9,
+                    "move": "d4",
+                    "class": "inaccuracy",
+                    "cp": 60,
+                    "best": "Ne5",
+                    "game_impact": "equal_to_equal",
+                },
+                {
+                    "ply": 15,
+                    "move": "h3",
+                    "class": "blunder",
+                    "cp": 400,
+                    "best": "Qd2",
+                    "game_impact": "equal_to_losing",
+                },
             ],
             "patterns": [],
             "patterns_meta": {"detector_version": "DBCL-20261117-dev"},
@@ -477,6 +491,7 @@ def test_job_result_contains_card(bridge):
     assert card["phases"]["opening"] == [10.0, 5]
     assert "endgame" not in card["phases"], "a phase with zero moves has no rating"
     assert card["flags"] == {"total": 2, "blunder": 1, "mistake": 0, "inaccuracy": 1}
+    assert card["impact_counts"] == {"equal_to_equal": 1, "equal_to_losing": 1}
     assert card["warning"] == "contains_blunder"
     assert card["speed"] == "blitz"
     assert card["engine_policy"] == "d14n150k_h64_live"

@@ -155,9 +155,10 @@ Kalibrace: 24 souborů / 26 bloků (`C:\Users\PC\Downloads\chess\`), nikoli
 | E9 | **Lichess-parity „stínové“ metriky** — ukázat Win% dle logisticé formule, klasifikaci dle 0.3/0.2/0.1 a označení `acc_method` vedle našich hodnot | Win% z `eval_*_white_cp`, `acc_method` z compact | report-only výpočet v extensionu | žádná změna detektoru ani canonical class; parity měřit na ≥3 hrách, `precision` zůstává `not_calibrated` | M | střední |
 | E10 | **Masters-explorer hint** — `masters?play=…` přes bridge + CC0 názvy, „volba mistrů“, ne „správnost“ | `explorer.lichess.org/masters` (live 200 anonymně), `lichess-org/chess-openings` CC0 | nový bridge endpoint + cache | `/lichess` a `/player` vracejí 401; elite data mohou penalizovat klubové otevření; pouze jako hint, ne pattern | L | nejisté (P~0.4) |
 
-**Stav 2026-12-04 (večer):** E0, E1, E2, E5 a E6 **implementovány** v manifestu
-`0.2.4` (`04_BROWSER_ADDON_PLAN.md` §13.5-13.6). E3/E4 zůstávají gated hypotézy,
-E7/E10 aspirace.
+**Stav 2026-12-04 (konec dne):** E0, E1, E2, E3, E4, E5 a E6
+**implementovány** v manifestu `0.2.5` (`04_BROWSER_ADDON_PLAN.md` §13.5-13.7).
+E7/E10 zůstávají aspirace (nový endpoint / D4 gate), E8/E9 jsou report-only
+doplňky.
 
 **Pořadí E-tracku:** E1 → E2 → E0/E5/E6 → E3 → E4 → E8 → E9 → E7 → E10.
 E1 je předpokladem pro to, aby ACPL trend vůbec směl být prezentován jako
@@ -221,5 +222,5 @@ ne z A/B testu.
 - Kalibrační podklad aktualizován z 13/15 na **24 souborů / 26 bloků**; starší
   počet v `04_BROWSER_ADDON_PLAN.md` §13.3 označen jako syntetický harness.
 - Hranice DROP frontend/GUI doplněna o výjimku pro MV3 add-on (D49).
-- Implementace E0/E1/E2 v `0.2.3` a E5/E6 v `0.2.4`: testy 643, bridge 46/46,
-  7 harness variant; žádný schema/detector bump.
+- Implementace E0/E1/E2 (0.2.3), E5/E6 (0.2.4), E3/E4 (0.2.5): testy 643,
+  bridge 46/46, 7 harness variant; žádný schema/detector bump.
