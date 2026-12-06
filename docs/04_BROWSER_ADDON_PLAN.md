@@ -581,29 +581,19 @@ Gates: pytest 643 passed / 18 deselected, bridge 46/46, ruff/mypy clean.
 
 ### 13.7 v0.2.5 — E3/E4 (2026-12-04)
 
-| Položka | Co se změnilo | Důkaz |
-|---|---|---|
-| E3 | Karta nese `impact_counts`; `games` ukládá `flags_by_color` (barva → `flags` + `impacts`). Panel *Rozdíl chyb* ukazuje blunder/mistake/inaccuracy moje vs soupeř | harness: 5 her s oběma barvami → +5 hrubek, 0/+0 chyb, +5 nepřesností |
-| E4 | Panel *Kritické zlomy* bere z `win_prob_white_before/after`, práh 10 pp, top 5; směr se počítá v POV hráče | harness: 4 zlomy, nejsilnější 9… Nxf4 = 31 pp proti hráči |
-| Gate | E3 bez `game.result` leakage a jen u her s oběma barvami; E4 označen jako D43 hypotéza, protože `game_full` 1.0 neobsahuje `mate_missed` | `mixed`/`mate`/`unknown` varianty bez chyb v konzoli |
+`impact_counts` a `flags_by_color` v kartě/storage; panel *Rozdíl chyb* a
+*Kritické zlomy* (práh 10 pp). E3 bez `game.result` leakage, E4 jako D43
+hypotéza. Ověřeno: 5 her s oběma barvami (+5 hrubek), 4 zlomy (max 31 pp).
 
-Žádná změna schémat; `impact_counts` a `flags_by_color` jsou odvozená pole karty
-a storage. E3 u single-perspective her zobrazí „Soupeř nebyl analyzován“.
-
-**Deployment:** manifest `0.2.5`; bridge restart + reload extension.
+**Deployment:** manifest `0.2.5`.
 
 ### 13.8 v0.2.6 — E11/E12/E13 (2026-12-05)
 
-| Položka | Co se změnilo | Důkaz |
-|---|---|---|
-| E11 | Statická DOM+SVG deska z `fen_before` v panelu *Vývoj hry*, 64 polí, orientace POV, eval bar clamp ±1000; klik na chybu mění pozici | harness `known`: 64 squares / 32 pieces, `4. Nf3 → 9… Nxf4`, `−0,19 → +3,67`; `unknown`: a8 vs h1 |
-| E12 | Žlutá šipka z `uci` odehraného tahu; `data-square` pro testovatelnost; žádné legální tahy | 1 arrow/overlay, `board-arrow` uvnitř desky, 0 chyb v konzoli |
-| E13 | `scripts/analytics_db.py` → `data/analytics.db`; bridge `POST /analytics/ingest`, `GET /analytics/{summary,patterns,games}`; auto-ingest po `done` i u dedup | `tests/test_analytics_db.py` 3/3, endpoint test v `test_bridge.py`; pytest 647/18 |
+DOM+SVG deska z `fen_before`, žlutá šipka, SQLite v bridge (`/analytics/*`,
+auto-ingest). D52/D53: žádná změna schémat, DB rebuildovatelná. Ověřeno
+`tests/test_analytics_db.py` 3/3 a harnessem (64 polí, orientace h1/a8).
 
-D52/D53 dodrženy: žádná změna compact/detailed/`game_full`, DB rebuildovatelná,
-pouze existující pattern ID s `detector_version`. Schema verze bridge `0.3.0`.
-
-**Deployment:** manifest `0.2.6`; bridge restart + reload extension.
+**Deployment:** manifest `0.2.6`; bridge `0.3.0`.
 
 ### 13.9 v0.2.7 — polish dashboardu (2026-12-05)
 
@@ -614,6 +604,25 @@ pouze existující pattern ID s `detector_version`. Schema verze bridge `0.3.0`.
 - Snapshoty: 64 polí, h1/a8, `+7,84` → 98,9 % bílého, 0 chyb.
 
 **Deployment:** manifest `0.2.7`; bridge restart + reload extension.
+
+### 13.10 v0.2.8 — opravy a hloubka (2026-12-06)
+
+- Klávesy ← → / Home / End procházejí flagované tahy i s fokusem na grafu;
+  detail tahů zesílen (`detail-main`, `detail-best`), KPI přesunuty před *Vývoj hry*.
+- Šachovnice: opraven deformovaný řádek (`grid-template-rows: repeat(8,1fr)`,
+  `grid-auto-rows:0`), uživatelsky resize tahem (`boardSize` v storage, 240–520 px).
+- Kritické zlomy mají 3 mini šachovnice a popisky „tvá chyba / soupeřova chyba“;
+  matové situace se označují z nového `mate_plies` v kartě (D43 bez `mate_missed`).
+- *Rozdíl chyb* u single-perspective ukazuje vlastní počty s poznámkou
+  „soupeř neanalyzován“, ne prázdná `0`.
+- Auto JSON (default OFF, `autoAnalyze`) a hloubka d8–d20 (default d14,
+  `defaultDepth`) v popupu/panelu/nastavení; bridge validuje depth a dedup
+  rozlišuje podle něj (`report_depth`). Inflexní bod d14: v cache 219× d14,
+  1× d12; GT-072 naměřil 171 cp rozdíl d12/d14, >16 jen experimentální.
+- Toast/popup místo pravděpodobnosti ukazuje **ACPL + accuracy**; „Analyzovat“
+  → „Vyhodnotit JSON“, „Analýza hry“ zůstává dashboard.
+
+**Deployment:** manifest `0.2.8`; bridge `0.3.1`; restart + reload.
 
 ## 14. Zdroje
 

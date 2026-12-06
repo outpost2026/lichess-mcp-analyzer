@@ -368,6 +368,8 @@
         position: relative;
         display: grid;
         grid-template-columns: repeat(8, 1fr);
+        grid-template-rows: repeat(8, 1fr);
+        grid-auto-rows: 0;
         width: 320px;
         height: 320px;
         border: 1px solid #3a3a3a;
@@ -398,10 +400,68 @@
         height: 100%;
         pointer-events: none;
       }
+      .board-resize {
+        width: 10px;
+        height: 320px;
+        align-self: stretch;
+        cursor: ew-resize;
+        border-radius: 5px;
+        background: #2b2b2b;
+        position: relative;
+      }
+      .board-resize::after {
+        content: "";
+        position: absolute;
+        left: 3px;
+        top: 45%;
+        width: 4px;
+        height: 10%;
+        border-radius: 2px;
+        background: #6f6f6f;
+      }
       .board-status {
         margin-top: 6px;
         font-size: 11px;
         color: var(--dim);
+      }
+      .swing-boards {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin: 4px 0 10px;
+      }
+      .swing-card {
+        width: 132px;
+        padding: 7px;
+        border: 1px solid #2c2c2c;
+        border-radius: 9px;
+        background: var(--panel-2);
+        cursor: pointer;
+      }
+      .swing-card-label {
+        display: block;
+        font-size: 11px;
+        color: #cfcfcf;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .swing-card-value {
+        display: block;
+        margin: 2px 0 5px;
+        font-size: 14px;
+        font-weight: 650;
+        color: var(--amber);
+      }
+      .mini-board {
+        position: relative;
+        display: grid;
+        grid-template-columns: repeat(8, 1fr);
+        grid-template-rows: repeat(8, 1fr);
+        grid-auto-rows: 0;
+        width: 116px;
+        height: 116px;
+        border: 1px solid #3a3a3a;
       }
       .chart-wrap {
         margin-top: 2px;
@@ -441,6 +501,32 @@
         font-size: 13px;
         color: #bdbdbd;
         overflow-wrap: anywhere;
+      }
+      .detail-main {
+        display: block;
+        font-size: 17px;
+        font-weight: 650;
+        line-height: 1.3;
+        color: var(--text);
+      }
+      .detail-main em {
+        color: var(--berry);
+        font-style: normal;
+      }
+      .detail-metrics {
+        display: block;
+        margin-top: 4px;
+        font: 13px/1.5 ui-monospace, Consolas, monospace;
+        color: #c9c9c9;
+      }
+      .detail-best {
+        display: inline-block;
+        margin-left: 8px;
+        padding: 1px 7px;
+        border-radius: 6px;
+        background: #1e2a21;
+        color: var(--green);
+        font-weight: 650;
       }
       .detail b {
         color: var(--text);
@@ -670,49 +756,6 @@
           </select>
         </div>
 
-        <section class="panel">
-          <div class="panel-head">
-            <h2>Vývoj hry</h2>
-            <span class="axis-note">
-              osa Y: pravděpodobnost výhry <b id="pov-name">–</b> v %
-            </span>
-          </div>
-          <div class="game-flow">
-            <div class="board-col">
-              <div id="game-info" class="game-info"></div>
-              <div class="board-head">pozice před tahem · <b id="board-move">–</b></div>
-              <div class="board-eval">
-                <div class="eval-wrap">
-                  <div id="eval-bar" class="eval-bar" title="bílý sloupec = výhoda bílého, černý = výhoda černého">
-                    <div id="eval-white" class="eval-white"></div>
-                    <div class="eval-black"></div>
-                  </div>
-                  <span id="eval-text" class="eval-text">–</span>
-                </div>
-                <div id="board" class="board" role="img" aria-label="Šachovnice pozice před tahem"></div>
-              </div>
-              <div id="board-status" class="board-status">hodnocení po tahu (White POV)</div>
-            </div>
-            <div class="chart-col">
-              <div class="chart-wrap">
-                <svg
-                  id="chart"
-                  viewBox="0 0 780 330"
-                  role="img"
-                  aria-label="Vývoj pravděpodobnosti výhry v průběhu hry"
-                ></svg>
-              </div>
-              <div class="legend">
-                <span><i style="background: #d8c07a"></i>nepřesnost</span>
-                <span><i style="background: #e0a05a"></i>chyba</span>
-                <span><i style="background: #e06a6a"></i>hrubá chyba</span>
-                <span class="note" id="legend-note"></span>
-              </div>
-              <div id="detail" class="detail">Klikni na bod v grafu nebo na řádek níže.</div>
-            </div>
-          </div>
-        </section>
-
         <section class="stats" aria-label="Bilance">
           <div class="stat">
             <span class="stat-label">kumulativně</span>
@@ -746,6 +789,51 @@
 
         <section class="panel">
           <div class="panel-head">
+            <h2>Vývoj hry</h2>
+            <span class="axis-note">
+              osa Y: pravděpodobnost výhry <b id="pov-name">–</b> v %
+            </span>
+          </div>
+          <div class="game-flow">
+            <div class="board-col">
+              <div id="game-info" class="game-info"></div>
+              <div class="board-head">pozice před tahem · <b id="board-move">–</b></div>
+              <div class="board-eval">
+                <div class="eval-wrap">
+                  <div id="eval-bar" class="eval-bar" title="bílý sloupec = výhoda bílého, černý = výhoda černého">
+                    <div id="eval-white" class="eval-white"></div>
+                    <div class="eval-black"></div>
+                  </div>
+                  <span id="eval-text" class="eval-text">–</span>
+                </div>
+                <div id="board" class="board" role="img" aria-label="Šachovnice pozice před tahem"></div>
+                <div id="board-resize" class="board-resize" role="separator" aria-label="Změnit velikost šachovnice" title="Táhni pro změnu velikosti"></div>
+              </div>
+              <div id="board-status" class="board-status">hodnocení po tahu (White POV)</div>
+            </div>
+            <div class="chart-col">
+              <div class="chart-wrap">
+                <svg
+                  id="chart"
+                  viewBox="0 0 780 330"
+                  tabindex="0"
+                  role="img"
+                  aria-label="Vývoj pravděpodobnosti výhry v průběhu hry"
+                ></svg>
+              </div>
+              <div class="legend">
+                <span><i style="background: #d8c07a"></i>nepřesnost</span>
+                <span><i style="background: #e0a05a"></i>chyba</span>
+                <span><i style="background: #e06a6a"></i>hrubá chyba</span>
+                <span class="note" id="legend-note"></span>
+              </div>
+              <div id="detail" class="detail">Klikni na bod v grafu nebo na řádek níže.</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
             <h2>Fázový profil</h2>
             <span id="phase-note" class="axis-note"></span>
           </div>
@@ -765,6 +853,7 @@
             <h2>Kritické zlomy</h2>
             <span id="swing-note" class="axis-note"></span>
           </div>
+          <div id="swing-boards" class="swing-boards"></div>
           <div id="swing-list" class="agg-list"></div>
         </section>
 

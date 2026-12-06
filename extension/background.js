@@ -6,6 +6,8 @@ const DEFAULTS = {
   bridgeToken: "",
   defaultColor: "auto",
   defaultLlm: false,
+  autoAnalyze: false,
+  defaultDepth: 14,
 };
 
 async function settings() {
@@ -106,6 +108,7 @@ async function recordGame(file, cards, side) {
     evaluation_errors:
       entries[0][1].evaluation_errors ?? existing?.evaluation_errors ?? null,
     mate_flags: entries[0][1].mate_flags ?? existing?.mate_flags ?? 0,
+    mate_plies: entries[0][1].mate_plies || existing?.mate_plies || [],
     acc_method: entries[0][1].acc_method || existing?.acc_method || null,
     eco: entries[0][1].eco || existing?.eco || null,
     phases_full: entries[0][1].phases_full || existing?.phases_full || null,
@@ -148,8 +151,16 @@ async function trackRemove(jobId) {
   }
 }
 
-async function analyze({ gameId, color, llm, side }) {
-  const payload = { game_id: gameId, color: color || "white", llm: Boolean(llm) };
+const DEPTH_CHOICES = [8, 10, 12, 14, 16, 18, 20];
+
+async function analyze({ gameId, color, llm, side, depth }) {
+  const chosen = DEPTH_CHOICES.includes(Number(depth)) ? Number(depth) : 14;
+  const payload = {
+    game_id: gameId,
+    color: color || "white",
+    llm: Boolean(llm),
+    depth: chosen,
+  };
   const seen = ["white", "black"].includes(side) ? side : null;
   const created = await api("/jobs", { method: "POST", body: JSON.stringify(payload) });
   if (created.dedup) {

@@ -115,9 +115,25 @@
         <option value="both">Obě (2× čas)</option>
       </select>
 
+      <label for="depth">Hloubka Stockfish (výchozí 14)</label>
+      <select id="depth">
+        <option value="8">8 — rychlé</option>
+        <option value="10">10</option>
+        <option value="12">12</option>
+        <option value="14">14 — výchozí</option>
+        <option value="16">16</option>
+        <option value="18">18 — pomalejší</option>
+        <option value="20">20 — experimentální</option>
+      </select>
+
       <div class="inline">
         <input id="llm" type="checkbox" />
         <label for="llm" style="margin: 0">Ve výchozím stavu zapnout LLM narativ</label>
+      </div>
+
+      <div class="inline">
+        <input id="auto" type="checkbox" />
+        <label for="auto" style="margin: 0">Automaticky vyhodnotit skončenou hru (výchozí vypnuto)</label>
       </div>
 
       <div class="row">

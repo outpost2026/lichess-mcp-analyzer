@@ -22,6 +22,8 @@
   let dismissedId = null;
   let ui = null;
   let busy = false;
+  let settingsCache = null;
+  const autoTriggered = new Set();
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -106,6 +108,17 @@
     ui.status.dataset.kind = kind || "";
   }
 
+  function cardLine(cards) {
+    const card = cards?.white || cards?.black || (cards && Object.values(cards)[0]);
+    if (!card) return "";
+    const num = (value) =>
+      value === null || value === undefined || Number.isNaN(Number(value))
+        ? "–"
+        : Number(value).toFixed(1).replace(".", ",");
+    return `ACPL ${num(card.acpl)} · accuracy ${num(card.accuracy)} %` +
+      (card.warning ? " (matová odchylka)" : "");
+  }
+
   function showCard(cards) {
     if (!ui) return;
     ui.lastCards = cards || null;
@@ -156,12 +169,29 @@
     llm.checked = Boolean(settings.defaultLlm);
     llmWrap.append(llm, document.createTextNode(" LLM"));
 
-    row.append(color, llmWrap);
+    const autoWrap = document.createElement("label");
+    autoWrap.className = "lcb-check";
+    const auto = document.createElement("input");
+    auto.type = "checkbox";
+    auto.checked = Boolean(settings.autoAnalyze);
+    autoWrap.append(auto, document.createTextNode(" Auto JSON"));
+
+    const depth = document.createElement("select");
+    depth.title = "Hloubka Stockfish";
+    for (const value of [8, 10, 12, 14, 16, 18, 20]) {
+      const option = document.createElement("option");
+      option.value = String(value);
+      option.textContent = `d${value}`;
+      depth.append(option);
+    }
+    depth.value = String(settings.defaultDepth || 14);
+
+    row.append(color, llmWrap, autoWrap, depth);
 
     const button = document.createElement("button");
     button.className = "lcb-run";
     button.type = "button";
-    button.textContent = "Analyzovat";
+    button.textContent = "Vyhodnotit JSON";
 
     const curve = document.createElement("button");
     curve.className = "lcb-curve";
@@ -182,7 +212,10 @@
     panel.append(head, row, actions, card, status);
     document.body.append(panel);
 
-    ui = { panel, color, llm, button, curve, status, card, gameId, lastCards: null };
+    ui = {
+      panel, color, llm, auto, depth, button, curve, status, card, gameId,
+      lastCards: null,
+    };
 
     close.addEventListener("click", () => {
       dismissedId = ui ? ui.gameId : gameId;
@@ -210,7 +243,7 @@
     if (!detected) {
       setStatus("Barvu nelze přečíst z desky — zkontroluj výběr.", "warn");
     } else if (gameOver()) {
-      setStatus("Hra skončila — připraveno k analýze.", "");
+      setStatus("Hra skončila — připraveno k vyhodnocení.", "");
     } else {
       setStatus("Hra běží — ID je uložené.", "");
     }
@@ -218,7 +251,7 @@
 
   async function runAnalysis() {
     if (!ui || busy) return;
-    const { gameId, color, llm, button } = ui;
+    const { gameId, color, llm, depth, button } = ui;
     busy = true;
     button.disabled = true;
     showCard(null);
@@ -230,6 +263,7 @@
       color: color.value,
       llm: llm.checked,
       side: detectColor(),
+      depth: Number(depth.value),
     });
     if (!started.ok) {
       setStatus("Chyba: " + started.error, "error");
@@ -239,7 +273,10 @@
     }
     if (started.data.state === "done") {
       showCard(started.data.card);
-      setStatus(`Hotovo: ${started.data.file}`, "done");
+      setStatus(
+        `Hotovo: ${started.data.file} · ${cardLine(started.data.card)}`,
+        "done"
+      );
       busy = false;
       button.disabled = false;
       return;
@@ -258,10 +295,13 @@
       }
       const job = response.data;
       if (job.state === "running") {
-        setStatus("Analýza běží…", "");
+        setStatus("Vyhodnocení běží…", "");
       } else if (job.state === "done") {
         showCard(job.result?.card);
-        setStatus(`Hotovo: ${job.result.file}`, "done");
+        setStatus(
+          `Hotovo: ${job.result.file} · ${cardLine(job.result?.card)}`,
+          "done"
+        );
         break;
       } else if (job.state === "error") {
         setStatus("Chyba: " + (job.error?.message || "nezjištěno"), "error");
@@ -272,6 +312,36 @@
     if (ui) ui.button.disabled = false;
   }
 
+  async function maybeAutoAnalyze(gameId) {
+    const settings = settingsCache;
+    if (
+      !settings?.autoAnalyze ||
+      !settings.hasToken ||
+      busy ||
+      autoTriggered.has(gameId)
+    ) {
+      return;
+    }
+    autoTriggered.add(gameId);
+    const side = detectColor();
+    const color =
+      side || (["white", "black"].includes(settings.defaultColor)
+        ? settings.defaultColor
+        : "both");
+    const response = await send({
+      type: "analyze",
+      gameId,
+      color,
+      llm: Boolean(settings.defaultLlm),
+      side,
+      depth: Number(settings.defaultDepth || 14),
+      auto: true,
+    });
+    if (response.ok && ui) {
+      setStatus("Auto JSON: vyhodnocení spuštěno.", "");
+    }
+  }
+
   async function init(gameId) {
     currentId = gameId;
     await stage(gameId);
@@ -279,6 +349,7 @@
     const settings = response.ok
       ? response.data
       : { defaultColor: "both", defaultLlm: false, hasToken: false };
+    settingsCache = settings;
     if (currentId !== gameId) return;
     if (document.getElementById(PANEL_ID)) return;
     buildPanel(gameId, settings);
@@ -301,10 +372,13 @@
       if (id && id !== dismissedId) init(id);
       return;
     }
-    if (ui && gameOver() && ui.status.dataset.kind !== "done" && !busy) {
-      if (!ui.status.textContent.startsWith("Hra skončila")) {
-        setStatus("Hra skončila — připraveno k analýze.", "");
+    if (gameOver() && currentId) {
+      if (ui && ui.status.dataset.kind !== "done" && !busy) {
+        if (!ui.status.textContent.startsWith("Hra skončila")) {
+          setStatus("Hra skončila — připraveno k vyhodnocení.", "");
+        }
       }
+      maybeAutoAnalyze(currentId);
     }
   }
 

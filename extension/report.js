@@ -37,6 +37,7 @@ let sideFilter = "all"; // "all" or a colour
 let speedFilter = "all"; // "all" or bullet/blitz/rapid/classical
 let LAST_ROWS = [];
 let LAST_ACPL = null;
+let CURRENT_PLY = null;
 
 function el(name, attrs = {}) {
   const node = document.createElementNS(NS, name);
@@ -89,12 +90,13 @@ function squareXY(square, flipped) {
   return { x: (col + 0.5) * 100, y: (row + 0.5) * 100 };
 }
 
-function renderBoard(fen, ply) {
-  const box = $("board");
+function renderBoard(fen, ply, target) {
+  const box = target || $("board");
+  const main = box === $("board");
   box.textContent = "";
   const parsed = parseFen(fen);
   if (!parsed) {
-    $("board-move").textContent = "–";
+    if (main) $("board-move").textContent = "–";
     return;
   }
   const flipped = POV === "black";
@@ -111,9 +113,11 @@ function renderBoard(fen, ply) {
       box.append(square);
     }
   }
-  $("board-move").textContent = ply
-    ? `${moveLabel(ply.ply, ply.mover_color)} ${ply.san || ply.uci || "?"}`
-    : "–";
+  if (main) {
+    $("board-move").textContent = ply
+      ? `${moveLabel(ply.ply, ply.mover_color)} ${ply.san || ply.uci || "?"}`
+      : "–";
+  }
 
   const uci = ply?.uci;
   if (typeof uci === "string" && uci.length >= 4) {
@@ -697,23 +701,25 @@ function renderOpenings() {
 function renderDifferential() {
   const box = $("diff-list");
   box.textContent = "";
-  const rows = LAST_ROWS.filter(
-    (game) =>
-      game.side &&
-      game.flags_by_color &&
-      Object.keys(game.flags_by_color).length >= 2
+  const all = LAST_ROWS.filter(
+    (game) => game.side && game.flags_by_color && Object.keys(game.flags_by_color).length
   );
-  if (!rows.length) {
-    box.textContent = "Soupeř nebyl analyzován — rozdíl nelze spočítat.";
-    $("diff-note").textContent = "jen hry s oběma barvami";
+  const rows = all.filter(
+    (game) => Object.keys(game.flags_by_color).length >= 2
+  );
+  if (!all.length) {
+    box.textContent = "Historie neobsahuje počty chyb podle barev.";
+    $("diff-note").textContent = "";
     return;
   }
-  $("diff-note").textContent =
-    rows.length < 5
+  const both = rows.length > 0;
+  $("diff-note").textContent = both
+    ? rows.length < 5
       ? `N=${rows.length} — pod pragem 5 her, orientační`
-      : `${rows.length} her s oběma barvami`;
+      : `${rows.length} her s oběma barvami`
+    : "soupeř neanalyzován — jen vlastní chyby";
   const totals = { blunder: [0, 0], mistake: [0, 0], inaccuracy: [0, 0] };
-  for (const game of rows) {
+  for (const game of both ? rows : all) {
     const mine = game.flags_by_color[game.side]?.flags || {};
     const otherSide = game.side === "white" ? "black" : "white";
     const theirs = game.flags_by_color[otherSide]?.flags || {};
@@ -730,8 +736,12 @@ function renderDifferential() {
   for (const [key, label] of Object.entries(labels)) {
     const [mine, theirs] = totals[key];
     const diff = mine - theirs;
-    const value = `${diff >= 0 ? "+" : "−"}${Math.abs(diff)}`;
-    const sub = `moje ${mine} · soupeř ${theirs}`;
+    const value = both
+      ? `${diff >= 0 ? "+" : "−"}${Math.abs(diff)}`
+      : String(mine);
+    const sub = both
+      ? `moje ${mine} · soupeř ${theirs}`
+      : `moje ${mine} · soupeř neanalyzován`;
     box.append(aggRow(label, value, sub, NaN));
   }
 }
@@ -745,6 +755,11 @@ function renderAggregates() {
 function renderSwings(data) {
   const box = $("swing-list");
   box.textContent = "";
+  const miniBox = $("swing-boards");
+  miniBox.textContent = "";
+  const matePlies = new Set();
+  const record = LAST_ROWS.find((game) => game.id === (data.game?.id || gameId));
+  for (const ply of record?.mate_plies || []) matePlies.add(Number(ply));
   const plies = data.plies || [];
   const swings = plies
     .map((ply) => {
@@ -780,12 +795,34 @@ function renderSwings(data) {
       : good
         ? "soupeřova chyba"
         : "soupeřův dobrý tah";
-    const sub = `${actor} · ${CLASS_LABEL[ply.class] || "tah"}`;
+    const sub =
+      `${actor}${matePlies.has(Number(ply.ply)) ? " · matová situace" : ""} · ` +
+      `${CLASS_LABEL[ply.class] || "tah"}`;
     box.append(aggRow(label, value, sub, NaN));
   }
+  for (const swing of swings.slice(0, 3)) {
+    const ply = swing.ply;
+    const card = document.createElement("div");
+    card.className = "swing-card";
+    const label = document.createElement("span");
+    label.className = "swing-card-label";
+    label.textContent = `${moveLabel(ply.ply, ply.mover_color)} ${ply.san || ply.uci || "?"}`;
+    const value = document.createElement("span");
+    value.className = "swing-card-value";
+    value.textContent = `${Math.round(swing.magnitude * 100)} p.b.`;
+    const mini = document.createElement("div");
+    mini.className = "mini-board";
+    mini.setAttribute("role", "img");
+    mini.setAttribute("aria-label", `Pozice před tahem ${label.textContent}`);
+    card.append(label, value, mini);
+    card.addEventListener("click", () => select(ply));
+    miniBox.append(card);
+    renderBoard(ply.fen_before, ply, mini);
+  }
+
   const note = $("note");
   note.textContent +=
-    " Kritické zlomy jsou hypotéza (D43); `game_full` 1.0 neobsahuje `mate_missed`, proto se u jednotlivých tahů nevykazuje.";
+    " Matové situace jsou označeny z karty; `game_full` 1.0 neobsahuje `mate_missed`, proto nerozlišujeme nevyužitý mat.";
 }
 
 function points(plies) {
@@ -941,30 +978,33 @@ function drawChart(data) {
 
 function select(ply) {
   if (!ply) return;
+  CURRENT_PLY = ply;
   renderBoard(ply.fen_before, ply);
   updateEvalBar(ply);
   const root = $("detail");
   root.textContent = "";
-  const head = document.createElement("span");
-  head.append(
-    `${moveLabel(ply.ply, ply.mover_color)} ${ply.san || ply.uci || "?"} · ` +
-      `${CLASS_LABEL[ply.class] || ply.class || "tah"}`
-  );
-  const stateText = evalText(ply.eval_after_white_cp);
-  const state = document.createElement("b");
-  state.textContent = ` · stav ${stateText}`;
-  head.append(state);
-  head.append(` · ztráta ${lossText(ply.cp_loss)}`);
-  if (ply.eval_before_white_cp !== null && ply.eval_before_white_cp !== undefined) {
-    head.append(` · před ${evalText(ply.eval_before_white_cp)}`);
-  }
+  const main = document.createElement("span");
+  main.className = "detail-main";
+  const played = document.createElement("em");
+  played.textContent = `${moveLabel(ply.ply, ply.mover_color)} ${ply.san || ply.uci || "?"}`;
+  main.append(played, " · ", CLASS_LABEL[ply.class] || ply.class || "tah");
+  root.append(main);
+
+  const metrics = document.createElement("span");
+  metrics.className = "detail-metrics";
+  metrics.textContent =
+    `stav ${evalText(ply.eval_after_white_cp)} · ztráta ${lossText(ply.cp_loss)}` +
+    (ply.eval_before_white_cp !== null && ply.eval_before_white_cp !== undefined
+      ? ` · před ${evalText(ply.eval_before_white_cp)}`
+      : "");
+  root.append(metrics);
+
   if (ply.best) {
-    head.append(" · nejlepší ");
-    const best = document.createElement("b");
-    best.textContent = ply.best;
-    head.append(best);
+    const best = document.createElement("span");
+    best.className = "detail-best";
+    best.textContent = `místo toho: ${ply.best}`;
+    root.append(best);
   }
-  root.append(head);
   if (ply.fen_before) {
     const fen = document.createElement("span");
     fen.className = "fen";
@@ -1191,6 +1231,12 @@ async function render(data) {
   if (!povSource) povSource = "default";
   $("state").hidden = true;
   $("content").hidden = false;
+  try {
+    const stored = await chrome.storage.local.get({ boardSize: 320 });
+    applyBoardSize(stored.boardSize);
+  } catch (error) {
+    applyBoardSize(320);
+  }
   renderHero(data);
   renderGameInfo(data);
   renderGameStat(data);
@@ -1201,8 +1247,8 @@ async function render(data) {
     (data.plies || []).find((ply) => typeof ply.fen_before === "string");
   if (initial) select(initial);
   renderNote(data);
-  renderSwings(data);
   await renderTally();
+  renderSwings(data);
   renderAggregates();
 }
 
@@ -1265,6 +1311,51 @@ $("speed").addEventListener("change", async (event) => {
   speedFilter = event.target.value;
   await renderTally();
   renderAggregates();
+});
+
+function applyBoardSize(size) {
+  const value = Math.max(240, Math.min(520, Number(size) || 320));
+  for (const id of ["board", "eval-bar", "board-resize"]) {
+    const node = $(id);
+    node.style.width = id === "eval-bar" ? "22px" : value + "px";
+    node.style.height = value + "px";
+  }
+}
+
+$("board-resize").addEventListener("pointerdown", (event) => {
+  event.preventDefault();
+  const startX = event.clientX;
+  const startSize = parseFloat(getComputedStyle($("board")).width) || 320;
+  const move = (e) => applyBoardSize(startSize + (e.clientX - startX));
+  const up = async (e) => {
+    document.removeEventListener("pointermove", move);
+    document.removeEventListener("pointerup", up);
+    applyBoardSize(startSize + (e.clientX - startX));
+    const size = parseFloat(getComputedStyle($("board")).width) || 320;
+    await chrome.storage.local.set({ boardSize: Math.round(size) });
+  };
+  document.addEventListener("pointermove", move);
+  document.addEventListener("pointerup", up);
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.target.matches("input, select, textarea")) return;
+  if (!FLAGGED.length) return;
+  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+  let index = FLAGGED.findIndex(
+    (ply) => Number(ply.ply) === Number(CURRENT_PLY?.ply)
+  );
+  if (index < 0) index = 0;
+  const next =
+    event.key === "Home"
+      ? 0
+      : event.key === "End"
+        ? FLAGGED.length - 1
+        : event.key === "ArrowRight"
+          ? Math.min(FLAGGED.length - 1, index + 1)
+          : Math.max(0, index - 1);
+  event.preventDefault();
+  select(FLAGGED[next]);
 });
 
 load(false);

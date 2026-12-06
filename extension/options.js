@@ -5,6 +5,8 @@ const DEFAULTS = {
   bridgeToken: "",
   defaultColor: "auto",
   defaultLlm: false,
+  autoAnalyze: false,
+  defaultDepth: 14,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -21,6 +23,8 @@ async function load() {
   $("port").value = stored.bridgePort;
   $("color").value = stored.defaultColor;
   $("llm").checked = Boolean(stored.defaultLlm);
+  $("auto").checked = Boolean(stored.autoAnalyze);
+  $("depth").value = String(stored.defaultDepth || 14);
 }
 
 async function save() {
@@ -35,6 +39,8 @@ async function save() {
     bridgePort: port,
     defaultColor: $("color").value,
     defaultLlm: $("llm").checked,
+    autoAnalyze: $("auto").checked,
+    defaultDepth: Number($("depth").value),
   });
   setStatus("Uloženo.", "ok");
 }

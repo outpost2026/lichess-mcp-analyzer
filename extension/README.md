@@ -16,13 +16,14 @@ bridge (`scripts/bridge.py`). Funguje pro anonymní i rated hry, protože ID
 
 1. Hraj hru na lichess.org (anonymně i na účtu).
 2. Při načtení hry se ID samo uloží — zavřením tabu už nic neztratíš.
-3. Klikni na ikonu rozšíření: popup ukáže ID, barvu a LLM; *Analyzovat*
-   spustí analýzu. Stejné ovládání je i v panelu vpravo dole.
-4. JSON se uloží do `data/reports/` a zároveň se stáhne do `Downloads/chess/`.
-5. Po dokončení popup i panel ukážou kartu: verdikt, accuracy, ACPL, fáze,
-   počet chyb a nejhorší tah.
-6. *Analýza hry* otevře `report.html` — koučinkový dashboard s šachovnicí,
-   grafem výhry, bilancemi a seznamem chyb.
+3. Klikni na ikonu: popup ukáže ID, barvu, LLM, *Auto JSON* a hloubku d8–d20
+   (výchozí d14). *Vyhodnotit JSON* spustí vyhodnocení; stejně ovládá panel.
+4. *Auto JSON* je výchozí VYPINUTÉ; po zapnutí vyhodnotí každou skončenou hru
+   na pozadí. Hloubka >14 je experimentální (časově náročná).
+5. JSON se uloží do `data/reports/` a zároveň se stáhne do `Downloads/chess/`.
+6. Po dokončení toast/popup ukáže **ACPL + accuracy** (ne pravděpodobnost výhry)
+   a kartu s verdiktem, fázemi a nejhorším tahem.
+7. *Analýza hry* otevře `report.html` — koučinkový dashboard.
 
 ## Karta a analýza
 

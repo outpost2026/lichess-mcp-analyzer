@@ -45,6 +45,17 @@ function showCard(cards) {
   window.LcbCard.renderList(slot, cards, state.side);
 }
 
+function cardLine(cards) {
+  const card = cards?.white || cards?.black || (cards && Object.values(cards)[0]);
+  if (!card) return "";
+  const num = (value) =>
+    value === null || value === undefined || Number.isNaN(Number(value))
+      ? "–"
+      : Number(value).toFixed(1).replace(".", ",");
+  return `ACPL ${num(card.acpl)} · accuracy ${num(card.accuracy)} %` +
+    (card.warning ? " (matová odchylka)" : "");
+}
+
 function tally(rows) {
   const out = { total: rows.length, known: 0, win: 0, loss: 0, draw: 0 };
   for (const row of rows) {
@@ -163,8 +174,11 @@ async function start() {
 
   const settings = await chrome.runtime.sendMessage({ type: "settings" });
   if (settings?.ok) {
-    const { hasToken, defaultLlm, defaultColor } = settings.data;
+    const { hasToken, defaultLlm, defaultColor, autoAnalyze, defaultDepth } =
+      settings.data;
     $("llm").checked = Boolean(defaultLlm);
+    $("auto").checked = Boolean(autoAnalyze);
+    $("depth").value = String(defaultDepth || 14);
     const preferred =
       defaultColor === "auto" ? answer.color || "both" : defaultColor;
     if (["white", "black", "both"].includes(preferred)) {
@@ -189,10 +203,13 @@ async function poll(jobId) {
     }
     const job = response.data;
     if (job.state === "running") {
-      setStatus("Analýza běží…", "");
+      setStatus("Vyhodnocení běží…", "");
     } else if (job.state === "done") {
       showCard(job.result?.card);
-      setStatus("Hotovo: " + job.result.file, "ok");
+      setStatus(
+        "Hotovo: " + job.result.file + " · " + cardLine(job.result?.card),
+        "ok"
+      );
       break;
     } else if (job.state === "error") {
       setStatus("Chyba: " + (job.error?.message || "nezjištěno"), "error");
@@ -230,6 +247,7 @@ async function run() {
     color: $("color").value,
     llm: $("llm").checked,
     side: state.detected,
+    depth: Number($("depth").value),
   });
   if (!response?.ok) {
     setStatus("Chyba: " + (response?.error || "bez odpovědi"), "error");
@@ -238,7 +256,10 @@ async function run() {
   }
   if (response.data.state === "done") {
     showCard(response.data.card);
-    setStatus("Hotovo (už analyzováno): " + response.data.file, "ok");
+    setStatus(
+      "Hotovo (už vyhodnoceno): " + response.data.file + " · " + cardLine(response.data.card),
+      "ok"
+    );
     $("run").disabled = false;
     renderStats();
     return;

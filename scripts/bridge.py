@@ -56,7 +56,7 @@ TOKEN_PATH = os.path.join(DATA_DIR, "bridge_token")
 COACH = os.path.join(ROOT, "scripts", "coach_single.py")
 COACH_FULL = os.path.join(ROOT, "scripts", "coach.py")
 
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 GAME_ID_RE = re.compile(r"^[A-Za-z0-9]{8}$")
 FILE_RE = re.compile(r"^[A-Za-z0-9._-]+\.json$")
 COLORS = ("white", "black", "both")
@@ -163,7 +163,11 @@ def report_filename(game_id: str) -> str:
 
 
 def find_existing(
-    reports_dir: str, game_id: str, color: str = "white", llm: bool = False
+    reports_dir: str,
+    game_id: str,
+    color: str = "white",
+    llm: bool = False,
+    depth: int | None = None,
 ) -> str | None:
     """Newest existing report that actually covers the request."""
     if not os.path.isdir(reports_dir):
@@ -174,7 +178,7 @@ def find_existing(
         for name in os.listdir(reports_dir)
         if name.startswith(prefix) and name.endswith(".json")
     ]
-    hits = [path for path in hits if covers_request(path, color, llm)]
+    hits = [path for path in hits if covers_request(path, color, llm, depth)]
     if not hits:
         return None
     return max(hits, key=os.path.getmtime)
@@ -245,6 +249,17 @@ def _card_from_compact(
         or flag.get("mate_in")
         or flag.get("mate_via")
     )
+    mate_plies = sorted(
+        {
+            int(flag["ply"])
+            for flag in flags
+            if float(flag.get("cp") or 0) >= 9000
+            or flag.get("mate_after")
+            or flag.get("mate_in")
+            or flag.get("mate_via")
+            if flag.get("ply") is not None
+        }
+    )
     impact_counts = {}
     for flag in flags:
         impact = str(flag.get("game_impact") or "")
@@ -293,6 +308,7 @@ def _card_from_compact(
         "accuracy": summary.get("acc"),
         "warning": summary.get("acc_warning"),
         "mate_flags": mate_flags,
+        "mate_plies": mate_plies,
         "engine_policy": summary.get("src"),
         "depth": game.get("depth"),
         "hash_mb": engine.get("hash_mb"),
@@ -373,7 +389,29 @@ def _llm_disabled(doc: dict[str, Any]) -> bool:
     return False
 
 
-def covers_request(path: str, color: str, llm: bool) -> bool:
+def report_depth(path: str) -> int | None:
+    """Depth recorded in a report compact block, if available."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(doc, dict):
+        return None
+    blocks = [doc] if "compact" in doc else [doc.get(c) for c in ("white", "black")]
+    for block in blocks:
+        if not isinstance(block, dict):
+            continue
+        depth = ((block.get("compact") or {}).get("game") or {}).get("depth")
+        if depth is not None:
+            try:
+                return int(depth)
+            except (TypeError, ValueError):
+                return None
+    return None
+
+
+def covers_request(path: str, color: str, llm: bool, depth: int | None = None) -> bool:
     """Does this report answer the request, or is it a different perspective?
 
     Dedup used to match on game id alone, so asking for black after a white
@@ -394,6 +432,8 @@ def covers_request(path: str, color: str, llm: bool) -> bool:
             return False
     elif color not in perspectives:
         return False
+    if depth is not None and report_depth(path) != depth:
+        return False
     return not (llm and _llm_disabled(doc))
 
 
@@ -407,6 +447,7 @@ def run_pipeline(
     color: str,
     llm: bool,
     out_path: str,
+    depth: int = 14,
     timeout_s: int = JOB_TIMEOUT_S,
 ) -> dict[str, Any]:
     """Run one coaching pass and return the produced file metadata."""
@@ -421,6 +462,8 @@ def run_pipeline(
         "--quiet",
         "--out",
         out_path,
+        "--depth",
+        str(depth),
     ]
     if not llm:
         cmd.append("--no-llm")
@@ -516,7 +559,13 @@ def worker_loop(
         started = time.time()
         store.set_state(job_id, "running")
         try:
-            meta = runner(game_id, request["color"], request["llm"], out_path)
+            meta = runner(
+                game_id,
+                request["color"],
+                request["llm"],
+                out_path,
+                depth=request.get("depth", 14),
+            )
             result = {
                 "game_id": game_id,
                 "color": request["color"],
@@ -818,6 +867,13 @@ class BridgeHandler(BaseHTTPRequestHandler):
         color = str(body.get("color") or "white").strip().lower()
         llm = bool(body.get("llm", False))
         force = bool(body.get("force", False))
+        try:
+            depth = int(body.get("depth", 14))
+        except (TypeError, ValueError):
+            depth = 14
+        if depth not in (8, 10, 12, 14, 16, 18, 20):
+            self._json(400, {"error": "invalid_depth", "allowed": [8, 10, 12, 14, 16, 18, 20]})
+            return
 
         if not GAME_ID_RE.match(game_id):
             self._json(400, {"error": "invalid_game_id", "detail": "expected 8 alphanumerics"})
@@ -826,7 +882,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
             self._json(400, {"error": "invalid_color", "detail": list(COLORS)})
             return
 
-        existing = None if force else find_existing(self.server.reports_dir, game_id, color, llm)
+        existing = (
+            None if force else find_existing(self.server.reports_dir, game_id, color, llm, depth)
+        )
         if existing:
             try:
                 ingest_report(self.server.analytics_path, existing)
@@ -847,7 +905,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
             )
             return
 
-        job = self.server.store.submit({"game_id": game_id, "color": color, "llm": llm})
+        job = self.server.store.submit(
+            {"game_id": game_id, "color": color, "llm": llm, "depth": depth}
+        )
         if job is None:
             self._json(409, {"error": "queue_full", "max": self.server.store.max_queue})
             return

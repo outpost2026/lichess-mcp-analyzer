@@ -8,6 +8,21 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [ADDON-11] - 2026-12-06
+
+Opravy dashboardu podle připojeného promptu + hloubka/auto. Žádná změna
+compact/detailed/`game_full`.
+
+- Klávesová navigace ← → / Home / End, výraznější detail tahu, KPI před desku.
+- Oprava deformovaného řádku šachovnice a resize tahem myši (`boardSize`).
+- Mini šachovnice u kritických zlomů, označení matových situací z `mate_plies`;
+  rozdíl chyb má fallback pro single-perspective.
+- Auto JSON (default OFF) a depth d8–d20 (default d14) v popupu, panelu,
+  nastavení; bridge validuje a rozlišuje dedup podle depth, verze `0.3.1`.
+- Toast ukazuje ACPL + accuracy; rozlišení „Vyhodnotit JSON“ vs „Analýza hry“.
+- Ověřeno snapshoty (8 řádků po 39,8 px, 3 mini desky, resize 320→380 px,
+  klávesa → posunula 4.Nf3→5.b4, fallback soupeř neanalyzován), pytest 648.
+
 ## [ADDON-10] - 2026-12-05
 
 Polish koučinkového dashboardu. **Žádná změna schémat ani runtime.**

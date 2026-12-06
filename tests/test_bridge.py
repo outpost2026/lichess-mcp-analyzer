@@ -118,7 +118,7 @@ def _write_report(directory, game_id, color="white", llm=False, stamp="20260101_
     return name
 
 
-def _fake_runner(game_id, color, llm, out_path):
+def _fake_runner(game_id, color, llm, out_path, depth=14):
     with open(out_path, "w", encoding="utf-8") as fh:
         json.dump(_payload(game_id, color, llm), fh)
     return {
@@ -517,6 +517,7 @@ def test_card_mate_flags_and_provenance():
     )
     card = _card_from_compact(block["compact"], block["detailed"])
     assert card["mate_flags"] == 1
+    assert card["mate_plies"] == [70]
     assert card["engine_policy"] == "d14n150k_h64_live"
 
 
@@ -715,3 +716,24 @@ def test_analytics_endpoints(bridge):
     status, games, _ = call(bridge["base"], "/analytics/games", token=TOKEN)
     assert status == 200
     assert games["games"][0]["game_id"] == "abcd1234"
+
+
+def test_depth_validation_and_job(bridge):
+    status, _, _ = call(
+        bridge["base"],
+        "/jobs",
+        method="POST",
+        body={"game_id": "abcd1234", "depth": 15},
+        token=TOKEN,
+    )
+    assert status == 400
+
+    status, created, _ = call(
+        bridge["base"],
+        "/jobs",
+        method="POST",
+        body={"game_id": "abcd1234", "depth": 20},
+        token=TOKEN,
+    )
+    assert status == 202
+    assert wait_done(bridge["base"], created["job_id"])["state"] == "done"

@@ -113,9 +113,19 @@
         <option value="black">Černý</option>
       </select>
       <label><input id="llm" type="checkbox" /> LLM</label>
+      <label><input id="auto" type="checkbox" /> Auto JSON</label>
+      <select id="depth" title="Hloubka Stockfish">
+        <option value="8">d8</option>
+        <option value="10">d10</option>
+        <option value="12">d12</option>
+        <option value="14">d14</option>
+        <option value="16">d16</option>
+        <option value="18">d18</option>
+        <option value="20">d20</option>
+      </select>
     </div>
     <div id="card"></div>
-    <button id="run" type="button" disabled>Analyzovat</button>
+    <button id="run" type="button" disabled>Vyhodnotit JSON</button>
     <button id="curve" type="button" class="secondary" disabled>Analýza hry</button>
     <button id="options" type="button" class="secondary">Nastavení</button>
     <div id="status"></div>
