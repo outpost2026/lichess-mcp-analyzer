@@ -109,6 +109,21 @@ function renderBoard(fen, ply, target) {
       square.className = "sq " + ((cellRow + cellCol) % 2 === 0 ? "light" : "dark");
       square.dataset.square =
         String.fromCharCode(97 + cellCol) + String(8 - cellRow);
+      if (main) {
+        square.title = square.dataset.square;
+        if (cellRow === 7 || cellRow === 0) {
+          const file = document.createElement("span");
+          file.className = "coord file";
+          file.textContent = String.fromCharCode(97 + cellCol);
+          square.append(file);
+        }
+        if (cellCol === 0 || cellCol === 7) {
+          const rank = document.createElement("span");
+          rank.className = "coord rank";
+          rank.textContent = String(8 - cellRow);
+          square.append(rank);
+        }
+      }
       if (piece) square.append(pieceSvg(piece));
       box.append(square);
     }
@@ -356,7 +371,9 @@ function renderHero(data) {
   }
   $("pov-name").textContent = POV === "white" ? "bílého" : "černého";
   $("legend-note").textContent =
-    "nahoře = vyhráváš (" + (POV === "white" ? "bílý" : "černý") + "), dole = prohráváš";
+    "plné = černý, dutý = bílý · nahoře = vyhráváš (" +
+    (POV === "white" ? "bílý" : "černý") +
+    ")";
 }
 
 function renderGameStat(data) {
@@ -947,13 +964,14 @@ function drawChart(data) {
     const ply = byPly.get(p.ply);
     const color = CLASS_COLOR[ply?.class];
     if (!color) continue;
+    const whiteMover = ply.mover_color === "white";
     const dot = el("circle", {
       cx: x(p.ply),
       cy: y(p.probability),
       r: 4.5,
-      fill: color,
-      stroke: "#161616",
-      "stroke-width": 1.5,
+      fill: whiteMover ? "#161616" : color,
+      stroke: whiteMover ? color : "#161616",
+      "stroke-width": whiteMover ? 2.5 : 1.5,
       "data-ply": p.ply,
       "data-mover": ply.mover_color || "",
       tabindex: 0,
@@ -986,6 +1004,7 @@ function select(ply) {
   const main = document.createElement("span");
   main.className = "detail-main";
   const played = document.createElement("em");
+  played.className = `sev-${ply.class || "inaccuracy"}`;
   played.textContent = `${moveLabel(ply.ply, ply.mover_color)} ${ply.san || ply.uci || "?"}`;
   main.append(played, " · ", CLASS_LABEL[ply.class] || ply.class || "tah");
   root.append(main);

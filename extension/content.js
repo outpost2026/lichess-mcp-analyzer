@@ -122,6 +122,7 @@
   function showCard(cards) {
     if (!ui) return;
     ui.lastCards = cards || null;
+    ui.metrics.textContent = cardLine(cards) || "ACPL – · accuracy – %";
     window.LcbCard.renderList(ui.card, cards, ui.color.value);
   }
 
@@ -191,7 +192,7 @@
     const button = document.createElement("button");
     button.className = "lcb-run";
     button.type = "button";
-    button.textContent = "Vyhodnotit JSON";
+    button.textContent = "Export JSON";
 
     const curve = document.createElement("button");
     curve.className = "lcb-curve";
@@ -209,11 +210,15 @@
     const card = document.createElement("div");
     card.className = "lcb-card-slot";
 
-    panel.append(head, row, actions, card, status);
+    const metrics = document.createElement("div");
+    metrics.className = "lcb-metrics";
+    metrics.textContent = "ACPL – · accuracy – %";
+
+    panel.append(head, metrics, row, actions, card, status);
     document.body.append(panel);
 
     ui = {
-      panel, color, llm, auto, depth, button, curve, status, card, gameId,
+      panel, color, llm, auto, depth, button, curve, status, card, metrics, gameId,
       lastCards: null,
     };
 
@@ -238,6 +243,22 @@
       if (ui && ui.lastCards) {
         window.LcbCard.renderList(ui.card, ui.lastCards, ui.color.value);
       }
+    });
+
+    auto.addEventListener("change", async () => {
+      settingsCache = { ...(settingsCache || {}), autoAnalyze: auto.checked };
+      await chrome.storage.local.set({ autoAnalyze: auto.checked });
+      setStatus(
+        auto.checked ? "Auto JSON zapnuto — čekám na konec hry." : "Auto JSON vypnuto.",
+        ""
+      );
+      if (auto.checked && gameOver() && currentId) maybeAutoAnalyze(currentId);
+    });
+
+    depth.addEventListener("change", async () => {
+      const value = Number(depth.value);
+      settingsCache = { ...(settingsCache || {}), defaultDepth: value };
+      await chrome.storage.local.set({ defaultDepth: value });
     });
 
     if (!detected) {
@@ -323,6 +344,10 @@
       return;
     }
     autoTriggered.add(gameId);
+    const flag = `auto:${gameId}`;
+    const already = await chrome.storage.local.get({ [flag]: false });
+    if (already[flag]) return;
+    await chrome.storage.local.set({ [flag]: true });
     const side = detectColor();
     const color =
       side || (["white", "black"].includes(settings.defaultColor)
@@ -381,6 +406,21 @@
       maybeAutoAnalyze(currentId);
     }
   }
+
+  chrome.storage.onChanged.addListener((changes) => {
+    if (!settingsCache) return;
+    if (changes.autoAnalyze) {
+      settingsCache.autoAnalyze = Boolean(changes.autoAnalyze.newValue);
+      if (ui) ui.auto.checked = settingsCache.autoAnalyze;
+    }
+    if (changes.defaultDepth) {
+      settingsCache.defaultDepth = Number(changes.defaultDepth.newValue) || 14;
+      if (ui) ui.depth.value = String(settingsCache.defaultDepth);
+    }
+    if (changes.bridgeToken) {
+      settingsCache.hasToken = Boolean(changes.bridgeToken.newValue);
+    }
+  });
 
   tick();
   setInterval(tick, 1000);

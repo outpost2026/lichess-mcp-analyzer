@@ -393,6 +393,27 @@
         width: 90%;
         height: 90%;
       }
+      .sq .coord {
+        position: absolute;
+        z-index: 2;
+        font: 10px/1 ui-monospace, Consolas, monospace;
+        font-weight: 700;
+        pointer-events: none;
+      }
+      .sq.light .coord {
+        color: #5a6b3a;
+      }
+      .sq.dark .coord {
+        color: #edeed1;
+      }
+      .sq .coord.file {
+        right: 3px;
+        bottom: 2px;
+      }
+      .sq .coord.rank {
+        left: 3px;
+        top: 2px;
+      }
       .board-arrow {
         position: absolute;
         inset: 0;
@@ -510,8 +531,16 @@
         color: var(--text);
       }
       .detail-main em {
-        color: var(--berry);
         font-style: normal;
+      }
+      .detail-main em.sev-blunder {
+        color: var(--berry);
+      }
+      .detail-main em.sev-mistake {
+        color: var(--orange);
+      }
+      .detail-main em.sev-inaccuracy {
+        color: var(--amber);
       }
       .detail-metrics {
         display: block;

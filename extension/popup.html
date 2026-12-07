@@ -34,6 +34,16 @@
       #game.empty {
         color: #d8c07a;
       }
+      #metrics {
+        margin: 6px 0;
+        padding: 6px 8px;
+        border: 1px solid #333;
+        border-radius: 6px;
+        background: #121212;
+        color: #e8e8e8;
+        font: 600 12px/1.3 ui-monospace, Consolas, monospace;
+        font-variant-numeric: tabular-nums;
+      }
       #stats {
         margin: 2px 0 6px;
         font-size: 11px;
@@ -105,6 +115,7 @@
   <body>
     <h1>Lichess Coach</h1>
     <code id="game" class="empty">hledám hru…</code>
+    <div id="metrics" class="metrics">ACPL – · accuracy – %</div>
     <div id="stats"></div>
     <div class="opts">
       <select id="color" title="Perspektiva">
@@ -125,7 +136,7 @@
       </select>
     </div>
     <div id="card"></div>
-    <button id="run" type="button" disabled>Vyhodnotit JSON</button>
+    <button id="run" type="button" disabled>Export JSON</button>
     <button id="curve" type="button" class="secondary" disabled>Analýza hry</button>
     <button id="options" type="button" class="secondary">Nastavení</button>
     <div id="status"></div>

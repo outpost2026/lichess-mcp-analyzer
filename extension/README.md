@@ -17,7 +17,7 @@ bridge (`scripts/bridge.py`). Funguje pro anonymní i rated hry, protože ID
 1. Hraj hru na lichess.org (anonymně i na účtu).
 2. Při načtení hry se ID samo uloží — zavřením tabu už nic neztratíš.
 3. Klikni na ikonu: popup ukáže ID, barvu, LLM, *Auto JSON* a hloubku d8–d20
-   (výchozí d14). *Vyhodnotit JSON* spustí vyhodnocení; stejně ovládá panel.
+   (výchozí d14). *Export JSON* spustí vyhodnocení; stejně ovládá panel.
 4. *Auto JSON* je výchozí VYPINUTÉ; po zapnutí vyhodnotí každou skončenou hru
    na pozadí. Hloubka >14 je experimentální (časově náročná).
 5. JSON se uloží do `data/reports/` a zároveň se stáhne do `Downloads/chess/`.

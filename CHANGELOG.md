@@ -8,6 +8,20 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [ADDON-12] - 2026-12-07
+
+Validace a opravy podle ISSUES: resize desky a souřadnice a1–h8; auto JSON
+funguje i při přepnutí za běhu; ACPL+accuracy jako hlavní číslo; severity barvy;
+rozlišení bílých/černých flagů v grafu; „Export JSON“.
+
+- Panel/popup ukládají `autoAnalyze` do storage, `storage.onChanged` aktualizuje
+  cache, `auto:<gameId>` brání opakování po reloadu. Harness ON/OFF/přepnutí.
+- `lcb-metrics` / `#metrics` zobrazují ACPL + accuracy; bez výherních procent.
+- `detail-main em` barven dle class (blunder/mistake/inaccuracy); body grafu
+  plné (černý) vs duté (bílý) + legenda.
+- Deska: 32 souřadnicových labelů, `title` na poli, resize 240–520 px.
+- Ověřeno na 50 JSONech / 52 blocích v `Downloads\chess` a 36 timeline plies.
+
 ## [ADDON-11] - 2026-12-06
 
 Opravy dashboardu podle připojeného promptu + hloubka/auto. Žádná změna

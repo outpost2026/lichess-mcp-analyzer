@@ -158,9 +158,8 @@ Kalibrace: 24 souborů / 26 bloků (`C:\Users\PC\Downloads\chess\`), nikoli
 | E12 | **Best/exploit šipka + klávesová navigace** — zelená šipka `uci`, text `best`, ←→/Home/End v seznamu chyb | `timeline.plies[].{uci,best}`, `outprep/AnalysisCard.tsx:236-262`, `GameReplay.tsx:203-245` | report-only SVG vrstva | `best` je SAN → pro šipku jen odehraný tah; ARIA místo `title` | M | středně-vysoké |
 | E13 | **Bridge SQLite analytics + studijní pattern vektor** — `data/analytics.db`, endpoiny pro game metrics a pattern výskyty; překoná limit 200 her | `compact.patterns`, `flags`, `summary`, `detailed.engine`; `outprep/packages/harness` (version traceability) | nové bridge endpointy + modul | D52/D53; rebuildovatelné z reportů, `detector_version` v klíči, žádné nové pattern ID | M-L | **vysoké** (studium) |
 
-**Stav 2026-12-06 (v0.2.8):** E0–E6, E11–E13 implementovány; navíc klávesová
-navigace, resize desky, mini boardy zlomů, auto JSON a depth d8–d20.
-E7/E8/E9/E10 zůstávají otevřené.
+**Stav 2026-12-07 (v0.2.9):** E0–E6, E11–E13 + klávesy, resize, mini desky,
+auto JSON a depth implementovány a ověřeny na 50 JSONech. E7–E10 otevřené.
 
 **Pořadí E-tracku:** E1 → E2 → E0/E5/E6 → E3 → E4 → E8 → E9 → E7 → E10.
 E11 → E12 → E13 je nová větev z průzkumu `outprep` (vizualizace a studijní DB),

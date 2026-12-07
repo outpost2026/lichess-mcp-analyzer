@@ -36,6 +36,7 @@ function setGame(gameId) {
 
 function showCard(cards) {
   const slot = $("card");
+  $("metrics").textContent = cardLine(cards) || "ACPL – · accuracy – %";
   if (!cards) {
     slot.textContent = "";
     return;
@@ -267,6 +268,10 @@ async function run() {
   state.jobId = response.data.jobId;
   await poll(state.jobId);
 }
+
+$("auto").addEventListener("change", async (event) => {
+  await chrome.storage.local.set({ autoAnalyze: event.target.checked });
+});
 
 $("run").addEventListener("click", run);
 $("curve").addEventListener("click", () => {

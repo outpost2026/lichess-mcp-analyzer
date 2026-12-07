@@ -607,22 +607,27 @@ auto-ingest). D52/D53: žádná změna schémat, DB rebuildovatelná. Ověřeno
 
 ### 13.10 v0.2.8 — opravy a hloubka (2026-12-06)
 
-- Klávesy ← → / Home / End procházejí flagované tahy i s fokusem na grafu;
-  detail tahů zesílen (`detail-main`, `detail-best`), KPI přesunuty před *Vývoj hry*.
-- Šachovnice: opraven deformovaný řádek (`grid-template-rows: repeat(8,1fr)`,
-  `grid-auto-rows:0`), uživatelsky resize tahem (`boardSize` v storage, 240–520 px).
-- Kritické zlomy mají 3 mini šachovnice a popisky „tvá chyba / soupeřova chyba“;
-  matové situace se označují z nového `mate_plies` v kartě (D43 bez `mate_missed`).
-- *Rozdíl chyb* u single-perspective ukazuje vlastní počty s poznámkou
-  „soupeř neanalyzován“, ne prázdná `0`.
-- Auto JSON (default OFF, `autoAnalyze`) a hloubka d8–d20 (default d14,
-  `defaultDepth`) v popupu/panelu/nastavení; bridge validuje depth a dedup
-  rozlišuje podle něj (`report_depth`). Inflexní bod d14: v cache 219× d14,
-  1× d12; GT-072 naměřil 171 cp rozdíl d12/d14, >16 jen experimentální.
-- Toast/popup místo pravděpodobnosti ukazuje **ACPL + accuracy**; „Analyzovat“
-  → „Vyhodnotit JSON“, „Analýza hry“ zůstává dashboard.
+- Klávesy ← →/Home/End, výraznější detail, KPI nahoře. Šachovnice: 8 řádků
+  po 1fr, resize tahem (`boardSize` 240–520 px).
+- Mini desky u zlomů, `mate_plies` v kartě, fallback „soupeř neanalyzován“.
+- Auto JSON (OFF) + depth d8–d20 (d14); dedup dle `report_depth`. Inflexe d14:
+  219× d14, 1× d12, GT-072 171 cp d12/d14; >16 experimentální.
+- Toast/popup: ACPL + accuracy; „Export JSON“ vs „Analýza hry“.
 
 **Deployment:** manifest `0.2.8`; bridge `0.3.1`; restart + reload.
+
+### 13.11 v0.2.9 — validace extension (2026-12-07)
+
+- Resize 320→380 px a `boardSize` ověřen; deska má a1–h8 (32 labelů),
+  grid 8×39,8 px.
+- Auto JSON: checkbox zapisuje storage, listener udržuje cache, `auto:<id>`
+  brání reloadu. ON → `analyze{auto:true,depth:18}`, OFF → nic, přepnutí → zpráva.
+- Toast/panel: ACPL + accuracy; „Export JSON“ vs „Analýza hry“. Severity barvy
+  dle class; body plné=černý / dutý=bílý.
+- Ověřeno na 50 JSONech / 52 blocích: 255/77/45 flagů, 18 matových,
+  128 patternů, ACPL median 42,8; timeline 36/36 `fen_before`/`mover_color`.
+
+**Deployment:** manifest `0.2.9`; bridge beze změny.
 
 ## 14. Zdroje
 
