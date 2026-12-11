@@ -17,10 +17,9 @@
 }
 
 .lcb-verdict {
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  letter-spacing: 0.02em;
 }
 
 .lcb-card--win .lcb-verdict {
@@ -36,20 +35,21 @@
 }
 
 .lcb-acc {
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1;
+  font-size: 11px;
+  font-weight: 400;
+  color: #bdbdbd;
 }
 
 .lcb-acpl {
   margin-left: auto;
-  font-size: 11px;
-  color: #9a9a9a;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text, #e8e8e8);
 }
 
 .lcb-card-meta {
   margin-top: 2px;
-  font-size: 10px;
+  font-size: 11px;
   color: #8a8a8a;
   overflow-wrap: anywhere;
 }
@@ -65,7 +65,7 @@
   grid-template-columns: 52px 1fr 30px;
   align-items: center;
   gap: 6px;
-  font-size: 10px;
+  font-size: 11px;
   color: #9a9a9a;
 }
 
@@ -79,7 +79,7 @@
 .lcb-bar i {
   display: block;
   height: 100%;
-  background: #3f7a53;
+  background: #6b6b6b;
 }
 
 .lcb-phase b {
@@ -90,13 +90,13 @@
 
 .lcb-chips {
   margin-top: 6px;
-  font-size: 10px;
+  font-size: 11px;
   color: #b3a06a;
 }
 
 .lcb-warn {
   margin-top: 5px;
-  font-size: 10px;
+  font-size: 11px;
   color: #d8a35a;
 }
 

@@ -167,10 +167,10 @@ async function start() {
     setStatus("Panel se ukáže jen na adrese lichess.org/<id>.", "");
     return;
   }
-  if (!answer.hasPanel) {
+  if (answer.hasPanel) {
     setStatus("Panel je na stránce — vpravo dole.", "");
   } else {
-    setStatus("Připraveno.", "");
+    setStatus("Panel se otevře po kliknutí na ikonu rozšíření.", "");
   }
 
   const settings = await chrome.runtime.sendMessage({ type: "settings" });
@@ -195,6 +195,7 @@ async function start() {
 async function poll(jobId) {
   if (state.polling) return;
   state.polling = true;
+  let finished = false;
   for (let i = 0; i < 900; i += 1) {
     await new Promise((resolve) => setTimeout(resolve, 1000));
     const response = await chrome.runtime.sendMessage({ type: "status", jobId });
@@ -204,18 +205,27 @@ async function poll(jobId) {
     }
     const job = response.data;
     if (job.state === "running") {
-      setStatus("Vyhodnocení běží…", "");
+      setStatus(`Vyhodnocení běží… ${i + 1} s`, "");
+    } else if (job.state === "queued" || job.state === "pending") {
+      setStatus("Ve frontě — čeká na volný engine.", "");
     } else if (job.state === "done") {
       showCard(job.result?.card);
       setStatus(
         "Hotovo: " + job.result.file + " · " + cardLine(job.result?.card),
         "ok"
       );
+      finished = true;
       break;
     } else if (job.state === "error") {
       setStatus("Chyba: " + (job.error?.message || "nezjištěno"), "error");
+      finished = true;
       break;
+    } else {
+      setStatus("Čekám na odpověď bridge…", "");
     }
+  }
+  if (!finished) {
+    setStatus("Vyhodnocení trvá déle než 15 min. Zkus tlačítko znovu.", "error");
   }
   state.polling = false;
   state.jobId = null;
@@ -229,9 +239,12 @@ async function resume() {
   const jobs = response.data || [];
   if (!jobs.length) return;
   const job = jobs[jobs.length - 1];
+  if (state.gameId && job.gameId && job.gameId !== state.gameId) return;
   state.jobId = job.jobId;
-  state.gameId = job.gameId;
-  setGame(job.gameId);
+  if (!state.gameId && job.gameId) {
+    state.gameId = job.gameId;
+    setGame(job.gameId);
+  }
   $("run").disabled = true;
   setStatus("Navazuji na běžící analýzu…", "");
   await poll(job.jobId);

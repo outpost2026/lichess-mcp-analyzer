@@ -141,9 +141,15 @@
 #lcb-panel .lcb-status {
   margin-top: 8px;
   min-height: 1.2em;
+  margin-bottom: 6px;
   font-size: 12px;
   color: #aaa;
   overflow-wrap: anywhere;
+}
+
+#lcb-panel .lcb-card-slot {
+  max-height: 60vh;
+  overflow-y: auto;
 }
 
 #lcb-panel .lcb-status[data-kind="done"] {

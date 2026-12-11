@@ -152,7 +152,7 @@
     for (const [value, label] of [
       ["white", "Bílý"],
       ["black", "Černý"],
-      ["both", "Obě (2× čas)"],
+      ["both", "Obě barvy (2× čas)"],
     ]) {
       const option = document.createElement("option");
       option.value = value;
@@ -206,6 +206,8 @@
 
     const status = document.createElement("div");
     status.className = "lcb-status";
+    status.setAttribute("aria-live", "polite");
+    status.setAttribute("role", "status");
 
     const card = document.createElement("div");
     card.className = "lcb-card-slot";
@@ -214,7 +216,7 @@
     metrics.className = "lcb-metrics";
     metrics.textContent = "ACPL – · accuracy – %";
 
-    panel.append(head, metrics, row, actions, card, status);
+    panel.append(head, metrics, row, actions, status, card);
     document.body.append(panel);
 
     ui = {
@@ -306,6 +308,7 @@
   }
 
   async function poll(jobId) {
+    let finished = false;
     for (let i = 0; i < MAX_POLLS; i += 1) {
       await sleep(1000);
       if (!ui) return;
@@ -315,19 +318,32 @@
         break;
       }
       const job = response.data;
+      const elapsed = i + 1;
       if (job.state === "running") {
-        setStatus("Vyhodnocení běží…", "");
+        setStatus(`Vyhodnocení běží… ${elapsed} s`, "");
+      } else if (job.state === "queued" || job.state === "pending") {
+        setStatus("Ve frontě — čeká na volný engine.", "");
       } else if (job.state === "done") {
         showCard(job.result?.card);
         setStatus(
           `Hotovo: ${job.result.file} · ${cardLine(job.result?.card)}`,
           "done"
         );
+        finished = true;
         break;
       } else if (job.state === "error") {
         setStatus("Chyba: " + (job.error?.message || "nezjištěno"), "error");
+        finished = true;
         break;
+      } else {
+        setStatus("Čekám na odpověď bridge…", "");
       }
+    }
+    if (!finished && ui) {
+      setStatus(
+        "Vyhodnocení trvá déle než 15 min. Zkus tlačítko znovu — existující soubor se nepočítá dvakrát.",
+        "warn"
+      );
     }
     busy = false;
     if (ui) ui.button.disabled = false;

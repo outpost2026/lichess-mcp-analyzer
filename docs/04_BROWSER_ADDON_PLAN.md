@@ -618,16 +618,22 @@ auto-ingest). D52/D53: žádná změna schémat, DB rebuildovatelná. Ověřeno
 
 ### 13.11 v0.2.9 — validace extension (2026-12-07)
 
-- Resize 320→380 px a `boardSize` ověřen; deska má a1–h8 (32 labelů),
-  grid 8×39,8 px.
-- Auto JSON: checkbox zapisuje storage, listener udržuje cache, `auto:<id>`
-  brání reloadu. ON → `analyze{auto:true,depth:18}`, OFF → nic, přepnutí → zpráva.
-- Toast/panel: ACPL + accuracy; „Export JSON“ vs „Analýza hry“. Severity barvy
-  dle class; body plné=černý / dutý=bílý.
-- Ověřeno na 50 JSONech / 52 blocích: 255/77/45 flagů, 18 matových,
-  128 patternů, ACPL median 42,8; timeline 36/36 `fen_before`/`mover_color`.
+- Resize 320→380 px, `boardSize`, 32 souřadnic, grid 8×39,8 px.
+- Auto JSON: storage + `auto:<id>`; ON/OFF/přepnutí ověřeno.
+- ACPL+accuracy v toastu, severity barvy, plné/duté markery.
+- 50 JSON / 52 bloků: 255/77/45 flagů, 18 matových, ACPL median 42,8.
 
-**Deployment:** manifest `0.2.9`; bridge beze změny.
+**Deployment:** manifest `0.2.9`.
+
+### 13.12 v0.2.10 — audit (2026-12-11)
+
+Karta: výsledek/ACPL 13 px, `přesnost (interní)` 11 px + tooltip; „nej.“,
+ztráta v `p.`. Eval bar = `win_prob_white_after` jako křivka, fallback z cp;
+detail má Lichess-styl stín (E9). Status před kartou, `aria-live`, fronta/
+timeout; popup opravuje zprávu a resume. Modrá šipka, neutrální
+pruhy, THIRD_PARTY_NOTICES. Docstring opraven.
+
+**Deployment:** manifest `0.2.10`.
 
 ## 14. Zdroje
 

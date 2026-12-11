@@ -8,6 +8,23 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [ADDON-13] - 2026-12-11
+
+Reakce na cross audit 3. LLM (U1-U8) + E9 stín. Verze `0.2.10`, bridge beze změny.
+
+- Karta: výsledek a ACPL 13 px, přesnost 11 px s popiskem „interní“ a tooltipem
+  metody; „best“ → „nej.“, ztráta v `p.`, fázové pruhy neutrální.
+- Eval bar používá `win_prob_white_after` jako křivka (fallback z cp); detail
+  zobrazuje Lichess-styl Win% jako report-only stín (E9), kanon se nemění.
+- Panel/popup: status před kartou, `aria-live`, stavy fronta/timeout a čitelné
+  chyby; popup nehlásí invertovanou zprávu a resume respektuje gameId.
+- Copy sweep („pod prahem“, jednotné „Obě barvy (2× čas)“), odehraný tah modře,
+  `THIRD_PARTY_NOTICES.md` pro Cburnett CC BY-SA 3.0.
+- Docstring `_win_prob_from_cp` opraven: vzorec je kanonický Elo-logistický,
+  ne lila sigmoid. Schéma `game_full 1.0` nedotčeno.
+- Ověřeno snapshoty a harnessem: verdict/ACPL 13 px vs accuracy 11 px,
+  `přesnost (interní)`, aria-live=polite, status před kartou, Win% stín 48 %.
+
 ## [ADDON-12] - 2026-12-07
 
 Validace a opravy podle ISSUES: resize desky a souřadnice a1–h8; auto JSON

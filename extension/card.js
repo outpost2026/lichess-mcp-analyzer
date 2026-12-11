@@ -64,7 +64,13 @@
     verdictEl.textContent = label;
     const acc = document.createElement("span");
     acc.className = "lcb-acc";
-    acc.textContent = num(card.accuracy) + " %";
+    const method =
+      card.acc_method === "internal_cp_linear"
+        ? "interní"
+        : "metoda neuvedena";
+    acc.textContent = `přesnost (${method}) ${num(card.accuracy)} %`;
+    acc.title =
+      "Interní lineární skóre z centipěšcových ztrát. Není to Lichess accuracy a nelze je srovnávat.";
     const acpl = document.createElement("span");
     acpl.className = "lcb-acpl";
     acpl.textContent = "ACPL " + num(card.acpl);
@@ -147,12 +153,12 @@
       const loss =
         worst.cp_loss === null || worst.cp_loss === undefined
           ? ""
-          : " · ztráta " + slow(worst.cp_loss);
+          : " · ztráta " + slow(worst.cp_loss) + " p.";
       const cls = CLASS_LABEL[worst.class] || worst.class || "";
       line.textContent =
         `⚠ ${moveLabel(worst.ply, card.color)} ${worst.move}${loss}` +
         (cls ? ` · ${cls}` : "") +
-        (worst.best ? ` · best ${worst.best}` : "");
+        (worst.best ? ` · nej. ${worst.best}` : "");
       wrap.append(line);
     }
 

@@ -418,7 +418,12 @@ def _per_blunder_patterns(
 
 
 def _win_prob_from_cp(cp: float) -> float:
-    """Winning chances sigmoid from lila (lichess internal)."""
+    """Canonical win probability used by this pipeline (Elo-style logistic).
+
+    NOTE: this is NOT the Lichess/lila sigmoid (0.00368208 exp). The shadow
+    Lichess-style value is computed separately in the extension UI (E9).
+    Changing this formula would alter `game_full` 1.0 semantics.
+    """
     if cp is None:
         return 0.5
     return 1.0 / (1.0 + 10 ** (-cp / 400.0))

@@ -26,6 +26,7 @@ const SPEED_LABEL = {
   correspondence: "korespondenční",
 };
 const MATE_CP = 9000;
+const ARROW_COLOR = "#7aa6d8";
 
 const gameId = new URLSearchParams(location.search).get("game") || "";
 const requestedPov = new URLSearchParams(location.search).get("pov");
@@ -149,7 +150,7 @@ function renderBoard(fen, ply, target) {
         y1: from.y,
         x2: to.x,
         y2: to.y,
-        stroke: "#d8c07a",
+        stroke: ARROW_COLOR,
         "stroke-width": 16,
         "stroke-linecap": "round",
         opacity: 0.8,
@@ -159,7 +160,7 @@ function renderBoard(fen, ply, target) {
         cy: to.y,
         r: 22,
         fill: "none",
-        stroke: "#d8c07a",
+        stroke: ARROW_COLOR,
         "stroke-width": 9,
         opacity: 0.9,
       })
@@ -172,6 +173,10 @@ function updateEvalBar(ply) {
   const cp = Number(ply?.eval_after_white_cp);
   $("eval-text").textContent = evalText(ply?.eval_after_white_cp);
   const probability = Number(ply?.win_prob_white_after);
+  const estimated = !Number.isFinite(probability);
+  $("eval-bar").title = estimated
+    ? "Odhad šance z hodnocení (win_prob chybí)."
+    : "Výška = win_prob z game_full; číslo = White POV hodnocení.";
   const clamped = Number.isFinite(cp) ? Math.max(-1000, Math.min(1000, cp)) : 0;
   const whitePct = Number.isFinite(probability)
     ? probability * 100
@@ -204,6 +209,14 @@ function evalText(whiteCp) {
     (whiteCp >= 0 ? "+" : "−") +
     (Math.abs(whiteCp) / 100).toFixed(2).replace(".", ",")
   );
+}
+
+// E9: report-only Lichess-style shadow, never replaces canonical game_full.
+function lichessWinText(whiteCp) {
+  if (!Number.isFinite(Number(whiteCp))) return "";
+  const cp = Math.max(-1000, Math.min(1000, Number(whiteCp)));
+  const p = 1 / (1 + Math.exp(-0.00368208 * cp));
+  return `Win% (Lichess-styl) ${Math.round(p * 100)} %`;
 }
 
 function lossText(cpLoss) {
@@ -732,7 +745,7 @@ function renderDifferential() {
   const both = rows.length > 0;
   $("diff-note").textContent = both
     ? rows.length < 5
-      ? `N=${rows.length} — pod pragem 5 her, orientační`
+      ? `N=${rows.length} — pod prahem 5 her, orientační`
       : `${rows.length} her s oběma barvami`
     : "soupeř neanalyzován — jen vlastní chyby";
   const totals = { blunder: [0, 0], mistake: [0, 0], inaccuracy: [0, 0] };
@@ -1015,6 +1028,9 @@ function select(ply) {
     `stav ${evalText(ply.eval_after_white_cp)} · ztráta ${lossText(ply.cp_loss)}` +
     (ply.eval_before_white_cp !== null && ply.eval_before_white_cp !== undefined
       ? ` · před ${evalText(ply.eval_before_white_cp)}`
+      : "") +
+    (Math.abs(Number(ply.eval_after_white_cp) || 0) < MATE_CP
+      ? ` · ${lichessWinText(ply.eval_after_white_cp)}`
       : "");
   root.append(metrics);
 
@@ -1225,7 +1241,7 @@ function renderNote(data) {
   );
   bits.push(
     "Šachovnice je statický replay z `fen_before` — negeneruje legální tahy; " +
-      "žlutá šipka ukazuje odehraný tah. Figury: Cburnett (CC BY-SA 3.0)."
+      "modrá šipka ukazuje odehraný tah. Figury: Cburnett (CC BY-SA 3.0)."
   );
   $("note").textContent = bits.join(" ");
 }
