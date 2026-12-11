@@ -180,5 +180,19 @@
     for (const key of Object.keys(cards)) container.append(build(cards[key]));
   }
 
-  window.LcbCard = { render, renderList };
+  function line(cards, side) {
+    const source = cards || {};
+    const keys =
+      side && source[side]
+        ? [side]
+        : Object.keys(source).filter((key) => source[key]);
+    const parts = keys.map((key) => {
+      const card = source[key];
+      const label = key === "white" ? "Bílý" : "Černý";
+      return `${label} ACPL ${num(card.acpl)} · přesnost ${num(card.accuracy)} (int.)`;
+    });
+    return parts.join(" · ");
+  }
+
+  window.LcbCard = { render, renderList, line };
 })();

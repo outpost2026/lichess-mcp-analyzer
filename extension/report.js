@@ -112,13 +112,13 @@ function renderBoard(fen, ply, target) {
         String.fromCharCode(97 + cellCol) + String(8 - cellRow);
       if (main) {
         square.title = square.dataset.square;
-        if (cellRow === 7 || cellRow === 0) {
+        if (row === 7) {
           const file = document.createElement("span");
           file.className = "coord file";
           file.textContent = String.fromCharCode(97 + cellCol);
           square.append(file);
         }
-        if (cellCol === 0 || cellCol === 7) {
+        if (col === 0) {
           const rank = document.createElement("span");
           rank.className = "coord rank";
           rank.textContent = String(8 - cellRow);
@@ -130,9 +130,15 @@ function renderBoard(fen, ply, target) {
     }
   }
   if (main) {
-    $("board-move").textContent = ply
+    const move = ply
       ? `${moveLabel(ply.ply, ply.mover_color)} ${ply.san || ply.uci || "?"}`
-      : "–";
+      : "neznámý tah";
+    $("board-move").textContent = ply ? move : "–";
+    box.setAttribute(
+      "aria-label",
+      `Pozice před tahem ${move}, hodnocení po tahu ${evalText(ply?.eval_after_white_cp)} ` +
+        `(White POV), perspektiva ${POV === "white" ? "bílého" : "černého"}`
+    );
   }
 
   const uci = ply?.uci;
@@ -216,7 +222,7 @@ function lichessWinText(whiteCp) {
   if (!Number.isFinite(Number(whiteCp))) return "";
   const cp = Math.max(-1000, Math.min(1000, Number(whiteCp)));
   const p = 1 / (1 + Math.exp(-0.00368208 * cp));
-  return `Win% (Lichess-styl) ${Math.round(p * 100)} %`;
+  return `Win% bílého (Lichess-styl) ${Math.round(p * 100)} %`;
 }
 
 function lossText(cpLoss) {
@@ -536,6 +542,7 @@ async function renderTally() {
   const cumFrom = cumulativeStart || (Number.isFinite(firstTs) ? firstTs : null);
   LAST_ROWS = cumRows;
   LAST_ACPL = computeAcpl(cumRows);
+  $("cross-count").textContent = `(n=${cumRows.length})`;
   const cum = tally(cumRows);
   $("cum").textContent = cum.known ? record(cum) : "–";
   $("cum-sub").textContent =
@@ -797,7 +804,8 @@ function renderSwings(data) {
       const after = Number(ply.win_prob_white_after);
       if (!Number.isFinite(before) || !Number.isFinite(after)) return null;
       const delta = after - before;
-      if (Math.abs(delta) <= 0.1) return null; // Lichess Retrospect threshold.
+      // 0.1 on this pipeline's win_prob scale (10 p.b.), not lila's 0.1 on chances.
+      if (Math.abs(delta) <= 0.1) return null;
       return {
         ply,
         magnitude: Math.abs(delta),
@@ -1380,14 +1388,19 @@ document.addEventListener("keydown", (event) => {
   let index = FLAGGED.findIndex(
     (ply) => Number(ply.ply) === Number(CURRENT_PLY?.ply)
   );
-  if (index < 0) index = 0;
+  const onFlagged = index >= 0;
+  if (!onFlagged) {
+    const current = Number(CURRENT_PLY?.ply) || 0;
+    index = FLAGGED.findIndex((ply) => Number(ply.ply) >= current);
+    if (index < 0) index = FLAGGED.length - 1;
+  }
   const next =
     event.key === "Home"
       ? 0
       : event.key === "End"
         ? FLAGGED.length - 1
         : event.key === "ArrowRight"
-          ? Math.min(FLAGGED.length - 1, index + 1)
+          ? Math.min(FLAGGED.length - 1, index + (onFlagged ? 1 : 0))
           : Math.max(0, index - 1);
   event.preventDefault();
   select(FLAGGED[next]);

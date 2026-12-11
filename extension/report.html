@@ -225,6 +225,30 @@
       }
 
       /* ---- panels ---- */
+      .cross-section {
+        margin-top: 14px;
+        padding: 12px;
+        border: 1px solid #262626;
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.015);
+      }
+      .cross-head {
+        margin-bottom: 10px;
+        font-size: 12px;
+        font-weight: 650;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .cross-head span {
+        color: var(--dim);
+        font-weight: 400;
+        text-transform: none;
+        letter-spacing: 0;
+      }
+      .cross-section .panel {
+        margin-top: 10px;
+      }
       .panel {
         margin-top: 14px;
         padding: 14px 16px 16px;
@@ -785,37 +809,6 @@
           </select>
         </div>
 
-        <section class="stats" aria-label="Bilance">
-          <div class="stat">
-            <span class="stat-label">kumulativně</span>
-            <strong id="cum" class="stat-value">–</strong>
-            <span id="cum-sub" class="stat-sub">–</span>
-            <div class="stat-actions">
-              <button id="cum-reset" class="btn" type="button">Reset počítadla</button>
-            </div>
-          </div>
-          <div class="stat">
-            <span class="stat-label">session</span>
-            <strong id="ses" class="stat-value">–</strong>
-            <span id="ses-sub" class="stat-sub">–</span>
-            <div class="stat-actions">
-              <button id="session-new" class="btn" type="button">Nová session</button>
-              <button id="session-end" class="btn" type="button">Ukončit</button>
-            </div>
-          </div>
-          <div class="stat">
-            <span class="stat-label">tato hra</span>
-            <strong id="game-eval" class="stat-value">–</strong>
-            <span id="game-sub" class="stat-sub">–</span>
-          </div>
-          <div class="stat">
-            <span class="stat-label">ACPL dlouhodobě</span>
-            <strong id="acpl-agg" class="stat-value">–</strong>
-            <span id="acpl-sub" class="stat-sub">–</span>
-            <svg id="acpl-spark" class="spark" viewBox="0 0 240 46" aria-hidden="true"></svg>
-          </div>
-        </section>
-
         <section class="panel">
           <div class="panel-head">
             <h2>Vývoj hry</h2>
@@ -865,6 +858,60 @@
 
         <section class="panel">
           <div class="panel-head">
+            <h2>Kritické zlomy</h2>
+            <span id="swing-note" class="axis-note"></span>
+          </div>
+          <div id="swing-boards" class="swing-boards"></div>
+          <div id="swing-list" class="agg-list"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Chyby v pořadí hry</h2>
+            <span id="error-count" class="axis-note"></span>
+          </div>
+          <div class="error-tools">
+            <div id="side-filter" class="seg" role="group" aria-label="Filtr tahů podle strany"></div>
+            <span class="axis-note">stav: + = bílý, − = černý (White POV)</span>
+          </div>
+          <ol id="errors" class="errors"></ol>
+        </section>
+
+        <section class="cross-section">
+          <div class="cross-head">Napříč hrami <span id="cross-count"></span></div>
+        <section class="stats" aria-label="Bilance">
+          <div class="stat">
+            <span class="stat-label">kumulativně</span>
+            <strong id="cum" class="stat-value">–</strong>
+            <span id="cum-sub" class="stat-sub">–</span>
+            <div class="stat-actions">
+              <button id="cum-reset" class="btn" type="button">Reset počítadla</button>
+            </div>
+          </div>
+          <div class="stat">
+            <span class="stat-label">session</span>
+            <strong id="ses" class="stat-value">–</strong>
+            <span id="ses-sub" class="stat-sub">–</span>
+            <div class="stat-actions">
+              <button id="session-new" class="btn" type="button">Nová session</button>
+              <button id="session-end" class="btn" type="button">Ukončit</button>
+            </div>
+          </div>
+          <div class="stat">
+            <span class="stat-label">tato hra</span>
+            <strong id="game-eval" class="stat-value">–</strong>
+            <span id="game-sub" class="stat-sub">–</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">ACPL dlouhodobě</span>
+            <strong id="acpl-agg" class="stat-value">–</strong>
+            <span id="acpl-sub" class="stat-sub">–</span>
+            <svg id="acpl-spark" class="spark" viewBox="0 0 240 46" aria-hidden="true"></svg>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
             <h2>Fázový profil</h2>
             <span id="phase-note" class="axis-note"></span>
           </div>
@@ -881,31 +928,12 @@
 
         <section class="panel">
           <div class="panel-head">
-            <h2>Kritické zlomy</h2>
-            <span id="swing-note" class="axis-note"></span>
-          </div>
-          <div id="swing-boards" class="swing-boards"></div>
-          <div id="swing-list" class="agg-list"></div>
-        </section>
-
-        <section class="panel">
-          <div class="panel-head">
             <h2>Rozdíl chyb: já vs soupeř</h2>
             <span id="diff-note" class="axis-note"></span>
           </div>
           <div id="diff-list" class="agg-list"></div>
         </section>
 
-        <section class="panel">
-          <div class="panel-head">
-            <h2>Chyby v pořadí hry</h2>
-            <span id="error-count" class="axis-note"></span>
-          </div>
-          <div class="error-tools">
-            <div id="side-filter" class="seg" role="group" aria-label="Filtr tahů podle strany"></div>
-            <span class="axis-note">stav: + = bílý, − = černý (White POV)</span>
-          </div>
-          <ol id="errors" class="errors"></ol>
         </section>
 
         <p id="note" class="note"></p>

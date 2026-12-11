@@ -718,6 +718,24 @@ def test_analytics_endpoints(bridge):
     assert games["games"][0]["game_id"] == "abcd1234"
 
 
+def test_download_ticket_is_one_shot(bridge):
+    name = _write_report(bridge["dir"], "abcd1234")
+    status, payload, _ = call(
+        bridge["base"],
+        "/files/ticket",
+        method="POST",
+        body={"file": name},
+        token=TOKEN,
+    )
+    assert status == 200
+    ticket = payload["ticket"]
+    status, body, _ = call(bridge["base"], f"/files/{name}?ticket={ticket}")
+    assert status == 200
+    assert body["compact"]["game"]["id"] == "abcd1234"
+    status, _, _ = call(bridge["base"], f"/files/{name}?ticket={ticket}")
+    assert status == 401
+
+
 def test_depth_validation_and_job(bridge):
     status, _, _ = call(
         bridge["base"],

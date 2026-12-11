@@ -23,6 +23,8 @@
   let ui = null;
   let busy = false;
   let settingsCache = null;
+  let autoRunning = false;
+  let autoHandled = false;
   const autoTriggered = new Set();
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -108,21 +110,11 @@
     ui.status.dataset.kind = kind || "";
   }
 
-  function cardLine(cards) {
-    const card = cards?.white || cards?.black || (cards && Object.values(cards)[0]);
-    if (!card) return "";
-    const num = (value) =>
-      value === null || value === undefined || Number.isNaN(Number(value))
-        ? "–"
-        : Number(value).toFixed(1).replace(".", ",");
-    return `ACPL ${num(card.acpl)} · accuracy ${num(card.accuracy)} %` +
-      (card.warning ? " (matová odchylka)" : "");
-  }
-
   function showCard(cards) {
     if (!ui) return;
     ui.lastCards = cards || null;
-    ui.metrics.textContent = cardLine(cards) || "ACPL – · accuracy – %";
+    ui.metrics.textContent =
+      window.LcbCard.line(cards, ui.color.value) || "ACPL – · přesnost –";
     window.LcbCard.renderList(ui.card, cards, ui.color.value);
   }
 
@@ -141,6 +133,7 @@
     close.className = "lcb-close";
     close.type = "button";
     close.title = "Skrýt panel";
+    close.setAttribute("aria-label", "Skrýt panel");
     close.textContent = "×";
     head.append(title, code, close);
 
@@ -149,6 +142,7 @@
 
     const color = document.createElement("select");
     color.title = "Perspektiva";
+    color.setAttribute("aria-label", "Perspektiva analýzy");
     for (const [value, label] of [
       ["white", "Bílý"],
       ["black", "Černý"],
@@ -179,6 +173,7 @@
 
     const depth = document.createElement("select");
     depth.title = "Hloubka Stockfish";
+    depth.setAttribute("aria-label", "Hloubka Stockfish");
     for (const value of [8, 10, 12, 14, 16, 18, 20]) {
       const option = document.createElement("option");
       option.value = String(value);
@@ -214,7 +209,7 @@
 
     const metrics = document.createElement("div");
     metrics.className = "lcb-metrics";
-    metrics.textContent = "ACPL – · accuracy – %";
+    metrics.textContent = "ACPL – · přesnost –";
 
     panel.append(head, metrics, row, actions, status, card);
     document.body.append(panel);
@@ -243,6 +238,8 @@
 
     color.addEventListener("change", () => {
       if (ui && ui.lastCards) {
+        ui.metrics.textContent =
+          window.LcbCard.line(ui.lastCards, ui.color.value) || "ACPL – · přesnost –";
         window.LcbCard.renderList(ui.card, ui.lastCards, ui.color.value);
       }
     });
@@ -297,7 +294,7 @@
     if (started.data.state === "done") {
       showCard(started.data.card);
       setStatus(
-        `Hotovo: ${started.data.file} · ${cardLine(started.data.card)}`,
+        `Hotovo: ${started.data.file}`,
         "done"
       );
       busy = false;
@@ -308,43 +305,42 @@
   }
 
   async function poll(jobId) {
+    const prefix = autoRunning ? "Auto: " : "";
     let finished = false;
     for (let i = 0; i < MAX_POLLS; i += 1) {
       await sleep(1000);
       if (!ui) return;
       const response = await send({ type: "status", jobId });
       if (!response.ok) {
-        setStatus("Chyba: " + response.error, "error");
+        setStatus(prefix + "Chyba: " + response.error, "error");
         break;
       }
       const job = response.data;
       const elapsed = i + 1;
       if (job.state === "running") {
-        setStatus(`Vyhodnocení běží… ${elapsed} s`, "");
+        setStatus(`${prefix}Export běží… ${elapsed} s`, "");
       } else if (job.state === "queued" || job.state === "pending") {
-        setStatus("Ve frontě — čeká na volný engine.", "");
+        setStatus(`${prefix}Ve frontě — čeká na volný engine.`, "");
       } else if (job.state === "done") {
         showCard(job.result?.card);
-        setStatus(
-          `Hotovo: ${job.result.file} · ${cardLine(job.result?.card)}`,
-          "done"
-        );
+        setStatus(`${prefix}Hotovo: ${job.result.file}`, "done");
         finished = true;
         break;
       } else if (job.state === "error") {
-        setStatus("Chyba: " + (job.error?.message || "nezjištěno"), "error");
+        setStatus(prefix + "Chyba: " + (job.error?.message || "nezjištěno"), "error");
         finished = true;
         break;
       } else {
-        setStatus("Čekám na odpověď bridge…", "");
+        setStatus(`${prefix}Čekám na odpověď bridge…`, "");
       }
     }
     if (!finished && ui) {
       setStatus(
-        "Vyhodnocení trvá déle než 15 min. Zkus tlačítko znovu — existující soubor se nepočítá dvakrát.",
+        `${prefix}Export trvá déle než 15 min. Zkus tlačítko znovu — existující soubor se nepočítá dvakrát.`,
         "warn"
       );
     }
+    autoRunning = false;
     busy = false;
     if (ui) ui.button.disabled = false;
   }
@@ -360,27 +356,41 @@
       return;
     }
     autoTriggered.add(gameId);
-    const flag = `auto:${gameId}`;
-    const already = await chrome.storage.local.get({ [flag]: false });
-    if (already[flag]) return;
-    await chrome.storage.local.set({ [flag]: true });
+    autoHandled = true;
+    const { autoSeen = [] } = await chrome.storage.local.get({ autoSeen: [] });
+    if (autoSeen.includes(gameId)) return;
+    autoSeen.unshift(gameId);
+    await chrome.storage.local.set({ autoSeen: autoSeen.slice(0, 50) });
     const side = detectColor();
-    const color =
-      side || (["white", "black"].includes(settings.defaultColor)
-        ? settings.defaultColor
-        : "both");
+    if (!side) {
+      setStatus("Auto: přeskočeno — barvu nelze určit.", "warn");
+      return;
+    }
     const response = await send({
       type: "analyze",
       gameId,
-      color,
+      color: side,
       llm: Boolean(settings.defaultLlm),
       side,
       depth: Number(settings.defaultDepth || 14),
       auto: true,
     });
-    if (response.ok && ui) {
-      setStatus("Auto JSON: vyhodnocení spuštěno.", "");
+    if (!response.ok) {
+      setStatus("Auto: chyba — " + response.error, "error");
+      return;
     }
+    autoRunning = true;
+    busy = true;
+    if (ui) ui.button.disabled = true;
+    if (response.data?.state === "done") {
+      showCard(response.data.card);
+      setStatus("Auto: hotovo · " + response.data.file, "done");
+      autoRunning = false;
+      busy = false;
+      if (ui) ui.button.disabled = false;
+      return;
+    }
+    await poll(response.data?.jobId);
   }
 
   async function init(gameId) {
@@ -396,6 +406,17 @@
     buildPanel(gameId, settings);
     if (!settings.hasToken) {
       setStatus("Token není nastavený — otevři nastavení rozšíření.", "warn");
+    } else {
+      const jobs = await send({ type: "jobs" });
+      const active = jobs.ok
+        ? (jobs.data || []).find((job) => job.gameId === gameId)
+        : null;
+      if (active) {
+        autoRunning = true;
+        busy = true;
+        if (ui) ui.button.disabled = true;
+        await poll(active.jobId);
+      }
     }
   }
 
@@ -410,10 +431,11 @@
         dismissedId = null;
       }
       currentId = id;
+      autoHandled = false;
       if (id && id !== dismissedId) init(id);
       return;
     }
-    if (gameOver() && currentId) {
+    if (gameOver() && currentId && !autoHandled) {
       if (ui && ui.status.dataset.kind !== "done" && !busy) {
         if (!ui.status.textContent.startsWith("Hra skončila")) {
           setStatus("Hra skončila — připraveno k vyhodnocení.", "");

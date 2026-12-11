@@ -49,10 +49,14 @@ async function ensureDownload(file) {
   if (seen[key]) {
     return false;
   }
-  const { bridgeToken, bridgePort } = await settings();
+  const { bridgePort } = await settings();
+  const ticket = await api("/files/ticket", {
+    method: "POST",
+    body: JSON.stringify({ file }),
+  });
   const url =
     `${baseUrl(bridgePort)}/files/${encodeURIComponent(file)}` +
-    `?token=${encodeURIComponent(bridgeToken)}`;
+    `?ticket=${encodeURIComponent(ticket.ticket)}`;
   // Mark only after the download was accepted; a failed call must be retryable.
   await chrome.downloads.download({
     url,

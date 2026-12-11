@@ -618,22 +618,26 @@ auto-ingest). D52/D53: žádná změna schémat, DB rebuildovatelná. Ověřeno
 
 ### 13.11 v0.2.9 — validace extension (2026-12-07)
 
-- Resize 320→380 px, `boardSize`, 32 souřadnic, grid 8×39,8 px.
-- Auto JSON: storage + `auto:<id>`; ON/OFF/přepnutí ověřeno.
-- ACPL+accuracy v toastu, severity barvy, plné/duté markery.
-- 50 JSON / 52 bloků: 255/77/45 flagů, 18 matových, ACPL median 42,8.
+- 50 JSON, ACPL median 42,8.
 
 **Deployment:** manifest `0.2.9`.
 
 ### 13.12 v0.2.10 — audit (2026-12-11)
 
-Karta: výsledek/ACPL 13 px, `přesnost (interní)` 11 px + tooltip; „nej.“,
-ztráta v `p.`. Eval bar = `win_prob_white_after` jako křivka, fallback z cp;
-detail má Lichess-styl stín (E9). Status před kartou, `aria-live`, fronta/
-timeout; popup opravuje zprávu a resume. Modrá šipka, neutrální
-pruhy, THIRD_PARTY_NOTICES. Docstring opraven.
+Karta 13/11 px, „nej.“, `p.`. Eval bar = `win_prob_white_after`, E9 stín.
+Status před kartou, `aria-live`, fronta/timeout, modrá šipka, NOTICE.
 
 **Deployment:** manifest `0.2.10`.
+
+### 13.13 v0.3.2 / 0.2.11 — druhý audit (2026-12-11)
+
+- `LcbCard.line`: strana, ACPL, přesnost (int.), i both.
+- Auto JSON = job (busy, poll, Auto:, resume); bez orientace skip.
+- Win% bílého; 16 labelů; aria-label; ←→ od flagu.
+- Cross-game v „Napříč hrami“ pod jádrem.
+- `POST /files/ticket`: jednorázový ticket 60 s, bez tokenu v URL. Bridge `0.3.2`.
+
+**Deployment:** reload extension `0.2.11`.
 
 ## 14. Zdroje
 

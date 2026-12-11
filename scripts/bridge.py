@@ -56,7 +56,7 @@ TOKEN_PATH = os.path.join(DATA_DIR, "bridge_token")
 COACH = os.path.join(ROOT, "scripts", "coach_single.py")
 COACH_FULL = os.path.join(ROOT, "scripts", "coach.py")
 
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 GAME_ID_RE = re.compile(r"^[A-Za-z0-9]{8}$")
 FILE_RE = re.compile(r"^[A-Za-z0-9._-]+\.json$")
 COLORS = ("white", "black", "both")
@@ -621,12 +621,30 @@ class BridgeServer(ThreadingHTTPServer):
         self._timeline_lock = threading.Lock()
         self._timeline_run_lock = threading.Lock()
         self._timeline_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._file_tickets: dict[str, tuple[str, float]] = {}
         self._worker = threading.Thread(
             target=worker_loop,
             args=(self.store, self.runner, self.reports_dir, self.analytics_path),
             daemon=True,
         )
         self._worker.start()
+
+    def consume_ticket(self, ticket: str, name: str) -> bool:
+        """One-shot, short-lived download authorisation (no token in URL)."""
+        now = time.time()
+        entry = self._file_tickets.pop(ticket, None)
+        if entry is None:
+            return False
+        allowed, expires = entry
+        return allowed == name and expires > now
+
+    def issue_ticket(self, name: str) -> str:
+        ticket = secrets.token_urlsafe(18)
+        self._file_tickets[ticket] = (name, time.time() + 60)
+        expired = [key for key, (_, until) in self._file_tickets.items() if until <= time.time()]
+        for key in expired:
+            self._file_tickets.pop(key, None)
+        return ticket
 
     def get_timeline(self, game_id: str, refresh: bool = False) -> dict[str, Any]:
         """Cached `game_full` payload; a cache hit is free.
@@ -812,10 +830,16 @@ class BridgeHandler(BaseHTTPRequestHandler):
             return
 
         if path.startswith("/files/"):
-            if not self._token_ok(query):
+            name = path[len("/files/") :]
+            ticket = (query.get("ticket") or [""])[0]
+            if ticket:
+                if not self.server.consume_ticket(ticket, name):
+                    self._json(401, {"error": "invalid_ticket"})
+                    return
+            elif not self._token_ok(query):
                 self._json(401, {"error": "unauthorized"})
                 return
-            self._serve_file(path[len("/files/") :])
+            self._serve_file(name)
             return
 
         self._json(404, {"error": "not_found"})
@@ -825,6 +849,19 @@ class BridgeHandler(BaseHTTPRequestHandler):
         body, size_ok = self._read_body()
         if not size_ok:
             self._json(413, {"error": "body_too_large", "max": MAX_BODY_BYTES})
+            return
+        if path == "/files/ticket":
+            if not self._origin_allowed():
+                self._json(403, {"error": "origin_forbidden", "detail": self._origin()})
+                return
+            if not self._token_ok():
+                self._json(401, {"error": "unauthorized"})
+                return
+            name = str((body or {}).get("file") or "")
+            if not FILE_RE.match(name):
+                self._json(400, {"error": "invalid_file"})
+                return
+            self._json(200, {"ticket": self.server.issue_ticket(name), "ttl_s": 60})
             return
         if path == "/analytics/ingest":
             if not self._origin_allowed():

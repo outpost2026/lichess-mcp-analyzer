@@ -8,6 +8,21 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [ADDON-14] - 2026-12-11
+
+Druhý cross audit (V1-V9, U10, U13). Extension `0.2.11`, bridge `0.3.2`.
+
+- `LcbCard.line` sdílený: „Černý ACPL 42,8 · přesnost 81,2 (int.)“; `both`
+  zobrazí obě strany; přepis metrics při změně perspektivy; status jen soubor.
+- Auto JSON polluje, nastavuje `busy`, má prefix „Auto:“ a resume přes
+  `activeJobs`; bez orientace přeskočí; `autoSeen` udržuje max 50 záznamů.
+- E9 stín „Win% bílého (Lichess-styl)“; 16 souřadnic (spodní/levá hrana),
+  dynamický `aria-label` desky; ←→ od nejbližšího flagu.
+- Dashboard: jádro hry první, cross-game sekce „Napříč hrami (n=…)“ dolů.
+- `POST /files/ticket` + jednorázový ticket 60 s; token už není v download URL.
+- Copy: „Export JSON / Analýza hry“, „Export běží“, ARIA labely, wrap karty.
+- Ověřeno: bridge ticket test, pytest 649, docs verify, 0 chyb v konzoli.
+
 ## [ADDON-13] - 2026-12-11
 
 Reakce na cross audit 3. LLM (U1-U8) + E9 stín. Verze `0.2.10`, bridge beze změny.

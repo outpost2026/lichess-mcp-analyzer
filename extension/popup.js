@@ -36,7 +36,9 @@ function setGame(gameId) {
 
 function showCard(cards) {
   const slot = $("card");
-  $("metrics").textContent = cardLine(cards) || "ACPL – · accuracy – %";
+  state.lastCards = cards || null;
+  $("metrics").textContent =
+    window.LcbCard.line(cards, state.side) || "ACPL – · přesnost –";
   if (!cards) {
     slot.textContent = "";
     return;
@@ -44,17 +46,8 @@ function showCard(cards) {
   const keys = Object.keys(cards);
   state.side = keys.length === 1 ? keys[0] : state.side;
   window.LcbCard.renderList(slot, cards, state.side);
-}
-
-function cardLine(cards) {
-  const card = cards?.white || cards?.black || (cards && Object.values(cards)[0]);
-  if (!card) return "";
-  const num = (value) =>
-    value === null || value === undefined || Number.isNaN(Number(value))
-      ? "–"
-      : Number(value).toFixed(1).replace(".", ",");
-  return `ACPL ${num(card.acpl)} · accuracy ${num(card.accuracy)} %` +
-    (card.warning ? " (matová odchylka)" : "");
+  $("metrics").textContent =
+    window.LcbCard.line(cards, state.side) || "ACPL – · přesnost –";
 }
 
 function tally(rows) {
@@ -170,7 +163,7 @@ async function start() {
   if (answer.hasPanel) {
     setStatus("Panel je na stránce — vpravo dole.", "");
   } else {
-    setStatus("Panel se otevře po kliknutí na ikonu rozšíření.", "");
+    setStatus("Panel se zobrazí po obnovení stránky (F5).", "");
   }
 
   const settings = await chrome.runtime.sendMessage({ type: "settings" });
@@ -205,13 +198,13 @@ async function poll(jobId) {
     }
     const job = response.data;
     if (job.state === "running") {
-      setStatus(`Vyhodnocení běží… ${i + 1} s`, "");
+      setStatus(`Export běží… ${i + 1} s`, "");
     } else if (job.state === "queued" || job.state === "pending") {
       setStatus("Ve frontě — čeká na volný engine.", "");
     } else if (job.state === "done") {
       showCard(job.result?.card);
       setStatus(
-        "Hotovo: " + job.result.file + " · " + cardLine(job.result?.card),
+        "Hotovo: " + job.result.file,
         "ok"
       );
       finished = true;
@@ -225,7 +218,7 @@ async function poll(jobId) {
     }
   }
   if (!finished) {
-    setStatus("Vyhodnocení trvá déle než 15 min. Zkus tlačítko znovu.", "error");
+    setStatus("Export trvá déle než 15 min. Zkus tlačítko znovu.", "error");
   }
   state.polling = false;
   state.jobId = null;
@@ -271,7 +264,7 @@ async function run() {
   if (response.data.state === "done") {
     showCard(response.data.card);
     setStatus(
-      "Hotovo (už vyhodnoceno): " + response.data.file + " · " + cardLine(response.data.card),
+      "Hotovo (už exportováno): " + response.data.file,
       "ok"
     );
     $("run").disabled = false;
@@ -284,6 +277,13 @@ async function run() {
 
 $("auto").addEventListener("change", async (event) => {
   await chrome.storage.local.set({ autoAnalyze: event.target.checked });
+});
+
+$("color").addEventListener("change", () => {
+  state.side = ["white", "black"].includes($("color").value)
+    ? $("color").value
+    : state.side;
+  if (state.lastCards) showCard(state.lastCards);
 });
 
 $("run").addEventListener("click", run);
