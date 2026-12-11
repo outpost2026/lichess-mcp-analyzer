@@ -16,7 +16,9 @@ BASE = """K DISPOZICI:
 
 
 def test_prompt_carries_anchor_divergence():
-    assert "{anchor_divergence_count}" in PROMPT_TEMPLATES[1]
+    # D48 disclosure stays in the deterministic JSON, not in the LLM narrative.
+    assert "{fact_pack}" in PROMPT_TEMPLATES[1]
+    assert "anchor_divergence" not in PROMPT_TEMPLATES[1]
 
 
 def test_report_discloses_anchor_divergence():

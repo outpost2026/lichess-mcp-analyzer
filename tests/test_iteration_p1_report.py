@@ -15,9 +15,21 @@ BASE = """K DISPOZICI:
 
 
 def test_prompt_carries_warning_and_rank_denominator():
-    template = PROMPT_TEMPLATES[1]
-    assert "{accuracy_warning}" in template
-    assert "{rank_unavailable_count}" in template
+    from lichess_analyzer_mcp.services.prompt_builder import build_narrative_fact_pack
+
+    pack = build_narrative_fact_pack(
+        {
+            "result": "1-0",
+            "color": "white",
+            "opening": "Test",
+            "time_control": "180+2",
+            "acpl": 282.3,
+            "accuracy_warning": "contains_mate_level_outlier",
+        }
+    )
+    assert "matovou odchylkou" in pack
+    assert "{fact_pack}" in PROMPT_TEMPLATES[1]
+    assert "{char_limit}" in PROMPT_TEMPLATES[1]
 
 
 def test_report_uses_measured_warning_and_rank_denominator():

@@ -8,6 +8,24 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [NARRATIVE] - 2026-12-11
+
+Trimming narrativního LLM reportu. Žádná změna schémat.
+
+- Nový `fact_pack` místo celého promptu: výsledek, barva, zahájení, normalizovaná
+  ACPL, 3 klíčové momenty s lepším tahem, nejpevnější fáze, max 2 hypotézy, drill.
+  Vyřazeny FEN, PV, legal moves, board_state, raw flags a insight cards.
+- Nový 4sekční kontrakt (Co se stalo / Klíčový moment / Co se povedlo / Do další
+  hry) a `NARRATIVE_SYSTEM_PROMPT`; limit 1 100 znaků pro Pollinations, 1 600
+  pro ostatní providery.
+- `validate_narrative_format` kontroluje zakázané tokeny, délku, ukončení a
+  přítomnost sekcí; při porušení jeden retry s kratším limitem.
+- A/B: `ctuj75b4` dříve ~4 000 znaků datového výpisu (FEN, cp, 9599 sentinel,
+  `insufficient_evidence`, anglické Insight Cards, uříznuté) → nově **720 znaků**,
+  `format_valid=true`, 0 zakázaných tokenů; `QEIgighE` 680 znaků, grounding
+  ověřen (Qxb4 → Qxa3, opening nejpevnější).
+- pytest 657, ruff clean, mypy 0/75.
+
 ## [LLM-FIX] - 2026-12-11
 
 Oprava narrativní LLM vrstvy. Žádná změna versionovaných schémat.

@@ -271,7 +271,10 @@ def _is_valid_coaching_content(content: str | None) -> bool:
 
 
 def safe_llm_call(
-    prompt: str, context: str = "", timeout_s: float | None = None
+    prompt: str,
+    context: str = "",
+    timeout_s: float | None = None,
+    system_prompt: str | None = None,
 ) -> tuple[str | None, list[dict], bool, str]:
     """LLM call with cascade fallback + token tracking.
 
@@ -292,6 +295,8 @@ def safe_llm_call(
         COACHING_SYSTEM_PROMPT,
         _call_llm,
     )
+
+    active_system = system_prompt or COACHING_SYSTEM_PROMPT
 
     cascade_log: list[dict] = []
     deadline = time.monotonic() + float(timeout_s) if timeout_s is not None else None
@@ -335,9 +340,7 @@ def safe_llm_call(
             provider_timeout = max(1.0, remaining)
         else:
             provider_timeout = None
-        content, token_log = _call_llm(
-            COACHING_SYSTEM_PROMPT, prompt, prov_cfg, timeout_s=provider_timeout
-        )
+        content, token_log = _call_llm(active_system, prompt, prov_cfg, timeout_s=provider_timeout)
         if token_log.get("reasoning_exhausted"):
             token_log["error"] = "Reasoning budget exhausted (empty content)"
         provider_health.record_result(name, token_log.get("http_status"), token_log.get("error"))
@@ -359,7 +362,7 @@ def safe_llm_call(
         )
 
         if is_ide_available():
-            det_content, det_log = generate_deterministic_report(prompt, COACHING_SYSTEM_PROMPT)
+            det_content, det_log = generate_deterministic_report(prompt, active_system)
             if _is_valid_coaching_content(det_content):
                 cascade_log.append(det_log)
                 # exhausted=True: a real LLM may still be available via MCP sampling

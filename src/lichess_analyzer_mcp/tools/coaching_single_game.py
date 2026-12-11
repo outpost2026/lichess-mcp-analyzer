@@ -1,4 +1,3 @@
-import json
 import os
 import time
 from typing import Any, cast
@@ -40,6 +39,8 @@ from lichess_analyzer_mcp.services.game_impact import (
 )
 from lichess_analyzer_mcp.services.llm_client import (
     COACHING_SYSTEM_PROMPT,
+    NARRATIVE_SYSTEM_PROMPT,
+    PINNED_PROVIDER,
     get_llm_status,
 )
 from lichess_analyzer_mcp.services.logger import get_logger
@@ -50,7 +51,11 @@ from lichess_analyzer_mcp.services.pattern_detector import (
     scan_single_game,
     unclassified_reason_from_flag,
 )
-from lichess_analyzer_mcp.services.prompt_builder import build_prompt
+from lichess_analyzer_mcp.services.narrative_validator import validate_narrative_format
+from lichess_analyzer_mcp.services.prompt_builder import (
+    build_narrative_fact_pack,
+    build_prompt,
+)
 from lichess_analyzer_mcp.models.analysis import DETECTOR_VERSION
 from lichess_analyzer_mcp.models.game import GameAnalysis, effective_phase
 
@@ -553,35 +558,6 @@ async def build_response(
 
     game_info = analysis.get("game", {})
     phase_stats = _phase_summary(analysis_obj)
-    phase_breakdown = _phase_breakdown(phase_stats)
-
-    def _move_lines(items: list[dict], limit: int = 10) -> str:
-        rows = []
-        for m in items[:limit]:
-            # D34: the deterministic prompt must carry the same game_impact the
-            # JSON publishes; otherwise the report and the data disagree.
-            impact, mate_after = _game_impact(m.get("eval_before"), m.get("eval_after"))
-            impact_txt = impact or "n/a"
-            if mate_after:
-                impact_txt = f"{impact_txt} (mate {mate_after})"
-            mate_in, mate_via = _mate_missed(m)
-            missed_txt = f", mate_missed={mate_in} via {mate_via}" if mate_in else ""
-            rows.append(
-                f"  ply {m.get('ply')}: {m.get('move_san')} (loss {_fmt_loss(m)}cp, "
-                f"fáze={m.get('phase')}, gives_check={m.get('gives_check', False)}, "
-                f"in_check_before={m.get('was_in_check', False)}, "
-                f"tactical={m.get('is_tactical_motif', False)}, motif={m.get('motif_type')}, "
-                f"best={m.get('best_move_san') or '?'}, rank={m.get('played_rank') or '?'}, "
-                f"impact={impact_txt}{missed_txt}, "
-                f"explanation={m.get('explanation') or 'n/a'}, "
-                f"fen={m.get('fen', '')[:60]})"
-            )
-        return "\n".join(rows)
-
-    blunders_list = _move_lines(analysis.get("blunders", []))
-    mistakes_list = _move_lines(analysis.get("mistakes", []))
-    inacc_list = _move_lines(analysis.get("inaccuracies", []))
-    bfs_raw = analysis.get("blunder_fact_sheets", [])
 
     clock_data = analysis.get("clock_data")
     if not isinstance(clock_data, dict) or clock_data.get("status") != "ok":
@@ -606,38 +582,71 @@ async def build_response(
     else:
         clock_text = "clock_data_unavailable"
 
+    # Narrative fact pack: only what a coach would retell, never the raw dump
+    # already visible in the HTML analytical dashboard.
+    top_moments = sorted(
+        flagged,
+        key=lambda m: float(m.get("cp_loss") or 0),
+        reverse=True,
+    )[:3]
+    narrative_moments = []
+    for move in top_moments:
+        ply = int(move.get("ply") or 0)
+        label = f"{max(1, (ply + 1) // 2)}. {move.get('san') or move.get('uci') or '?'}"
+        loss = float(move.get("cp_loss") or 0)
+        narrative_moments.append(
+            {
+                "label": label,
+                "loss_pawns": round(loss / 100, 2),
+                "phase": str(move.get("phase") or "?"),
+                "impact": str(move.get("game_impact") or ""),
+                "best": move.get("best_move_san"),
+            }
+        )
+    phases = {
+        key: value
+        for key, value in (phase_stats or {}).items()
+        if isinstance(value, dict) and (value.get("move_count") or 0) > 0
+    }
+    best_phase = ""
+    if phases:
+        best_key = min(
+            phases,
+            key=lambda key: float(phases[key].get("acpl") or 0),
+        )
+        best_phase = str(best_key)
+    patterns_brief = [
+        f"{p.get('pattern_name') or p.get('pattern_id') or '?'} ({p.get('severity', '?')})"
+        for p in (patterns or [])[:2]
+    ]
+    drill_seed = ""
+    if narrative_moments:
+        first = narrative_moments[0]
+        drill_seed = f"před {first['label']} zkontrolovat {(first.get('best') or 'nejlepší tah')}"
+
+    char_limit_default = 1100 if PINNED_PROVIDER.lower() == "pollinations" else 1600
+    try:
+        char_limit = int(os.environ.get("NARRATIVE_CHAR_LIMIT", char_limit_default))
+    except (TypeError, ValueError):
+        char_limit = char_limit_default
     prompt_data = {
-        "game_id": game_id,
-        "color": detected_color,
-        "depth": depth,
-        "result": game_info.get("result", "?"),
-        "opening": game_info.get("opening", "?"),
-        "acpl": round(analysis.get("total_acpl", 0), 1),
-        "accuracy_warning": _accuracy_warning(flagged) or "none",
-        "rank_unavailable_count": sum(1 for m in flagged if m.get("played_rank") is None),
-        # D48: a stale/pre-alignment cache can publish best_move_san different
-        # from engine_lines[0].san. Disclose the count; never silently hide it.
-        "anchor_divergence_count": sum(
-            1
-            for m in flagged
-            if m.get("best_move_san")
-            and (m.get("engine_lines") or [])
-            and m["best_move_san"] != (m["engine_lines"][0] or {}).get("san")
+        "fact_pack": build_narrative_fact_pack(
+            {
+                "result": game_info.get("result", "?"),
+                "color": detected_color,
+                "opening": game_info.get("opening", "?"),
+                "time_control": game_info.get("time_control", "?"),
+                "acpl": round(analysis.get("total_acpl", 0), 1),
+                "accuracy_warning": _accuracy_warning(flagged) or "none",
+                "what_worked": best_phase,
+                "narrative_moments": narrative_moments,
+                "patterns_brief": patterns_brief,
+                "clock_note": clock_text if clock_text != "clock_data_unavailable" else "",
+                "drill_seed": drill_seed,
+            }
         ),
-        "blunders_count": len(analysis.get("blunders", [])),
-        "mistakes_count": len(analysis.get("mistakes", [])),
-        "inaccuracies_count": len(analysis.get("inaccuracies", [])),
-        "blunders_list": blunders_list or "(žádné)",
-        "mistakes_list": mistakes_list or "(žádné)",
-        "inacc_list": inacc_list or "(žádné)",
-        "phase_breakdown": phase_breakdown,
-        "patterns_json": json.dumps(patterns, ensure_ascii=False, indent=2),
-        "unclassified_json": json.dumps(unclassified, ensure_ascii=False, indent=2),
-        "bfs_json": json.dumps(bfs_raw, ensure_ascii=False, indent=2)[:2000],
-        "time_control": game_info.get("time_control", "?"),
-        "clock_data": clock_text,
-        "player_rating": game_info.get("player_rating", "?"),
-        "opponent_rating": game_info.get("opponent_rating", "?"),
+        "char_limit": char_limit,
+        "retry_note": "",
     }
     prompt = build_prompt(1, prompt_data)
 
@@ -649,7 +658,10 @@ async def build_response(
     t_llm = time.perf_counter()
     if use_llm:
         report, cascade_log, cascade_exhausted, report_source = safe_llm_call(
-            prompt, f"single_game:{game_id}", timeout_s=llm_timeout
+            prompt,
+            f"single_game:{game_id}",
+            timeout_s=llm_timeout,
+            system_prompt=NARRATIVE_SYSTEM_PROMPT,
         )
     else:
         # Offline ETL contract: no provider is contacted. The report is the
@@ -660,8 +672,6 @@ async def build_response(
         cascade_log = [token_log]
         cascade_exhausted = True
         report_source = "deterministic"
-    llm_s = time.perf_counter() - t_llm
-
     # MCP sampling fallback — use IDE's LLM when external APIs are exhausted.
     # `cascade_exhausted` is also True for the deterministic fallback, so a
     # real LLM gets a chance before the deterministic text is final.
@@ -679,6 +689,36 @@ async def build_response(
         except Exception as e:
             log.warning("MCP sampling fallback failed: %s", e)
             cascade_log.append({"provider": "MCP Sampling", "error": str(e)})
+
+    format_violations = validate_narrative_format(report or "", char_limit)
+    if format_violations and report_source not in ("deterministic", "data_dump", "none", None):
+        retry_prompt = build_prompt(
+            1,
+            {
+                **prompt_data,
+                "char_limit": max(600, int(char_limit * 0.65)),
+                "retry_note": (
+                    "Předchozí odpověď porušila kontrakt ("
+                    + ", ".join(format_violations[:3])
+                    + "). Odpověz znovu, výrazně kratší a bez těchto prvků."
+                ),
+            },
+        )
+        retry = safe_llm_call(
+            retry_prompt,
+            f"single_game:{game_id}:retry",
+            timeout_s=max(1.0, llm_timeout / 2),
+            system_prompt=NARRATIVE_SYSTEM_PROMPT,
+        )
+        retry_report, retry_log, _, retry_source = retry
+        cascade_log.extend(retry_log)
+        if retry_report and retry_source not in ("deterministic", "data_dump", "none", None):
+            retry_violations = validate_narrative_format(retry_report, char_limit)
+            if len(retry_violations) < len(format_violations):
+                report = retry_report
+                report_source = retry_source
+                format_violations = retry_violations
+    llm_s = time.perf_counter() - t_llm
 
     llm_ok = report_source not in ("deterministic", "data_dump", "none", None)
     source_label = (
@@ -792,6 +832,8 @@ async def build_response(
     # 2.4: one reason string feeds both `llm.reason` (legacy) and `pipeline`
     # (new), so an offline ETL run can never be labelled as a failed analysis.
     llm_reason = "ok" if llm_ok else ("llm_disabled" if not use_llm else "all_providers_failed")
+    if llm_ok and format_violations:
+        llm_reason = "format_warning"
     response = {
         "schema_version": SCHEMA_VERSION,
         "game_id": game_id,
@@ -834,6 +876,8 @@ async def build_response(
             "configured_providers": llm_status.get("total_configured", 0),
             "timeout_s": round(llm_timeout, 3),
             "tokens": tokens,
+            "format_valid": not format_violations,
+            "format_violations": format_violations,
         },
         "report": report_text,
         "report_meta": {

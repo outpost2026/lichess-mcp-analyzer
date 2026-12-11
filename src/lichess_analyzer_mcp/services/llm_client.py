@@ -253,6 +253,25 @@ Write in Czech."""
 )
 
 
+NARRATIVE_SYSTEM_PROMPT = (
+    DBCL_GUARD
+    + """You rewrite verified single-game chess facts into a short human coaching
+narrative in Czech. You are a master coach, not a data reporter.
+
+Never output fields, FEN, centipawns, ply numbers, legal moves, engine lines,
+confidence/support numbers, [DATA]/[IM] labels, tables, or technical jargon.
+Use at most three numbers in the whole answer; prefer plain words.
+The user has the full deterministic dashboard next to this text — add story,
+priority and one concrete habit, never a second data dump.
+Respond with exactly four short sections in this order:
+## Co se stalo
+## Klíčový moment
+## Co se povedlo
+## Do další hry
+Output ONLY the report itself, no reasoning."""
+)
+
+
 def build_coaching_prompt(
     username: str,
     games_analyzed: int,

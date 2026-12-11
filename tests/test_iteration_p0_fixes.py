@@ -11,7 +11,7 @@ PGN_WITH_CLOCK = """[TimeControl "600+0"]
 def test_prompt_does_not_reference_unpublished_win_prob():
     template = prompt_builder.PROMPT_TEMPLATES[1]
     assert "win_prob_delta" not in template
-    assert "game_impact" in template
+    assert "{fact_pack}" in template and "## Klíčový moment" in template
 
 
 def test_deterministic_report_does_not_reference_unpublished_win_prob():

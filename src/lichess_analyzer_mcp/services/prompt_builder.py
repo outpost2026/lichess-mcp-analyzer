@@ -5,54 +5,29 @@ Python string templates with {placeholder} for pipeline data.
 """
 
 PROMPT_TEMPLATES: dict[int, str] = {
-    1: """Vytvoř coaching report pro hru {game_id}.
+    1: """Vytvoř narativní koučinkový rozbor šachové partie.
 
-K DISPOZICI:
-- Výsledek: {result}, barva: {color}, zahájení: {opening}
-- Time control: {time_control}, Rating: {player_rating} vs {opponent_rating}
-- Časová data (PGN %clk): {clock_data}
-- Celková ACPL: {acpl}
-- Accuracy warning: {accuracy_warning}
-- Rank unavailable: {rank_unavailable_count} z flagů
-- Anchor divergence: {anchor_divergence_count} z flagů
-- Počet chyb: {blunders_count} blunderů, {mistakes_count} chyb, {inaccuracies_count} nepřesností
-- Blundry (s detaily): {blunders_list}
-- Chyby (s detaily): {mistakes_list}
-- Nepřesnosti: {inacc_list}
-- Fázový breakdown: {phase_breakdown}
-- Pattern detection: {patterns_json}
-- Nezařazené chyby (bez patternu, s důvodem): {unclassified_json}
-- BlunderFactSheet podrobnosti: {bfs_json}
+OVĚŘENÁ FAKTA (pouze z deterministické vrstvy):
+{fact_pack}
+
+LIMIT: odpověď má nejvýše {char_limit} znaků.
+{retry_note}
 
 PRAVIDLA:
-1. KAŽDÉ konkrétní tvrzení o tahu, cp_loss, eval, FEN, patternu MUSÍ být ověřeno z dat výše.
-2. Pokud tool nevrátí affected_games pro pattern — neuváděj konkrétní game_id.
-3. Pokud nemáš data — NEVYMÝŠLEJ. Nahraď obecným popisem.
-4. [DATA] a [IM] oddělené sekce.
-5. KAŽDÝ blunder/mistake MUSÍ být klasifikován jako taktický, poziční, nebo `insufficient_evidence` — použij FEN, motif, check, engine lines. Když data nedávají důkaz, použij `insufficient_evidence`; nehádej.
-6. Chybu uvedenou v Nezařazené označ jako nezařazenou a cituj její reason; nevymýšlej mechanismus.
-7. Time trouble jen z parsovaných clock dat (`%clk`). Pokud clock data nejsou, napiš `clock_data_unavailable`; time control je kontext, ne důkaz.
+1. Použij výhradně fakta výše. Neuváděj FEN, cp, ply, engine_lines, board_state,
+   legal_moves, hodnoty `confidence/support`, žádné field názvy ani [DATA]/[IM].
+2. Neopakuj čísla a detaily, které jsou zřetelné z vizualizace v HTML.
+3. Piš jako zkušený šachový trenér: srozumitelně, stručně, s jedním jasným
+   příběhem hry. Žádné tabulky, odrážkové výčty Detailů ani technické štítky.
+4. Když chybí mechanismus chyby, řekni to jednou větou a pokračuj dál.
+5. Nikdy nepoužij „vždy“ ani „nikdy“. Patterny jsou hypotézy, ne zákony.
+6. Output ONLY the final report, in Czech, no reasoning or meta-commentary.
 
-STRUKTURA:
-[DATA] Základní info: výsledek, barva, zahájení, celková ACPL, accuracy %
-[DATA] Fazovy breakdown:
-  - Opening: ACPL, hlavní chyby
-  - Middlegame: ACPL, kritické momenty
-  - Endgame: ACPL, konverze/obrana
-[DATA] Error klasifikace:
-  - Blunders: každý s ply, SAN, cp_loss, fází, FEN, motif, check, zda je taktický/poziční
-  - Mistakes: každý s ply, SAN, cp_loss, fází, motivem
-  - Inaccuracies: počet + přehled
-[DATA] Pattern detection výsledky pro tuto hru
-[DATA] BlunderFactSheet: engine_lines top3, legal_moves, board_state pro každý blunder
-
-[IM] Heisman-style error analýza:
-  - Která chyba byla nejkritičtější (dle game_impact a cp_loss v flags/decisive_moves)
-  - Taktická, poziční, nebo `insufficient_evidence`? (ODŮVODNI z FEN/motif/check/engine lines)
-  - Time trouble? Pouze z parsovaných clock dat (`%clk`); bez nich `clock_data_unavailable`
-[IM] Tři věci co hráč udělal dobře
-[IM] Jedna věc na zlepšení do příště
-[IM] Tréninková doporučení (specifická pro nalezené chyby)""",
+STRUKTURA (přesně tyto čtyři nadpisy, v tomto pořadí):
+## Co se stalo
+## Klíčový moment
+## Co se povedlo
+## Do další hry""",
     2: """Vytvoř cross-game pattern analysis pro {N} her hráče.
 
 K DISPOZICI:
@@ -224,3 +199,62 @@ STRUKTURA:
 
 def build_prompt(template_id: int, data: dict) -> str:
     return PROMPT_TEMPLATES[template_id].format(**data)
+
+
+IMPACT_TEXT = {
+    "equal_to_losing": "vyrovnaná pozice se zhroutila",
+    "winning_to_equal": "výhoda se vytratila",
+    "winning_to_losing": "výhoda se změnila v prohru",
+    "losing_to_mate": "pozice se přiblížila matu",
+    "winning_to_winning": "výhoda zůstala",
+    "equal_to_equal": "rovnováha zůstala",
+    "losing_to_losing": "bez zásadního dopadu na výsledek",
+}
+
+
+def build_narrative_fact_pack(data: dict) -> str:
+    """Small, normalised fact pack for single-game narrative generation.
+
+    Deliberately omits FEN, PV, legal moves, raw flags and detector numbers —
+    those are already visible in the HTML analytical dashboard.
+    """
+    lines = [
+        f"Výsledek: {data.get('result', '?')}.",
+        f"Hráč: {data.get('color', '?')}. Zahájení: {data.get('opening', '?')}.",
+        f"Časová kontrola: {data.get('time_control', '?')}.",
+    ]
+    warning = str(data.get("accuracy_warning") or "none")
+    if "mate_level_outlier" in warning:
+        lines.append("ACPL je zkreslena matovou odchylkou — nepoužívej ji jako míru úrovně hry.")
+    else:
+        lines.append(f"ACPL: {data.get('acpl', '?')} (míra ztrát, ne známka).")
+
+    if data.get("what_worked"):
+        lines.append(f"Nejpevnější část: {data['what_worked']}.")
+
+    moments = data.get("narrative_moments") or []
+    if moments:
+        lines.append("Klíčové momenty:")
+        for item in moments[:3]:
+            loss = item.get("loss_pawns")
+            loss_text = f"{loss} pěšců" if loss is not None else "ztráta neuvedena"
+            impact = IMPACT_TEXT.get(str(item.get("impact") or ""), "dopad nelze jednoznačně určit")
+            best = item.get("best")
+            lines.append(
+                f"- {item.get('label', '?')}: {loss_text}, fáze {item.get('phase', '?')}, "
+                f"{impact}" + (f", lepší {best}" if best else "")
+            )
+
+    patterns = data.get("patterns_brief") or []
+    if patterns:
+        lines.append(
+            "Hypotézy z detektoru (ne potvrzené návyky): "
+            + "; ".join(str(p) for p in patterns[:2])
+            + "."
+        )
+
+    if data.get("clock_note"):
+        lines.append(f"Čas: {data['clock_note']}.")
+    if data.get("drill_seed"):
+        lines.append(f"Námět do tréninku: {data['drill_seed']}.")
+    return "\n".join(lines)

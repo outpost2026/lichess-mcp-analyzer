@@ -202,3 +202,46 @@ def has_unsupported_claims(text: str, bfs_list: list[BlunderFactSheet]) -> bool:
 
 def extract_unsupported_claims(text: str, bfs_list: list[BlunderFactSheet]) -> list[dict]:
     return [r.to_dict() for r in validate_narrative(text, bfs_list) if not r.passed]
+
+
+FORMAT_FORBIDDEN = (
+    "[DATA]",
+    "[IM]",
+    "FEN",
+    "cp",
+    "ply",
+    "insufficient_evidence",
+    "engine_lines",
+    "legal_moves",
+    "board_state",
+    "support",
+    "confidence",
+    "clock_data_unavailable",
+)
+
+
+def validate_narrative_format(text: str, max_chars: int = 1200) -> list[str]:
+    """Check the editorial contract, not chess truth."""
+    problems: list[str] = []
+    body = (text or "").strip()
+    if not body:
+        return ["empty"]
+    if len(body) > max_chars:
+        problems.append(f"too_long:{len(body)}")
+    lowered = body.lower()
+    for token in FORMAT_FORBIDDEN:
+        needle = token.lower()
+        pattern = (
+            rf"(?<![a-z0-9]){re.escape(needle)}(?![a-z0-9])"
+            if needle.replace("_", "").isalnum()
+            else re.escape(needle)
+        )
+        if re.search(pattern, lowered):
+            problems.append(f"forbidden:{token}")
+    required = ("## Co se stalo", "## Klíčový moment", "## Co se povedlo", "## Do další hry")
+    for heading in required:
+        if heading not in body:
+            problems.append(f"missing:{heading}")
+    if body and body[-1] not in ".!?":
+        problems.append("truncated")
+    return problems

@@ -199,6 +199,16 @@ se nikdy nepoužije jako narativ.
 Reasoning-only modely (`lightning`, `nano-omni`, `super-vl`, `minimax`, `inkling-mini`)
 vracejí prázdné `content`; pipeline je označí `reasoning_exhausted`.
 
+### Narativní kontrakt
+
+Single-game report už není výpis dat. LLM dostává malý **fact pack** (výsledek,
+barva, zahájení, normalizovaná ACPL, 3 klíčové momenty s lepším tahem, nejpevnější
+fáze, max 2 pattern hypotézy, jeden drill) a vrací přesně čtyři krátké sekce:
+**Co se stalo / Klíčový moment / Co se povedlo / Do další hry**. Bez FEN, cp, ply,
+engine lines, `[DATA]`/`[IM]` a bez opakování čísel z HTML dashboardu. Limit je
+1 100 znaků pro Pollinations, 1 600 pro ostatní; `validate_narrative_format`
+kontroluje kontrakt a při porušení následuje jeden krátší retry.
+
 ### API klíče (volitelné)
 
 Klíče se čtou výhradně z prostředí; `.env` se v pipeline nečte (kromě `LICHESS_TOKEN`
