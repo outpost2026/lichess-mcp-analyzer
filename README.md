@@ -34,7 +34,7 @@ lichess-analyzer-mcp (Python FastMCP)
        +--- Pattern detector -------------- kompresní model (Mikolov)
        +--- BlunderFactSheet -------------- DBCL Phase 2 (context window, engine_lines, pattern_matches)
        +--- Narrative validator ----------- LLM hallucination guard (5 claim categories)
-       +--- LLM reasoning (cascade) ------- NVIDIA / Cerebras / DeepSeek V4 Flash
+       +--- LLM reasoning (cascade) ------- NVIDIA / Groq / Gemini / Cerebras / DeepSeek / Pollinations
        +--- SM-2-like engine -------------- spaced repetition
        +--- KB writer --------------------- B2B-Knowledge-Base
        +--- MD reporter ------------------- data/reports/ (gitignored)
@@ -155,19 +155,24 @@ Pipeline data (patterns + weakness)
        |
        v LLM cascade (první úspěšný vyhrává)
        |
-       +--- NVIDIA (free) ............ nemotron-3-super-120b
-       +--- Cerebras (free) .......... gpt-oss-120b
-       +--- DeepSeek V4 Flash ($) .... deepseek-v4-flash ($0.14/$0.28 per 1M tok)
+       +--- NVIDIA .......... nvidia/nemotron-3.5-bolt-e4b
+       +--- Groq ............ openai/gpt-oss-120b
+       +--- Gemini .......... gemini-3.5-flash-lite
+       +--- Cerebras ........ gpt-oss-120b
+       +--- DeepSeek V4 ..... deepseek-v4-flash
+       +--- Pollinations .... openai (keyless, poslední záchrana)
        |
        v generate_md_report()
        |
        v data/reports/coaching_report_{user}_{ts}.md (gitignored)
 ```
 
-Přepíná se env var `DEFAULT_PROVIDER`:
-- `""` (nezadáno) → NVIDIA → Cerebras → DS V4 Flash
-- `cerebras` → Cerebras → NVIDIA → DS V4 Flash
-- `deepseek` → DeepSeek V4 Flash → NVIDIA → Cerebras
+`LLM_PROVIDER` pinuje výběr: výchozí hodnota je `Pollinations` (keyless).
+Chcete-li kaskádu, nastavte `LLM_PROVIDER=""`. První provider dostane celý
+časový budget (ne `timeout / počet providerů`); vyčerpaný budget je v
+`cascade_log` označen jako `budget_exhausted`. Modely s reasoningem, které
+vrátí prázdné `content`, jsou označeny `reasoning_exhausted` a chain-of-thought
+se nikdy nepoužije jako narativ.
 
 ### Pipeline mode
 
@@ -179,25 +184,35 @@ Přepíná se env var `DEFAULT_PROVIDER`:
 | `mono` | rychlá analýza | 1 LLM call, raw data v promptu |
 | `incremental` | stovky her, PGN import | per-game LLM cache + agregace se sumárii |
 
-### Porovnání providerů (5 her, stejná data)
+### Provider matice (měřeno 2026-12-11)
 
-| Provider | Model | Tokens | Latence | Cena/5her | SNR |
-|----------|-------|--------|---------|-----------|-----|
-| NVIDIA | nemotron-3-super-120b-a12b | 2 597 | 17s | $0.000 | 57% |
-| Cerebras | gpt-oss-120b | 2 677 | - | $0.000 | 54% |
-| DeepSeek V4 Flash | deepseek-v4-flash | 3 876 | 31s | $0.001 | **93%** |
+| Provider | Model | Latence | Výsledek |
+|---|---|---:|---|
+| NVIDIA | `nemotron-3.5-bolt-e4b` | 9,6–11,8 s | 200, čeština OK, nejlepší poměr pro `fast` |
+| NVIDIA | `nemotron-3-ultra-550b-a55b` | 84,6 s | 3 992 tok, jen `deep` s velkým budgetem |
+| Pollinations | `openai` (keyless) | ~9 s | demo `C3McQZqb`: `llm.status=ok`, 3 526 znaků |
+| Groq | `openai/gpt-oss-120b` | docs ~500 t/s | model ID potvrzen v dokumentaci, účet netestován |
+| Gemini | `gemini-3.5-flash-lite` | – | OpenAI-kompatibilní, ID ověřit přes `/v1/models` |
+| Cerebras / DeepSeek | – | – | 402 (vyčerpaný kredit) |
+| NVIDIA (starý) | `nemotron-3-super-120b-a12b` | – | 410 Gone, EOL 2026-10-03 |
 
-SNR = sémantická věrnost vůči vstupním datům (konfidence %, phase ACPL, žádné inventované patterny).
+Reasoning-only modely (`lightning`, `nano-omni`, `super-vl`, `minimax`, `inkling-mini`)
+vracejí prázdné `content`; pipeline je označí `reasoning_exhausted`.
 
 ### API klíče (volitelné)
 
-Do `.env` (všechny jsou free kromě DeepSeek):
+Klíče se čtou výhradně z prostředí; `.env` se v pipeline nečte (kromě `LICHESS_TOKEN`
+v lichess_clientu):
 ```
 NVIDIA_API_KEY=nvapi-...
+GROQ_API_KEY=gsk_...
+GEMINI_API_KEY=...
 CEREBRAS_API_KEY=csk-...
-DEEPSEEK_API_KEY=sk-...       # společný pro DS Chat i V4 Flash
-LLM_MAX_TOKENS=4000            # default 2000, pro plný report 4000
+DEEPSEEK_API_KEY=sk-...
+LLM_PROVIDER=Pollinations     # nebo NVIDIA / Groq / Gemini / ...
+LLM_MAX_TOKENS=5000
 ```
+Pollinations je keyless a funguje i bez nastaveného klíče.
 
 
 ## Rychlý start
@@ -430,7 +445,7 @@ lichess-analyzer-mcp/
 | Šachový engine | chess>=1.11.0 (python-chess) + Stockfish 18 BMI2 |
 | Spaced repetition | SM-2-like (FSRS vyžaduje samostatnou implementaci a migraci stavu) |
 | HTTP / LLM API | httpx>=0.28.0 |
-| LLM providers | NVIDIA (nemotron-3), Cerebras (gpt-oss), DeepSeek (deepseek-v4-flash) |
+| LLM providers | NVIDIA / Groq / Gemini / Cerebras / DeepSeek / Pollinations (keyless) |
 | Dokuments | python-docx>=1.2.0 |
 | Persistence | B2B-Knowledge-Base (JSON + Markdown) |
 | Testování | pytest 8+, pytest-cov, mypy |

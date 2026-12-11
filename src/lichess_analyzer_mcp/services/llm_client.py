@@ -5,8 +5,9 @@ into human-readable coaching analysis. Never invents evidence — only
 interprets existing data. Falls back to raw data dump when LLM unavailable.
 
 Supports multiple LLM providers with cascade fallback.
-Cascade order: NVIDIA (free) -> Cerebras (free) -> DeepSeek V4 Flash (paid).
-DeepSeek Chat je zakázán — příliš drahý ($0.27/$1.10 per 1M toků).
+Cascade order can be pinned with LLM_PROVIDER; otherwise it is:
+NVIDIA -> Groq -> Gemini -> Cerebras -> DeepSeek -> Pollinations (keyless).
+Cerebras/DeepSeek may be depleted; Pollinations is the zero-signup last resort.
 Token usage is tracked per call.
 """
 
@@ -16,13 +17,27 @@ from typing import Any, Optional
 # ── Provider cascade configuration ────────────────────────────────────────
 # Order matters: first provider with valid API key is tried first.
 
-PROVIDERS = [
+PROVIDERS: list[dict[str, Any]] = [
     {
         "name": "NVIDIA",
         "api_key_var": "NVIDIA_API_KEY",
         "model_var": "NVIDIA_MODEL",
-        "default_model": "nvidia/nemotron-3-super-120b-a12b",
+        "default_model": "nvidia/nemotron-3.5-bolt-e4b",
         "base_url": "https://integrate.api.nvidia.com/v1",
+    },
+    {
+        "name": "Groq",
+        "api_key_var": "GROQ_API_KEY",
+        "model_var": "GROQ_MODEL",
+        "default_model": "openai/gpt-oss-120b",
+        "base_url": "https://api.groq.com/openai/v1",
+    },
+    {
+        "name": "Gemini",
+        "api_key_var": "GEMINI_API_KEY",
+        "model_var": "GEMINI_MODEL",
+        "default_model": "gemini-3.5-flash-lite",
+        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
     },
     {
         "name": "Cerebras",
@@ -38,7 +53,17 @@ PROVIDERS = [
         "default_model": "deepseek-v4-flash",
         "base_url": "https://api.deepseek.com/v1",
     },
+    {
+        "name": "Pollinations",
+        "api_key_var": "POLLINATIONS_API_KEY",
+        "model_var": "POLLINATIONS_MODEL",
+        "default_model": "openai",
+        "base_url": "https://text.pollinations.ai/openai",
+        "keyless": True,
+    },
 ]
+
+PINNED_PROVIDER = os.environ.get("LLM_PROVIDER", "Pollinations").strip()
 
 LLM_MAX_TOKENS = int(os.environ.get("LLM_MAX_TOKENS", "5000"))
 LLM_TEMPERATURE = float(os.environ.get("LLM_TEMPERATURE", "0.0"))
@@ -49,18 +74,28 @@ def list_available_providers() -> list[dict]:
     available = []
     for prov in PROVIDERS:
         key = os.environ.get(prov["api_key_var"], "")
-        if key:
+        if key or prov.get("keyless"):
             model = os.environ.get(prov["model_var"], prov["default_model"])
-            available.append({"provider": prov["name"], "model": model, "key_set": True})
+            available.append(
+                {
+                    "provider": prov["name"],
+                    "model": model,
+                    "key_set": bool(key),
+                    "keyless": bool(prov.get("keyless")),
+                }
+            )
     return available
 
 
 # Provider pricing (USD per 1M tokens) for cost estimation
 PROVIDER_PRICING = {
     "NVIDIA": {"input": 0.0, "output": 0.0},  # free tier
+    "Groq": {"input": 0.33, "output": 0.71},  # docs 2026-12-11, not free
+    "Gemini": {"input": 0.0, "output": 0.0},  # free tier, verify per account
     "Cerebras": {"input": 0.0, "output": 0.0},  # free tier
     "DeepSeek Chat": {"input": 0.27, "output": 1.10},
     "DeepSeek V4 Flash": {"input": 0.14, "output": 0.28},
+    "Pollinations": {"input": 0.0, "output": 0.0},  # keyless endpoint
 }
 
 
@@ -78,6 +113,7 @@ def _call_llm(
     import httpx
 
     api_key = os.environ.get(provider_config["api_key_var"], "")
+    keyless = bool(provider_config.get("keyless"))
     model = os.environ.get(provider_config["model_var"], provider_config["default_model"])
     base_url = provider_config["base_url"]
     provider_name = provider_config["name"]
@@ -88,9 +124,10 @@ def _call_llm(
         "model": model,
         "input_chars": len(user_prompt) + len(system_prompt),
         "error": None,
+        "keyless": keyless,
     }
 
-    if not api_key:
+    if not api_key and not keyless:
         token_log["error"] = "No API key configured"
         return None, token_log
 
@@ -104,10 +141,9 @@ def _call_llm(
         "temperature": LLM_TEMPERATURE,
     }
 
-    headers = {
-        "Authorization": f"Bearer {api_key}",
-        "Content-Type": "application/json",
-    }
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
 
     estimated_input_tokens = len((system_prompt + user_prompt).encode()) // 4
     token_log["estimated_input_tokens"] = estimated_input_tokens
@@ -139,17 +175,19 @@ def _call_llm(
             token_log["prompt_tokens"] = usage.get("prompt_tokens", 0)
             token_log["completion_tokens"] = usage.get("completion_tokens", 0)
             token_log["total_tokens"] = usage.get("total_tokens", 0)
+            details = usage.get("completion_tokens_details", {}) or {}
+            reasoning_tokens = details.get("reasoning_tokens", 0) or 0
+            if reasoning_tokens:
+                token_log["reasoning_tokens"] = reasoning_tokens
 
         content = None
         if "choices" in data and len(data["choices"]) > 0:
             msg = data["choices"][0]["message"]
-            # Use only 'content' — 'reasoning' is internal chain-of-thought, not coaching report (GT: reasoning leak)
+            # Never use 'reasoning' as report content (chain-of-thought leak).
             content = msg.get("content")
-            # Fallback to reasoning only if content is truly absent (not just empty)
-            if content is None:
-                content = msg.get("reasoning")
-                if content is not None:
-                    token_log["reasoning_fallback"] = True
+            if not (content and content.strip()) and token_log.get("reasoning_tokens"):
+                token_log["reasoning_exhausted"] = True
+                token_log["error"] = "Reasoning budget exhausted — empty content"
         elif "content" in data and len(data.get("content", [])) > 0:
             content = data["content"][0]["text"]
         else:
@@ -548,6 +586,7 @@ def get_llm_status() -> dict:
             "model": os.environ.get(p["model_var"], p["default_model"]),
         }
         entry["key_set"] = bool(os.environ.get(p["api_key_var"], ""))
+        entry["keyless"] = bool(p.get("keyless"))
         entry["healthy"] = provider_health.should_attempt(p["name"])
         if p["name"] in health:
             entry["health"] = health[p["name"]]
@@ -555,15 +594,21 @@ def get_llm_status() -> dict:
 
     active = None
     for p in PROVIDERS:
-        if os.environ.get(p["api_key_var"], "") and provider_health.should_attempt(p["name"]):
+        if PINNED_PROVIDER and p["name"].lower() != PINNED_PROVIDER.lower():
+            continue
+        if (
+            os.environ.get(p["api_key_var"], "") or p.get("keyless")
+        ) and provider_health.should_attempt(p["name"]):
             active = p["name"]
             break
 
     mode = os.environ.get("PIPELINE_MODE", "auto")
+    configured = [p for p in PROVIDERS if os.environ.get(p["api_key_var"], "") or p.get("keyless")]
     return {
         "available": available,
-        "total_configured": sum(1 for p in PROVIDERS if os.environ.get(p["api_key_var"], "")),
+        "total_configured": len(configured),
         "active_provider": active,
+        "pinned_provider": PINNED_PROVIDER or None,
         "deterministic_fallback": True,
         "pipeline_mode": mode,
     }

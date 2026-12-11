@@ -8,6 +8,27 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [LLM-FIX] - 2026-12-11
+
+Oprava narrativní LLM vrstvy. Žádná změna versionovaných schémat.
+
+- Model NVIDIA: `nemotron-3-super-120b-a12b` (410 Gone) → `nvidia/nemotron-3.5-bolt-e4b`.
+- `safe_llm_call`: místo `timeout_s / len(configured)` průběžný deadline; první
+  provider dostává celý zbytek budgetu, vyčerpaný = `budget_exhausted`.
+- `config/depth.py`: `fast` 60/10 → 75/25 s (engine 40, io 5, reserve 5).
+- Noví provideri: Groq (`openai/gpt-oss-120b`), Gemini (`gemini-3.5-flash-lite`)
+  a Pollinations (keyless `openai`) jako poslední záchrana. `LLM_PROVIDER` pinuje
+  výběr providera.
+- `reasoning_exhausted`: prázdné `content` s reasoning tokeny se už nepřevádí
+  do narativu; chain-of-thought se nikdy nevrací jako report.
+- Narrativní coaching: výchozí provider **Pollinations keyless** (`LLM_PROVIDER`
+  jej může přepsat); narativ se čte přes `GET /games/{id}/narrative` a zobrazuje
+  v panelu *Narativ hry* s exportem `.md` (odděleně od deterministických čísel).
+- Ověřeno: Pollinations keyless end-to-end na `C3McQZqb` → `status=ok`,
+  `provider=Pollinations`, `pipeline.coaching=llm`, 3 526 znaků, 0 halucinací;
+  keyless PONG probe 200; NVIDIA katalog obsahuje Bolt E4B, starý model chybí.
+- Testy: `tests/test_llm_pipeline_fix.py` 4/4, celkem pytest 653.
+
 ## [ADDON-14] - 2026-12-11
 
 Druhý cross audit (V1-V9, U10, U13). Extension `0.2.11`, bridge `0.3.2`.

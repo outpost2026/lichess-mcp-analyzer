@@ -1293,6 +1293,7 @@ async function render(data) {
   await renderTally();
   renderSwings(data);
   renderAggregates();
+  await loadNarrative(data.game?.id || gameId);
 }
 
 async function load(refresh) {
@@ -1355,6 +1356,34 @@ $("speed").addEventListener("change", async (event) => {
   await renderTally();
   renderAggregates();
 });
+
+async function loadNarrative(id) {
+  if (!id) return;
+  try {
+    const response = await chrome.runtime.sendMessage({
+      type: "narrative",
+      gameId: id,
+    });
+    if (!response?.ok || !response.data?.report) return;
+    const data = response.data;
+    $("narrative").hidden = false;
+    $("narrative-text").textContent = data.report;
+    $("narrative-meta").textContent =
+      `${data.provider || "neznámý provider"} · ${data.chars || 0} znaků` +
+      (data.status ? ` · ${data.status}` : "");
+    $("narrative-export").onclick = () => {
+      const blob = new Blob([data.report], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `analýza_${id}.md`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+  } catch (error) {
+    // Narrative is optional; the deterministic dashboard stays usable.
+  }
+}
 
 function applyBoardSize(size) {
   const value = Math.max(240, Math.min(520, Number(size) || 320));

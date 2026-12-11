@@ -184,6 +184,44 @@ def find_existing(
     return max(hits, key=os.path.getmtime)
 
 
+def find_narrative(reports_dir: str, game_id: str) -> dict[str, Any] | None:
+    """Newest narrative report for a game, or None."""
+    if not os.path.isdir(reports_dir):
+        return None
+    prefix = f"single_game_{game_id}_"
+    hits = [
+        os.path.join(reports_dir, name)
+        for name in os.listdir(reports_dir)
+        if name.startswith(prefix) and name.endswith(".json")
+    ]
+    for path in sorted(hits, key=os.path.getmtime, reverse=True):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(doc, dict):
+            continue
+        if "detailed" in doc:
+            detailed = doc["detailed"]
+        elif "white" in doc and isinstance(doc["white"], dict):
+            detailed = doc["white"].get("detailed") or {}
+        else:
+            detailed = doc
+        text = (detailed.get("report") or "").strip()
+        if not text:
+            continue
+        llm = detailed.get("llm") or {}
+        return {
+            "file": os.path.basename(path),
+            "report": text,
+            "chars": len(text),
+            "provider": llm.get("provider"),
+            "status": llm.get("status"),
+        }
+    return None
+
+
 # --------------------------------------------------------------------------- #
 # card: the handful of numbers the panel shows right after a run
 # --------------------------------------------------------------------------- #
@@ -785,6 +823,21 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 200,
                 {"state": job["state"], "result": job["result"], "error": job["error"]},
             )
+            return
+
+        if path.startswith("/games/") and path.endswith("/narrative"):
+            if not self._token_ok(query):
+                self._json(401, {"error": "unauthorized"})
+                return
+            game_id = path[len("/games/") : -len("/narrative")].strip("/")
+            if not GAME_ID_RE.match(game_id):
+                self._json(400, {"error": "invalid_game_id", "detail": "expected 8 alphanumerics"})
+                return
+            narrative = find_narrative(self.server.reports_dir, game_id)
+            if narrative is None:
+                self._json(404, {"error": "narrative_not_found"})
+                return
+            self._json(200, narrative)
             return
 
         if path.startswith("/games/") and path.endswith("/timeline"):

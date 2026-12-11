@@ -7,6 +7,7 @@ Each collector:
 """
 
 import os
+import time
 
 from lichess_analyzer_mcp.config.depth import DEPTH_DEFAULTS
 from lichess_analyzer_mcp.services.color_contract import (
@@ -287,20 +288,20 @@ def safe_llm_call(
     from lichess_analyzer_mcp.services import provider_health
     from lichess_analyzer_mcp.services.llm_client import (
         PROVIDERS,
+        PINNED_PROVIDER,
         COACHING_SYSTEM_PROMPT,
         _call_llm,
     )
 
     cascade_log: list[dict] = []
-    configured = [p for p in PROVIDERS if os.environ.get(p["api_key_var"], "")]
-    per_provider_timeout = None
-    if timeout_s is not None and configured:
-        per_provider_timeout = max(1.0, float(timeout_s) / len(configured))
+    deadline = time.monotonic() + float(timeout_s) if timeout_s is not None else None
 
     for prov_cfg in PROVIDERS:
         name = prov_cfg["name"]
+        if PINNED_PROVIDER and name.lower() != PINNED_PROVIDER.lower():
+            continue
         api_key = os.environ.get(prov_cfg["api_key_var"], "")
-        if not api_key:
+        if not api_key and not prov_cfg.get("keyless"):
             cascade_log.append(
                 {
                     "provider": name,
@@ -319,9 +320,26 @@ def safe_llm_call(
                 }
             )
             continue
+        if deadline is not None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                cascade_log.append(
+                    {
+                        "provider": name,
+                        "skipped": True,
+                        "error": "Budget exhausted (deadline reached)",
+                        "budget_exhausted": True,
+                    }
+                )
+                continue
+            provider_timeout = max(1.0, remaining)
+        else:
+            provider_timeout = None
         content, token_log = _call_llm(
-            COACHING_SYSTEM_PROMPT, prompt, prov_cfg, timeout_s=per_provider_timeout
+            COACHING_SYSTEM_PROMPT, prompt, prov_cfg, timeout_s=provider_timeout
         )
+        if token_log.get("reasoning_exhausted"):
+            token_log["error"] = "Reasoning budget exhausted (empty content)"
         provider_health.record_result(name, token_log.get("http_status"), token_log.get("error"))
         cascade_log.append(token_log)
         if _is_valid_coaching_content(content):

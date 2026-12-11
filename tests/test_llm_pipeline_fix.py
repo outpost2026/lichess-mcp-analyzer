@@ -1,0 +1,132 @@
+"""Regression tests for the LLM coaching pipeline fix (2026-12-11)."""
+
+from __future__ import annotations
+
+from lichess_analyzer_mcp.config.depth import BUDGETS
+from lichess_analyzer_mcp.services import coaching_base, llm_client, provider_health
+
+
+def test_default_model_and_fast_budget():
+    nvidia = next(p for p in llm_client.PROVIDERS if p["name"] == "NVIDIA")
+    assert nvidia["default_model"] == "nvidia/nemotron-3.5-bolt-e4b"
+    assert BUDGETS["fast"]["llm_s"] == 25.0
+    assert BUDGETS["fast"]["total_s"] == 75.0
+    assert (
+        BUDGETS["fast"]["engine_s"]
+        + BUDGETS["fast"]["llm_s"]
+        + BUDGETS["fast"]["io_s"]
+        + BUDGETS["fast"]["reserve_s"]
+        == BUDGETS["fast"]["total_s"]
+    )
+
+
+def test_default_provider_is_keyless_pollinations(monkeypatch):
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    assert llm_client.get_llm_status()["pinned_provider"] == "Pollinations"
+
+
+def test_deadline_split_gives_first_provider_full_budget(monkeypatch):
+    calls = []
+    providers = [
+        {
+            "name": "FakeA",
+            "api_key_var": "FAKE_A_KEY",
+            "model_var": "FAKE_A_MODEL",
+            "default_model": "a",
+            "base_url": "https://example.invalid/v1",
+        },
+        {
+            "name": "FakeB",
+            "api_key_var": "FAKE_B_KEY",
+            "model_var": "FAKE_B_MODEL",
+            "default_model": "b",
+            "base_url": "https://example.invalid/v1",
+        },
+    ]
+    monkeypatch.setenv("FAKE_A_KEY", "x")
+    monkeypatch.setenv("FAKE_B_KEY", "y")
+    monkeypatch.setenv("LLM_PROVIDER", "")
+    monkeypatch.setattr(llm_client, "PINNED_PROVIDER", "")
+
+    def fake_call(system, user, cfg, timeout_s=None):
+        calls.append((cfg["name"], timeout_s))
+        return "A" * 120, {"provider": cfg["name"], "error": None}
+
+    monkeypatch.setattr(llm_client, "PROVIDERS", providers)
+    monkeypatch.setattr(llm_client, "_call_llm", fake_call)
+    monkeypatch.setattr(provider_health, "should_attempt", lambda name: True)
+    monkeypatch.setattr(provider_health, "record_result", lambda *a, **k: None)
+
+    report, log, exhausted, source = coaching_base.safe_llm_call("prompt", timeout_s=10.0)
+    assert source == "FakeA"
+    assert exhausted is False
+    assert calls[0] == ("FakeA", 10.0)
+
+
+class _Response:
+    status_code = 200
+
+    def __init__(self, data):
+        self._data = data
+
+    def json(self):
+        return self._data
+
+    def raise_for_status(self):
+        return None
+
+
+def test_reasoning_exhausted_is_not_leaked_as_content(monkeypatch):
+    captured = {}
+
+    def fake_post(url, headers, json, timeout):
+        captured["headers"] = headers
+        return _Response(
+            {
+                "choices": [
+                    {
+                        "message": {
+                            "content": "",
+                            "reasoning": "SECRET CHAIN OF THOUGHT",
+                        }
+                    }
+                ],
+                "usage": {
+                    "completion_tokens": 1200,
+                    "completion_tokens_details": {"reasoning_tokens": 1200},
+                },
+            }
+        )
+
+    monkeypatch.setattr("httpx.post", fake_post)
+    cfg = {
+        "name": "Pollinations",
+        "api_key_var": "NO_SUCH_KEY",
+        "model_var": "POLLINATIONS_MODEL",
+        "default_model": "openai",
+        "base_url": "https://text.pollinations.ai/openai",
+        "keyless": True,
+    }
+    content, log = llm_client._call_llm("system", "user", cfg, timeout_s=5.0)
+    assert content in (None, "")
+    assert log["reasoning_exhausted"] is True
+    assert "Authorization" not in captured["headers"]
+
+
+def test_pinned_provider_is_exposed_and_limits_cascade(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    monkeypatch.setenv("NVIDIA_API_KEY", "x")
+    monkeypatch.setenv("GROQ_API_KEY", "y")
+    monkeypatch.setattr(provider_health, "should_attempt", lambda name: True)
+    monkeypatch.setattr(provider_health, "record_result", lambda *a, **k: None)
+    seen = []
+
+    def fake_call(system, user, cfg, timeout_s=None):
+        seen.append(cfg["name"])
+        return "A" * 120, {"provider": cfg["name"], "error": None}
+
+    monkeypatch.setattr(llm_client, "_call_llm", fake_call)
+    monkeypatch.setattr(llm_client, "PINNED_PROVIDER", "groq")
+    coaching_base.safe_llm_call("prompt", timeout_s=10.0)
+    assert seen == ["Groq"]
+    assert llm_client.get_llm_status()["pinned_provider"] == "groq"

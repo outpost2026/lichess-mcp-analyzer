@@ -39,9 +39,9 @@ DEPTH_DEFAULTS = {
 # serialization, cache writes and interpreter overhead after the last stage.
 BUDGETS = {
     "fast": {
-        "total_s": 60.0,
+        "total_s": 75.0,
         "engine_s": 40.0,
-        "llm_s": 10.0,
+        "llm_s": 25.0,
         "io_s": 5.0,
         "reserve_s": 5.0,
     },

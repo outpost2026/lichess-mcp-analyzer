@@ -225,6 +225,26 @@
       }
 
       /* ---- panels ---- */
+      .narrative-text {
+        margin: 0;
+        padding: 10px 12px;
+        border: 1px solid #262626;
+        border-radius: 9px;
+        background: var(--panel-2);
+        color: #d0d0d0;
+        font: 12px/1.6 system-ui, sans-serif;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        max-height: 360px;
+        overflow-y: auto;
+      }
+      .narrative-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 12px;
+        margin-top: 8px;
+      }
       .cross-section {
         margin-top: 14px;
         padding: 12px;
@@ -875,6 +895,18 @@
             <span class="axis-note">stav: + = bílý, − = černý (White POV)</span>
           </div>
           <ol id="errors" class="errors"></ol>
+        </section>
+
+        <section id="narrative" class="panel narrative" hidden>
+          <div class="panel-head">
+            <h2>Narativ hry</h2>
+            <span id="narrative-meta" class="axis-note"></span>
+          </div>
+          <pre id="narrative-text" class="narrative-text"></pre>
+          <div class="narrative-actions">
+            <button id="narrative-export" class="btn" type="button">Export .md</button>
+            <span class="axis-note">Interpretace nad deterministickými daty; čísla zůstávají v koučinkovém dashboardu.</span>
+          </div>
         </section>
 
         <section class="cross-section">

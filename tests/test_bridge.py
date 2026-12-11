@@ -718,6 +718,23 @@ def test_analytics_endpoints(bridge):
     assert games["games"][0]["game_id"] == "abcd1234"
 
 
+def test_narrative_endpoint(bridge):
+    name = "single_game_abcd1234_20261211_120000.json"
+    doc = _payload("abcd1234", "white", True)
+    doc["detailed"]["report"] = "[DATA] Test narrative"
+    doc["detailed"]["llm"] = {"status": "ok", "provider": "Pollinations"}
+    with open(os.path.join(str(bridge["dir"]), name), "w", encoding="utf-8") as fh:
+        json.dump(doc, fh)
+
+    status, body, _ = call(bridge["base"], "/games/abcd1234/narrative", token=TOKEN)
+    assert status == 200
+    assert body["report"] == "[DATA] Test narrative"
+    assert body["provider"] == "Pollinations"
+
+    status, _, _ = call(bridge["base"], "/games/zzzzzzzz/narrative", token=TOKEN)
+    assert status == 404
+
+
 def test_download_ticket_is_one_shot(bridge):
     name = _write_report(bridge["dir"], "abcd1234")
     status, payload, _ = call(

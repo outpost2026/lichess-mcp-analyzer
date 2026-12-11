@@ -211,10 +211,19 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     jobs: () => jobs(),
     games: () => games(),
     timeline: () => timeline(message),
+    narrative: () =>
+      api(`/games/${encodeURIComponent(message.gameId || "")}/narrative`),
     openReport: () => openReport(message),
     settings: async () => {
-      const { bridgePort, bridgeToken, defaultColor, defaultLlm } = await settings();
-      return { bridgePort, hasToken: Boolean(bridgeToken), defaultColor, defaultLlm };
+      const stored = await settings();
+      return {
+        bridgePort: stored.bridgePort,
+        hasToken: Boolean(stored.bridgeToken),
+        defaultColor: stored.defaultColor,
+        defaultLlm: stored.defaultLlm,
+        autoAnalyze: stored.autoAnalyze,
+        defaultDepth: stored.defaultDepth,
+      };
     },
   };
   const handler = handlers[message?.type];
