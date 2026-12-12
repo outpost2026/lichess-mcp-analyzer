@@ -928,7 +928,7 @@ function drawChart(data) {
   const axis = el("text", {
     x: L,
     y: 22,
-    fill: "#7f7f7f",
+    fill: "#8a8a8a",
     "font-size": 11,
     "letter-spacing": "0.04em",
   });
@@ -949,9 +949,9 @@ function drawChart(data) {
     const label = el("text", {
       x: L - 9,
       y: y(value) + 4,
-      fill: "#7a7a7a",
+      fill: "#8a8a8a",
       "text-anchor": "end",
-      "font-size": 10,
+      "font-size": 11,
     });
     label.textContent = Math.round(value * 100) + " %";
     svg.append(label);
@@ -982,9 +982,9 @@ function drawChart(data) {
     const tick = el("text", {
       x: x(ply),
       y: H - B + 20,
-      fill: "#6f6f6f",
+      fill: "#8a8a8a",
       "text-anchor": "middle",
-      "font-size": 10,
+      "font-size": 11,
     });
     tick.textContent = String(ply / 2);
     svg.append(tick);
@@ -992,9 +992,9 @@ function drawChart(data) {
   const xAxis = el("text", {
     x: W - R,
     y: H - 12,
-    fill: "#5f5f5f",
+    fill: "#8a8a8a",
     "text-anchor": "end",
-    "font-size": 10,
+    "font-size": 11,
   });
   xAxis.textContent = "tah";
   svg.append(xAxis);

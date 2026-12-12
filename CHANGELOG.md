@@ -8,6 +8,21 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [UI-REDESIGN] - 2026-12-12
+
+Implementace Sonnet 5.5 artifacts (`chess\files\`) po kontrole diffů.
+
+- `report.html`: tokeny `--focus`, `--fs-*`, `--sp-*`; `--dim` #757575 → #8a8a8a
+  (4,0 → 5,3:1); 10 px → 11 px u hero KPI, souřadnic, swing side a os; focus
+  ring přes token; `prefers-reduced-motion`.
+- `report.js`: osy a popisky grafu #8a8a8a, SVG font 11.
+- `panel.css`, `popup.html`, `options.html`: focus-visible #8fb8d8, vyšší kontrast
+  disabled tlačítek a close.
+- Návrh `tokens.css` napříč extension **nepřijat** (vyžaduje zásah do
+  manifestu a větší vizuální změnu); sdílené tokeny zůstávají v report.html.
+- Ověřeno: diff 29/9, 7/7, 10/3, 7/1, 6/0; pytest 657, ruff/mypy clean,
+  docs verify PASS; PNG harness 1x i 150 % zoom, 0 chyb v konzoli.
+
 ## [UI-POLISH] - 2026-12-12
 
 Vizuální a sémantický polish analytického HTML.

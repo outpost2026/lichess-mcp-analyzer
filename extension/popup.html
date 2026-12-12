@@ -90,13 +90,19 @@
       }
       button:disabled {
         background: #333;
-        color: #888;
+        color: #a8a8a8;
         cursor: default;
       }
       button.secondary {
         background: #333;
         color: #ddd;
         font-weight: 400;
+      }
+      button:focus-visible,
+      select:focus-visible,
+      input:focus-visible {
+        outline: 2px solid #8fb8d8;
+        outline-offset: 1px;
       }
       #status {
         margin-top: 8px;

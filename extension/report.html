@@ -13,7 +13,7 @@
         --line: #2b2b2b;
         --text: #e8e8e8;
         --muted: #9a9a9a;
-        --dim: #757575;
+        --dim: #8a8a8a;
         --green: #8fd39a;
         --red: #e08a8a;
         --amber: #d8c07a;
@@ -21,6 +21,16 @@
         --berry: #e06a6a;
         --accent: #8fb8d8;
         --surface: #191919;
+        --focus: #8fb8d8;
+        --fs-xs: 11px;
+        --fs-sm: 12px;
+        --fs-md: 13px;
+        --fs-base: 14px;
+        --sp-1: 4px;
+        --sp-2: 8px;
+        --sp-3: 12px;
+        --sp-4: 16px;
+        --sp-5: 24px;
         --shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
       }
       * {
@@ -117,7 +127,7 @@
       }
       .hero-stats span {
         display: block;
-        font-size: 10px;
+        font-size: 11px;
         letter-spacing: 0.05em;
         text-transform: uppercase;
         color: var(--dim);
@@ -267,7 +277,7 @@
         font-size: 12px;
       }
       .toolbar select:focus-visible {
-        outline: 2px solid #3f7a53;
+        outline: 2px solid var(--focus);
         outline-offset: 1px;
       }
 
@@ -382,7 +392,7 @@
         color: var(--green);
       }
       .seg-btn:focus-visible {
-        outline: 2px solid #3f7a53;
+        outline: 2px solid var(--focus);
         outline-offset: 1px;
       }
 
@@ -488,7 +498,7 @@
       .sq .coord {
         position: absolute;
         z-index: 2;
-        font: 10px/1 ui-monospace, Consolas, monospace;
+        font: 11px/1 ui-monospace, Consolas, monospace;
         font-weight: 700;
         pointer-events: none;
       }
@@ -564,7 +574,7 @@
       .swing-side {
         display: block;
         margin-top: 3px;
-        font-size: 10px;
+        font-size: 11px;
         font-weight: 650;
         letter-spacing: 0.04em;
         text-transform: uppercase;
@@ -744,7 +754,7 @@
         background: #161616;
       }
       .errors button:focus-visible {
-        outline: 2px solid #3f7a53;
+        outline: 2px solid var(--focus);
         outline-offset: 1px;
       }
       .errors .ply {
@@ -834,7 +844,7 @@
         background: #303030;
       }
       .btn:focus-visible {
-        outline: 2px solid #3f7a53;
+        outline: 2px solid var(--focus);
         outline-offset: 1px;
       }
       .btn:disabled {
@@ -844,6 +854,16 @@
       }
       [hidden] {
         display: none !important;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          transition-duration: 0.01ms !important;
+          animation-duration: 0.01ms !important;
+          scroll-behavior: auto !important;
+        }
       }
 
       @media (max-width: 980px) {
@@ -861,7 +881,7 @@
           gap: 2px 7px;
         }
         .errors .cls {
-          font-size: 10px;
+          font-size: 11px;
         }
         .legend .note {
           margin-left: 0;
