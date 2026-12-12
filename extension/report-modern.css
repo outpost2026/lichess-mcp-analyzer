@@ -1,0 +1,110 @@
+/* Modernizační vrstva nad inline styly report.html (načítá se po nich).
+   Nemění ID ani strukturu; jen vzhled. NEOVĚŘENO v prohlížeči: viz audit. */
+body {
+  background: var(--lcb-bg);
+  font-family: var(--lcb-font);
+}
+main { max-width: 960px; }
+.panel {
+  margin-top: var(--lcb-sp-4);
+  padding: var(--lcb-sp-4) var(--lcb-sp-5) var(--lcb-sp-5);
+  border: 1px solid var(--lcb-line);
+  border-radius: var(--lcb-r-lg);
+  background: var(--lcb-surface);
+  box-shadow: none;
+}
+.panel-head {
+  align-items: center;
+  margin-bottom: var(--lcb-sp-3);
+  padding-bottom: var(--lcb-sp-2);
+  border-bottom: 1px solid var(--lcb-line);
+}
+.panel-head h2 {
+  font-size: var(--lcb-fs-sm);
+  letter-spacing: 0.08em;
+  color: var(--lcb-muted);
+}
+.hero {
+  border-radius: var(--lcb-r-lg);
+  border: 1px solid var(--lcb-line);
+  border-left: 3px solid var(--lcb-accent);
+  background: var(--lcb-surface);
+  box-shadow: none;
+}
+.hero-stats > div {
+  border-color: var(--lcb-line);
+  background: var(--lcb-surface-2);
+  border-radius: var(--lcb-r-md);
+}
+.btn {
+  padding: 7px 14px;
+  border-color: var(--lcb-line-strong);
+  border-radius: var(--lcb-r-md);
+  background: transparent;
+  color: var(--lcb-text);
+  transition: background var(--lcb-dur) ease;
+}
+.btn:hover { background: var(--lcb-line); }
+.btn:disabled { color: #a8a8a8; background: var(--lcb-line); }
+
+/* ---- trenérský rozbor (renderNarrative v report.js) ---- */
+.nv { display: grid; gap: var(--lcb-sp-3); max-height: none; }
+.nv-sec {
+  padding: var(--lcb-sp-3) var(--lcb-sp-4);
+  border: 1px solid var(--lcb-line);
+  border-left: 3px solid var(--lcb-line-strong);
+  border-radius: var(--lcb-r-md);
+  background: var(--lcb-surface-2);
+}
+.nv-sec[data-key="moment"] { border-left-color: var(--lcb-warn); }
+.nv-sec[data-key="worked"] { border-left-color: var(--lcb-win); }
+.nv-sec[data-key="next"] {
+  border-left-color: var(--lcb-accent);
+  background: var(--lcb-accent-bg);
+}
+.nv-h {
+  margin: 0 0 var(--lcb-sp-1);
+  font-size: var(--lcb-fs-xs);
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--lcb-muted);
+}
+.nv-p {
+  margin: 0;
+  font-size: var(--lcb-fs-base);
+  line-height: 1.6;
+  color: var(--lcb-text);
+  overflow-wrap: anywhere;
+}
+.nv-p + .nv-p { margin-top: var(--lcb-sp-2); }
+.nv-mv {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--lcb-surface);
+  border: 1px solid var(--lcb-line);
+  font: 600 0.92em var(--lcb-mono);
+  white-space: nowrap;
+}
+.nv-note, .nv-empty {
+  padding: var(--lcb-sp-3) var(--lcb-sp-4);
+  border: 1px dashed var(--lcb-line-strong);
+  border-radius: var(--lcb-r-md);
+  color: var(--lcb-muted);
+  font-size: var(--lcb-fs-sm);
+}
+.nv-skel {
+  height: 64px;
+  border-radius: var(--lcb-r-md);
+  background: linear-gradient(90deg, var(--lcb-surface-2), var(--lcb-line), var(--lcb-surface-2));
+  background-size: 200% 100%;
+  animation: nv-shimmer 1.4s linear infinite;
+}
+@keyframes nv-shimmer { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .nv-skel { animation: none; }
+}
+@media (max-width: 560px) {
+  .panel { padding: var(--lcb-sp-3); }
+  .nv-sec { padding: var(--lcb-sp-3); }
+}

@@ -110,7 +110,7 @@ function ping(tabId) {
 }
 
 async function inject(tabId) {
-  await chrome.scripting.insertCSS({ target: { tabId }, files: ["panel.css", "card.css"] });
+  await chrome.scripting.insertCSS({ target: { tabId }, files: ["tokens.css", "panel.css", "card.css"] });
   await chrome.scripting.executeScript({
     target: { tabId },
     files: ["card.js", "content.js"],

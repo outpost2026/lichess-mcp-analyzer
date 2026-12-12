@@ -213,8 +213,13 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     timeline: () => timeline(message),
     narrative: () =>
       api(
-        `/games/${encodeURIComponent(message.gameId || "")}/narrative` +
-          (message.color ? `?color=${encodeURIComponent(message.color)}` : "")
+        `/games/${encodeURIComponent(message.gameId || "")}/narrative?` +
+          [
+            message.color ? `color=${encodeURIComponent(message.color)}` : "",
+            message.refresh ? "refresh=1" : "",
+          ]
+            .filter(Boolean)
+            .join("&")
       ),
     openReport: () => openReport(message),
     settings: async () => {

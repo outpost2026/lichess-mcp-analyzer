@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Lichess Coach Bridge",
-  "version": "0.2.11",
+  "version": "0.3.0",
   "description": "Zachytí ID hry na lichess.org, pošle ho lokálnímu coaching bridge a ukáže kartu i analýzu hry.",
   "permissions": ["storage", "downloads", "activeTab", "scripting"],
   "host_permissions": ["http://127.0.0.1/*"],
@@ -20,7 +20,7 @@
     {
       "matches": ["https://lichess.org/*", "https://www.lichess.org/*"],
       "js": ["card.js", "content.js"],
-      "css": ["panel.css", "card.css"],
+      "css": ["tokens.css", "panel.css", "card.css"],
       "run_at": "document_idle"
     }
   ]

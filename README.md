@@ -209,6 +209,15 @@ engine lines, `[DATA]`/`[IM]` a bez opakování čísel z HTML dashboardu. Limit
 1 100 znaků pro Pollinations, 1 600 pro ostatní; `validate_narrative_format`
 kontroluje kontrakt a při porušení následuje jeden krátší retry.
 
+Od verze 0.3.0 (bridge 0.3.4) je výchozí **narativ v2** (`NARRATIVE_V2=1` v
+`scripts/coach.py`): fact pack obsahuje zlomové tahy řazené podle poklesu šance
+na výhru, mechanismus, motiv, `played_rank` a přehlédnutý mat; výstup musí
+citovat 2–4 tahy z faktů a obsahovat jeden návyk „Když …, tak …“. Limit se pro
+v2 zvyšuje na 1 600 znaků i pro Pollinations. `NARRATIVE_V2=0` je kill switch
+zpět na v1. Když fact pack neobsahuje žádný tah, kontrola konkrétnosti se
+přeskočí místo vynuceného retry; když neobsahuje zlom se změnou šance >= 10 %,
+zlomový tah se nevymýšlí.
+
 Extension si narativ vyžádá přes `GET /games/{id}/narrative?color=<pov>`; pokud
 není v `data/analytics.db` ani v uloženém reportu, bridge jednorázově spustí
 `coach.py` s LLM na existující cache (bez nové analýzy) a výsledek uloží.

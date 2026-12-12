@@ -135,7 +135,20 @@
     close.title = "Skrýt panel";
     close.setAttribute("aria-label", "Skrýt panel");
     close.textContent = "×";
-    head.append(title, code, close);
+    const fold = document.createElement("button");
+    fold.className = "lcb-fold";
+    fold.type = "button";
+    fold.title = "Sbalit / rozbalit panel";
+    fold.setAttribute("aria-label", "Sbalit panel");
+    fold.setAttribute("aria-expanded", "true");
+    fold.textContent = "–";
+    fold.addEventListener("click", () => {
+      const min = panel.classList.toggle("lcb-min");
+      fold.setAttribute("aria-expanded", String(!min));
+      fold.setAttribute("aria-label", min ? "Rozbalit panel" : "Sbalit panel");
+      fold.textContent = min ? "+" : "–";
+    });
+    head.append(title, code, fold, close);
 
     const row = document.createElement("div");
     row.className = "lcb-row";

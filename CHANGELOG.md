@@ -8,6 +8,29 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [NARRATIVE-V2] - 2026-12-12
+
+Implementace Sonnet patch setu `chess\patch_sonnet\` s rozhodnutími autora.
+
+- Backend v2 je výchozí: `scripts/coach.py` nastavuje `NARRATIVE_V2=1`, pokud
+  proměnná není explicitně nastavená (`=0` = v1). Bridge 0.3.4.
+- `services/narrative_v2.py`: bohatší fact pack, prompt s ukotvenými tahy,
+  `validate_specificity` a `specificity_score`. Opravy proti falzifikaci:
+  žádný vymyšlený zlom při absenci změny šance, relaxace počtu tahů podle
+  faktů, SNR nepočítá „23.“ jako větu.
+- Patch `0001` napojen na `build_response`: v2 system prompt, retry přes v2
+  prompt, `NARRATIVE_CHAR_LIMIT` default 1600 i pro Pollinations ve v2.
+- Extension 0.3.0: `tokens.css` (`--lcb-*`), nový glass toast s fold tlačítkem,
+  renderer rozboru přes DOM bez `innerHTML`, skeleton + retry, metadata včetně
+  `source`. Rozbor zůstává **pod** seznamem chyb (rozhodnutí autora).
+- Harness `make_harness.py` a `make_auto_harness.py` inlineují externí CSS,
+  aby PNG odpovídalo reálnému extension UI.
+- Audit `AUDIT_NARRATIVE_V2.md` ponechán mimo `docs/` (rozpočet 249976/250000 B).
+- Ověřeno: pytest 664 passed / 18 deselected, ruff/mypy čistý (76 souborů),
+  docs verify PASS, JS syntax OK, ASCII filenames OK; v2 generation na
+  `1TFvG0wG` -> Pollinations 982 znaků, 4 nadpisy, 3 tahy, if-then přítomen; PNG
+  100 % i 150 % zoom a auto panel bez chyb v konzoli.
+
 ## [NARRATIVE-HTML] - 2026-12-12
 
 LLM narativ v HTML reportu místo deterministického souhrnu.

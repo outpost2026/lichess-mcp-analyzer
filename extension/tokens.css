@@ -1,0 +1,40 @@
+/* Sdílené designové tokeny (prefix --lcb-, aby nekolidovaly s CSS lichess.org).
+   Načítá se v panelu na lichess.org, v popupu, v options i v report.html. */
+:root {
+  --lcb-bg: #121416;
+  --lcb-surface: #1a1d20;
+  --lcb-surface-2: #14171a;
+  --lcb-line: #2a2f34;
+  --lcb-line-strong: #3a4046;
+  --lcb-text: #e8eaed;
+  --lcb-muted: #9aa1a9;
+  --lcb-win: #8fd39a;
+  --lcb-win-bg: #1d2a21;
+  --lcb-loss: #e08a8a;
+  --lcb-loss-bg: #2c1e1e;
+  --lcb-warn: #e0c070;
+  --lcb-warn-bg: #2b2616;
+  --lcb-accent: #8fb8d8;
+  --lcb-accent-bg: #1c2630;
+  --lcb-primary: #2c6e3f;
+  --lcb-primary-hover: #35854c;
+  --lcb-focus: #8fb8d8;
+
+  --lcb-fs-xs: 11px;
+  --lcb-fs-sm: 12px;
+  --lcb-fs-md: 13px;
+  --lcb-fs-base: 14px;
+  --lcb-fs-lg: 16px;
+  --lcb-sp-1: 4px;
+  --lcb-sp-2: 8px;
+  --lcb-sp-3: 12px;
+  --lcb-sp-4: 16px;
+  --lcb-sp-5: 24px;
+  --lcb-r-sm: 6px;
+  --lcb-r-md: 10px;
+  --lcb-r-lg: 14px;
+  --lcb-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  --lcb-dur: 160ms;
+  --lcb-font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --lcb-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}

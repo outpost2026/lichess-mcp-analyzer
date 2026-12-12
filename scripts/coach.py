@@ -37,6 +37,10 @@ import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+# Narrative v2 is the deployed default. NARRATIVE_V2=0 remains the kill switch
+# back to the v1 contract; external callers can still override the variable.
+os.environ.setdefault("NARRATIVE_V2", "1")
+
 DATA_DIR = os.path.join(os.path.dirname(__file__), "..", "data")
 
 EXIT_OK = 0

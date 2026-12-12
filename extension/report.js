@@ -1391,24 +1391,111 @@ $("speed").addEventListener("change", async (event) => {
   renderAggregates();
 });
 
-async function loadNarrative(id) {
+const NV_KEYS = {
+  "Co se stalo": "story",
+  "Klíčový moment": "moment",
+  "Co se povedlo": "worked",
+  "Do další hry": "next",
+};
+const NV_MOVE = /(\b\d{1,3}\.{1,3}\s?(?:O-O(?:-O)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)[+#]?)/g;
+
+// Text -> DOM bez innerHTML: "## Nadpis" = sekce, prázdný řádek = odstavec,
+// tahy typu "23. Nf3" se zvýrazní. Neznámý tvar vypíše jako jeden odstavec.
+function appendWithMoves(parent, text) {
+  let last = 0;
+  for (const m of text.matchAll(NV_MOVE)) {
+    if (m.index > last) parent.append(text.slice(last, m.index));
+    const span = document.createElement("span");
+    span.className = "nv-mv";
+    span.textContent = m[0];
+    parent.append(span);
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) parent.append(text.slice(last));
+}
+
+function renderNarrative(box, text) {
+  box.textContent = "";
+  const sections = [];
+  let current = null;
+  for (const raw of String(text || "").split(/\r?\n/)) {
+    const line = raw.trim();
+    const head = /^##\s+(.+)$/.exec(line);
+    if (head) {
+      current = { title: head[1].trim(), paras: [""] };
+      sections.push(current);
+    } else if (!current) {
+      if (line) {
+        current = { title: "", paras: [line] };
+        sections.push(current);
+      }
+    } else if (!line) {
+      if (current.paras[current.paras.length - 1]) current.paras.push("");
+    } else {
+      const i = current.paras.length - 1;
+      current.paras[i] = current.paras[i] ? current.paras[i] + " " + line : line;
+    }
+  }
+  for (const sec of sections) {
+    const node = document.createElement("section");
+    node.className = "nv-sec";
+    node.dataset.key = NV_KEYS[sec.title] || "other";
+    if (sec.title) {
+      const h = document.createElement("h3");
+      h.className = "nv-h";
+      h.textContent = sec.title;
+      node.append(h);
+    }
+    for (const para of sec.paras.filter(Boolean)) {
+      const p = document.createElement("p");
+      p.className = "nv-p";
+      appendWithMoves(p, para);
+      node.append(p);
+    }
+    box.append(node);
+  }
+}
+
+function narrativeNote(box, className, text) {
+  box.textContent = "";
+  const note = document.createElement("div");
+  note.className = className;
+  note.textContent = text;
+  box.append(note);
+}
+
+async function loadNarrative(id, refresh = false) {
   if (!id) return;
+  const box = $("narrative-text");
+  const retry = $("narrative-retry");
   $("narrative").hidden = false;
-  $("narrative-text").textContent = "Generuji narativ z ověřených dat hry…";
   $("narrative-meta").textContent = "";
+  box.textContent = "";
+  box.setAttribute("aria-busy", "true");
+  for (let i = 0; i < 3; i += 1) {
+    const skel = document.createElement("div");
+    skel.className = "nv-skel";
+    box.append(skel);
+  }
+  retry.disabled = true;
+  retry.onclick = () => loadNarrative(id, true);
   try {
     const response = await chrome.runtime.sendMessage({
       type: "narrative",
       gameId: id,
       color: POV,
+      refresh: refresh || undefined,
     });
     if (!response?.ok || !response.data?.report) {
-      $("narrative-text").textContent =
-        "Narativ není dostupný. Deterministická data výše zůstávají platná.";
+      narrativeNote(
+        box,
+        "nv-empty",
+        "Rozbor teď není dostupný (LLM provider neodpověděl). Data a grafy níže zůstávají platné — zkus „Vygenerovat znovu“."
+      );
       return;
     }
     const data = response.data;
-    $("narrative-text").textContent = data.report;
+    renderNarrative(box, data.report);
     $("narrative-meta").textContent =
       `${data.provider || "neznámý provider"} · ${data.chars || 0} znaků` +
       (data.status ? ` · ${data.status}` : "") +
@@ -1423,7 +1510,10 @@ async function loadNarrative(id) {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
   } catch (error) {
-    // Narrative is optional; the deterministic dashboard stays usable.
+    narrativeNote(box, "nv-empty", "Rozbor se nepodařilo načíst: " + (error?.message || "bez odpovědi"));
+  } finally {
+    box.removeAttribute("aria-busy");
+    retry.disabled = false;
   }
 }
 

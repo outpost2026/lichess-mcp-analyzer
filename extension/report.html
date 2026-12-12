@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Analýza hry — Lichess Coach</title>
+    <link rel="stylesheet" href="tokens.css" />
     <style>
       :root {
         color-scheme: dark;
@@ -906,6 +907,7 @@
         }
       }
     </style>
+    <link rel="stylesheet" href="report-modern.css" />
   </head>
   <body>
     <main>
@@ -1013,13 +1015,14 @@
 
         <section id="narrative" class="panel narrative" hidden>
           <div class="panel-head">
-            <h2>Narativ hry</h2>
+            <h2>Trenérský rozbor</h2>
             <span id="narrative-meta" class="axis-note"></span>
           </div>
-          <pre id="narrative-text" class="narrative-text"></pre>
+          <div id="narrative-text" class="nv"></div>
           <div class="narrative-actions">
+            <button id="narrative-retry" class="btn" type="button">Vygenerovat znovu</button>
             <button id="narrative-export" class="btn" type="button">Export .md</button>
-            <span class="axis-note">Interpretace nad deterministickými daty; čísla zůstávají v koučinkovém dashboardu.</span>
+            <span class="axis-note">Interpretace nad ověřenými daty hry; tahy a procenta odpovídají dashboardu výše.</span>
           </div>
         </section>
 

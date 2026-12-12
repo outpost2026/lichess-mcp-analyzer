@@ -58,7 +58,7 @@ TOKEN_PATH = os.path.join(DATA_DIR, "bridge_token")
 COACH = os.path.join(ROOT, "scripts", "coach_single.py")
 COACH_FULL = os.path.join(ROOT, "scripts", "coach.py")
 
-VERSION = "0.3.3"
+VERSION = "0.3.4"
 NARRATIVE_TIMEOUT_S = 28.0  # MV3 fetch ceiling is 30 s
 NARRATIVE_COLORS = ("white", "black")
 GAME_ID_RE = re.compile(r"^[A-Za-z0-9]{8}$")

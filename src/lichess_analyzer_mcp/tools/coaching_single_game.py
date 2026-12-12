@@ -43,6 +43,13 @@ from lichess_analyzer_mcp.services.llm_client import (
     PINNED_PROVIDER,
     get_llm_status,
 )
+from lichess_analyzer_mcp.services.narrative_v2 import (
+    NARRATIVE_SYSTEM_PROMPT_V2,
+    build_fact_pack_v2,
+    build_prompt_v2,
+    grounding_ready,
+    validate_specificity,
+)
 from lichess_analyzer_mcp.services.logger import get_logger
 from lichess_analyzer_mcp.services.pipeline_status import pipeline_block
 from lichess_analyzer_mcp.services.pattern_detector import (
@@ -624,7 +631,10 @@ async def build_response(
         first = narrative_moments[0]
         drill_seed = f"před {first['label']} zkontrolovat {(first.get('best') or 'nejlepší tah')}"
 
-    char_limit_default = 1100 if PINNED_PROVIDER.lower() == "pollinations" else 1600
+    use_v2 = os.environ.get("NARRATIVE_V2", "") == "1"
+    # v2 needs four grounded sections plus an if-then habit; 1100 is too tight
+    # for Pollinations. The v1 default is unchanged when NARRATIVE_V2 is unset.
+    char_limit_default = 1600 if use_v2 or PINNED_PROVIDER.lower() != "pollinations" else 1100
     try:
         char_limit = int(os.environ.get("NARRATIVE_CHAR_LIMIT", char_limit_default))
     except (TypeError, ValueError):
@@ -648,7 +658,32 @@ async def build_response(
         "char_limit": char_limit,
         "retry_note": "",
     }
-    prompt = build_prompt(1, prompt_data)
+    narrative_system = NARRATIVE_SYSTEM_PROMPT
+    v2_pack = ""
+
+    def _make_prompt(limit: int, note: str = "") -> str:
+        if use_v2:
+            return build_prompt_v2(v2_pack, limit, note)
+        return build_prompt(1, {**prompt_data, "char_limit": limit, "retry_note": note})
+
+    if use_v2:
+        # v2 (docs/AUDIT_NARRATIVE_V2.md): grounded move references + if-then habit.
+        # `flagged` holds the player's moves only; opponent errors need a follow-up.
+        v2_pack = build_fact_pack_v2(
+            {
+                "result": game_info.get("result", "?"),
+                "color": detected_color,
+                "opening": game_info.get("opening", "?"),
+                "time_control": game_info.get("time_control", "?"),
+                "acpl": round(analysis.get("total_acpl", 0), 1),
+                "accuracy_warning": _accuracy_warning(flagged) or "none",
+                "what_worked": best_phase,
+                "clock_note": clock_text if clock_text != "clock_data_unavailable" else "",
+            },
+            flagged,
+        )
+        narrative_system = NARRATIVE_SYSTEM_PROMPT_V2
+    prompt = _make_prompt(char_limit)
 
     elapsed = time.perf_counter() - call_started
     llm_timeout = min(
@@ -661,7 +696,7 @@ async def build_response(
             prompt,
             f"single_game:{game_id}",
             timeout_s=llm_timeout,
-            system_prompt=NARRATIVE_SYSTEM_PROMPT,
+            system_prompt=narrative_system,
         )
     else:
         # Offline ETL contract: no provider is contacted. The report is the
@@ -691,24 +726,25 @@ async def build_response(
             cascade_log.append({"provider": "MCP Sampling", "error": str(e)})
 
     format_violations = validate_narrative_format(report or "", char_limit)
+    if (
+        use_v2
+        and report
+        and report_source not in ("deterministic", "data_dump", "none", None)
+        and grounding_ready(v2_pack)
+    ):
+        format_violations += validate_specificity(report, v2_pack)
     if format_violations and report_source not in ("deterministic", "data_dump", "none", None):
-        retry_prompt = build_prompt(
-            1,
-            {
-                **prompt_data,
-                "char_limit": max(600, int(char_limit * 0.65)),
-                "retry_note": (
-                    "Předchozí odpověď porušila kontrakt ("
-                    + ", ".join(format_violations[:3])
-                    + "). Odpověz znovu, výrazně kratší a bez těchto prvků."
-                ),
-            },
+        retry_prompt = _make_prompt(
+            max(600, int(char_limit * 0.65)),
+            "Předchozí odpověď porušila kontrakt ("
+            + ", ".join(format_violations[:3])
+            + "). Odpověz znovu, výrazně kratší a bez těchto prvků.",
         )
         retry = safe_llm_call(
             retry_prompt,
             f"single_game:{game_id}:retry",
             timeout_s=max(1.0, llm_timeout / 2),
-            system_prompt=NARRATIVE_SYSTEM_PROMPT,
+            system_prompt=narrative_system,
         )
         retry_report, retry_log, _, retry_source = retry
         cascade_log.extend(retry_log)
