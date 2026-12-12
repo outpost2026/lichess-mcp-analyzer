@@ -19,6 +19,9 @@
         --amber: #d8c07a;
         --orange: #e0a05a;
         --berry: #e06a6a;
+        --accent: #8fb8d8;
+        --surface: #191919;
+        --shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
       }
       * {
         box-sizing: border-box;
@@ -29,7 +32,10 @@
       body {
         margin: 0;
         padding: 28px 20px 48px;
-        background: var(--bg);
+        background:
+          radial-gradient(900px 360px at 12% -8%, rgba(143, 184, 216, 0.09), transparent 70%),
+          radial-gradient(700px 320px at 92% 4%, rgba(143, 211, 154, 0.06), transparent 72%),
+          var(--bg);
         color: var(--text);
         font: 14px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
         -webkit-font-smoothing: antialiased;
@@ -41,7 +47,13 @@
 
       /* ---- hero ---- */
       .hero {
-        margin-bottom: 16px;
+        margin-bottom: 18px;
+        padding: 16px 18px;
+        border: 1px solid #2a2a2a;
+        border-left: 3px solid var(--accent);
+        border-radius: 14px;
+        background: linear-gradient(135deg, rgba(255,255,255,0.035), rgba(255,255,255,0.01));
+        box-shadow: var(--shadow);
       }
       .hero-row {
         display: flex;
@@ -83,6 +95,40 @@
       .pill.draw {
         color: #cfcfcf;
       }
+      .hero-opening {
+        margin-top: 10px;
+        font-size: 21px;
+        font-weight: 680;
+        letter-spacing: -0.015em;
+        line-height: 1.25;
+        color: #f2f2f2;
+      }
+      .hero-stats {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 8px;
+        margin-top: 10px;
+      }
+      .hero-stats > div {
+        padding: 7px 9px;
+        border: 1px solid #2a2a2a;
+        border-radius: 9px;
+        background: rgba(0,0,0,0.18);
+      }
+      .hero-stats span {
+        display: block;
+        font-size: 10px;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        color: var(--dim);
+      }
+      .hero-stats b {
+        display: block;
+        margin-top: 1px;
+        color: var(--text);
+        font: 650 13px/1.3 ui-monospace, Consolas, monospace;
+        font-variant-numeric: tabular-nums;
+      }
       .players {
         margin-top: 6px;
         font-size: 14px;
@@ -114,9 +160,10 @@
       }
       .stat {
         padding: 12px 14px;
-        border: 1px solid var(--line);
+        border: 1px solid #2a2a2a;
         border-radius: 12px;
-        background: var(--panel);
+        background: linear-gradient(160deg, rgba(143,184,216,0.05), rgba(255,255,255,0.01)), var(--panel);
+        box-shadow: 0 4px 14px rgba(0,0,0,0.14);
       }
       .stat-label {
         display: block;
@@ -272,9 +319,10 @@
       .panel {
         margin-top: 14px;
         padding: 14px 16px 16px;
-        border: 1px solid var(--line);
+        border: 1px solid #262626;
         border-radius: 12px;
-        background: var(--panel);
+        background: linear-gradient(180deg, rgba(255,255,255,0.02), transparent 40%), var(--panel);
+        box-shadow: 0 6px 18px rgba(0,0,0,0.18);
       }
       .panel-head {
         display: flex;
@@ -490,18 +538,43 @@
         color: var(--dim);
       }
       .swing-boards {
-        display: flex;
-        flex-wrap: wrap;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
         gap: 10px;
-        margin: 4px 0 10px;
+        margin: 8px 0 12px;
       }
       .swing-card {
-        width: 132px;
-        padding: 7px;
+        padding: 8px;
         border: 1px solid #2c2c2c;
-        border-radius: 9px;
+        border-radius: 10px;
         background: var(--panel-2);
         cursor: pointer;
+        transition: border-color 0.15s ease, transform 0.15s ease;
+      }
+      .swing-card:hover {
+        border-color: var(--accent);
+        transform: translateY(-1px);
+      }
+      .swing-card[data-mover="white"] {
+        border-top: 2px solid #f2f2f2;
+      }
+      .swing-card[data-mover="black"] {
+        border-top: 2px solid #8a8a8a;
+      }
+      .swing-side {
+        display: block;
+        margin-top: 3px;
+        font-size: 10px;
+        font-weight: 650;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .swing-card[data-mover="white"] .swing-side {
+        color: #e8e8e8;
+      }
+      .swing-card[data-mover="black"] .swing-side {
+        color: #9a9a9a;
       }
       .swing-card-label {
         display: block;
@@ -524,8 +597,8 @@
         grid-template-columns: repeat(8, 1fr);
         grid-template-rows: repeat(8, 1fr);
         grid-auto-rows: 0;
-        width: 116px;
-        height: 116px;
+        width: 100%;
+        aspect-ratio: 1;
         border: 1px solid #3a3a3a;
       }
       .chart-wrap {
@@ -535,6 +608,20 @@
         display: block;
         width: 100%;
         height: auto;
+      }
+      #chart g[data-ply] {
+        cursor: pointer;
+      }
+      #chart g[data-ply].active circle:first-child {
+        stroke: #fff;
+        stroke-width: 2.5;
+      }
+      #chart g[data-ply]:focus-visible {
+        outline: none;
+      }
+      #chart g[data-ply]:focus-visible circle:first-child {
+        stroke: var(--accent);
+        stroke-width: 3;
       }
       .legend {
         display: flex;
@@ -808,6 +895,13 @@
           <code id="gid">…</code>
           <span id="result" class="pill">…</span>
           <span id="pov-pill" class="pill">perspektiva hráče</span>
+        </div>
+        <div id="game-opening" class="hero-opening"></div>
+        <div id="hero-stats" class="hero-stats">
+          <div><span>kumulativně</span><b id="hero-cum">–</b></div>
+          <div><span>session</span><b id="hero-session">–</b></div>
+          <div><span>tato hra</span><b id="hero-game">–</b></div>
+          <div><span>ACPL napříč</span><b id="hero-acpl">–</b></div>
         </div>
         <div id="players" class="players"></div>
         <div id="meta" class="meta"></div>

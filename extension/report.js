@@ -323,7 +323,7 @@ function renderGameInfo(data) {
   const game = data.game || {};
   const title = document.createElement("b");
   title.className = "game-info-title";
-  title.textContent = game.opening || "Neznámé zahájení";
+  title.textContent = "Detail hry";
   const meta = document.createElement("span");
   meta.className = "game-info-meta";
   const speed = speedOf(game);
@@ -343,6 +343,7 @@ function renderGameInfo(data) {
 function renderHero(data) {
   const game = data.game || {};
   $("gid").textContent = game.id || gameId;
+  $("game-opening").textContent = game.opening || "Neznámé zahájení";
   $("players").textContent = "";
   const white = document.createElement("b");
   white.textContent = game.white || "?";
@@ -372,7 +373,6 @@ function renderHero(data) {
   meta.textContent = "";
   const speed = speedOf(game);
   const bits = [
-    game.opening,
     game.eco,
     game.tc,
     speed ? SPEED_LABEL[speed] : null,
@@ -401,6 +401,7 @@ function renderGameStat(data) {
   const other = source[POV === "white" ? "black" : "white"] || {};
   if (own.available) {
     $("game-eval").textContent = "ACPL " + num(own.acpl);
+    $("hero-game").textContent = num(own.acpl);
     const plies = data.plies || [];
     const last = plies.length ? plies[plies.length - 1] : null;
     const final = last ? evalText(last.eval_after_white_cp) : "–";
@@ -409,6 +410,7 @@ function renderGameStat(data) {
     return;
   }
   $("game-eval").textContent = "–";
+  $("hero-game").textContent = "–";
   $("game-sub").textContent = other.available
     ? `chybí analýza ${POV === "white" ? "bílého" : "černého"}`
     : "žádná analýza";
@@ -548,17 +550,24 @@ async function renderTally() {
   $("cum-sub").textContent =
     `${cumRows.length} her · od ${cumFrom ? dateLabel(cumFrom) : "začátku"}` +
     (cum.unknown ? ` · ${cum.unknown} bez strany` : "");
+  const aggValues = LAST_ACPL.comparable
+    ? LAST_ACPL.clean.filter((point) => !point.mate).map((point) => point.acpl)
+    : [];
+  $("hero-cum").textContent = cum.known ? record(cum) : "–";
+  $("hero-acpl").textContent = aggValues.length ? num(median(aggValues)) : "–";
 
   if (sessionStart) {
     const rows = games.filter((game) => (game.ts || 0) >= sessionStart);
     const ses = tally(rows);
     $("ses").textContent = ses.known ? record(ses) : "–";
+    $("hero-session").textContent = $("ses").textContent;
     $("ses-sub").textContent =
       `od ${dateLabel(sessionStart)} · ${rows.length} her` +
       (ses.unknown ? ` · ${ses.unknown} bez strany` : "");
     $("session-end").disabled = false;
   } else {
     $("ses").textContent = "–";
+    $("hero-session").textContent = "–";
     $("ses-sub").textContent = "neběží — začni tlačítkem";
     $("session-end").disabled = true;
   }
@@ -816,7 +825,8 @@ function renderSwings(data) {
     .filter(Boolean)
     .sort((a, b) => b.magnitude - a.magnitude)
     .slice(0, 5);
-  $("swing-note").textContent = "D43 hypotéza · práh 10 procentních bodů";
+  $("swing-note").textContent =
+    `D43 hypotéza · práh 10 p.b. · n=${swings.length}`;
   if (!swings.length) {
     box.textContent = "Žádné výrazné zlomy (nad 10 procentních bodů).";
     return;
@@ -838,21 +848,30 @@ function renderSwings(data) {
       `${CLASS_LABEL[ply.class] || "tah"}`;
     box.append(aggRow(label, value, sub, NaN));
   }
-  for (const swing of swings.slice(0, 3)) {
+  for (const swing of swings) {
     const ply = swing.ply;
+    const color = ply.mover_color || "";
     const card = document.createElement("div");
     card.className = "swing-card";
+    card.dataset.mover = color;
     const label = document.createElement("span");
     label.className = "swing-card-label";
-    label.textContent = `${moveLabel(ply.ply, ply.mover_color)} ${ply.san || ply.uci || "?"}`;
+    label.textContent = `${moveLabel(ply.ply, color)} ${ply.san || ply.uci || "?"}`;
+    const side = document.createElement("span");
+    side.className = "swing-side";
+    side.textContent =
+      `${swing.mine ? "moje" : "soupeř"} · ${color === "white" ? "bílý" : "černý"}`;
     const value = document.createElement("span");
     value.className = "swing-card-value";
     value.textContent = `${Math.round(swing.magnitude * 100)} p.b.`;
     const mini = document.createElement("div");
     mini.className = "mini-board";
     mini.setAttribute("role", "img");
-    mini.setAttribute("aria-label", `Pozice před tahem ${label.textContent}`);
-    card.append(label, value, mini);
+    mini.setAttribute(
+      "aria-label",
+      `Pozice před tahem ${label.textContent}, zahrál ${color === "white" ? "bílý" : "černý"}`
+    );
+    card.append(label, side, value, mini);
     card.addEventListener("click", () => select(ply));
     miniBox.append(card);
     renderBoard(ply.fen_before, ply, mini);
@@ -986,17 +1005,31 @@ function drawChart(data) {
     const color = CLASS_COLOR[ply?.class];
     if (!color) continue;
     const whiteMover = ply.mover_color === "white";
-    const dot = el("circle", {
+    const cy = Math.max(T + 7, Math.min(H - B - 7, y(p.probability)));
+    const attrs = {
       cx: x(p.ply),
-      cy: y(p.probability),
-      r: 4.5,
-      fill: whiteMover ? "#161616" : color,
-      stroke: whiteMover ? color : "#161616",
-      "stroke-width": whiteMover ? 2.5 : 1.5,
+      cy,
       "data-ply": p.ply,
       "data-mover": ply.mover_color || "",
       tabindex: 0,
-    });
+    };
+    const dot = el("g", attrs);
+    dot.append(
+      el("circle", {
+        cx: x(p.ply),
+        cy,
+        r: 6,
+        fill: whiteMover ? "#f2f2f2" : "#202020",
+        stroke: whiteMover ? "#202020" : "#f2f2f2",
+        "stroke-width": 1.5,
+      }),
+      el("circle", {
+        cx: x(p.ply),
+        cy,
+        r: 2.6,
+        fill: color,
+      })
+    );
     const title = el("title");
     title.textContent =
       `${moveLabel(p.ply, ply.mover_color)} ${ply.san} · ` +
@@ -1078,15 +1111,16 @@ function select(ply) {
     nav.append(prev, next, counter);
     root.append(nav);
   }
-  for (const dot of $("chart").querySelectorAll("circle[data-ply]")) {
-    const active = Number(dot.getAttribute("data-ply")) === ply.ply;
-    dot.setAttribute("r", active ? 7 : 4.5);
-    dot.setAttribute("stroke", active ? "#fff" : "#161616");
+  for (const dot of $("chart").querySelectorAll("g[data-ply]")) {
+    dot.classList.toggle(
+      "active",
+      Number(dot.getAttribute("data-ply")) === Number(ply.ply)
+    );
   }
 }
 
 function applySideFilter() {
-  for (const dot of $("chart").querySelectorAll("circle[data-mover]")) {
+  for (const dot of $("chart").querySelectorAll("g[data-mover]")) {
     const mover = dot.getAttribute("data-mover");
     dot.style.opacity =
       sideFilter === "all" || mover === sideFilter ? "1" : "0.2";

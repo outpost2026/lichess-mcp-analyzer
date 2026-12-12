@@ -191,6 +191,9 @@ class TestAccuracyComputation:
                 data = json.load(f)
             acc = data.get("accuracy", 0.0)
             acpl = data.get("total_acpl", 0)
+            # Empty analyses (0 measured moves) are not a missing-accuracy bug.
+            if not data.get("moves"):
+                continue
             if acc == 0.0 and acpl < 100:
                 bad.append((os.path.basename(path), acc, acpl))
         assert not bad, (

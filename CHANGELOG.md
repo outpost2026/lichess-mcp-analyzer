@@ -8,6 +8,21 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [UI-POLISH] - 2026-12-12
+
+Vizuální a sémantický polish analytického HTML.
+
+- Záhlaví: zahájení jako dominantní prvek (21 px) a 4 KPI buňky
+  (kumulativně / session / tato hra / ACPL napříč) přímo v headeru.
+- Kritické zlomy: mini desky pro **všechny** detekované zlomy (`n` v nadpisu),
+  grid `auto-fit`, každá karta označena „moje/soupeř · bílý/černý“.
+- Graf: markery pevné podle barvy tahu (bílý = světlý, černý = tmavý) s barevným
+  jádrem podle závažnosti; odstraněn „gap“ v ose waypointu.
+- Celkový polish: gradient pozadí, stíny panelů, akcentní border headeru, hover
+  karet, konzistentní typografie. Duplicitní název zahájení v board panelu odstraněn.
+- Ověřeno PNG snapshoty: 4 karty zlomů v jednom řádku, 13 markerů se správnou
+  barvou, KPI v hlavičce, 0 chyb v konzoli.
+
 ## [NARRATIVE] - 2026-12-11
 
 Trimming narrativního LLM reportu. Žádná změna schémat.
