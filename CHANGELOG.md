@@ -8,6 +8,22 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [NARRATIVE-HTML] - 2026-12-12
+
+LLM narativ v HTML reportu místo deterministického souhrnu.
+
+- `GET /games/{id}/narrative?color=<pov>&refresh=` nyní vrací LLM narativ: DB
+  `narratives` (game_id, color) → existující report s reálným providerem →
+  jednorázové `coach.py` s LLM nad existující cache (timeout 28 s < MV3 30 s).
+- Deterministický `--no-llm` report se nadále ukládá, ale HTML ho nezobrazuje;
+  při selhání LLM se vrátí explicitní `status=degraded_llm`, ne tichá záměna.
+- Sdílený lock brání dvojímu generování; výsledek je v DB a při dalším otevření
+  se načte za ~4 ms.
+- `background.js` předává barvu hráče; `report.js` ukazuje „Generuji narativ…“
+  a metadata provider/znaky/source.
+- Ověřeno: `generate_narrative` na `KF8OroDw` → Pollinations 607 znaků, podruhé
+  4,3 ms z cache; harness panel bez chyb v konzoli; pytest 658.
+
 ## [UI-REDESIGN] - 2026-12-12
 
 Implementace Sonnet 5.5 artifacts (`chess\files\`) po kontrole diffů.

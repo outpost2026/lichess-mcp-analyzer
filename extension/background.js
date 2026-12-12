@@ -212,7 +212,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     games: () => games(),
     timeline: () => timeline(message),
     narrative: () =>
-      api(`/games/${encodeURIComponent(message.gameId || "")}/narrative`),
+      api(
+        `/games/${encodeURIComponent(message.gameId || "")}/narrative` +
+          (message.color ? `?color=${encodeURIComponent(message.color)}` : "")
+      ),
     openReport: () => openReport(message),
     settings: async () => {
       const stored = await settings();

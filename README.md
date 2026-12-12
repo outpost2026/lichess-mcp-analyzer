@@ -209,6 +209,11 @@ engine lines, `[DATA]`/`[IM]` a bez opakování čísel z HTML dashboardu. Limit
 1 100 znaků pro Pollinations, 1 600 pro ostatní; `validate_narrative_format`
 kontroluje kontrakt a při porušení následuje jeden krátší retry.
 
+Extension si narativ vyžádá přes `GET /games/{id}/narrative?color=<pov>`; pokud
+není v `data/analytics.db` ani v uloženém reportu, bridge jednorázově spustí
+`coach.py` s LLM na existující cache (bez nové analýzy) a výsledek uloží.
+Deterministický souhrn z `--no-llm` zůstává v JSON, ale HTML zobrazuje LLM narativ.
+
 ### API klíče (volitelné)
 
 Klíče se čtou výhradně z prostředí; `.env` se v pipeline nečte (kromě `LICHESS_TOKEN`

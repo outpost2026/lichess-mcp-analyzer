@@ -19,6 +19,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
+from scripts import bridge as bridge_module  # noqa: E402
 from scripts.bridge import (  # noqa: E402  (sys.path must be set first)
     BridgeServer,
     JobStore,
@@ -732,7 +733,34 @@ def test_narrative_endpoint(bridge):
     assert body["provider"] == "Pollinations"
 
     status, _, _ = call(bridge["base"], "/games/zzzzzzzz/narrative", token=TOKEN)
-    assert status == 404
+    assert status == 503
+
+
+def test_narrative_endpoint_generates_when_only_deterministic(bridge, monkeypatch):
+    name = "single_game_abcd1234_20261211_130000.json"
+    doc = _payload("abcd1234", "black", False)
+    doc["detailed"]["report"] = "# Coaching Report (deterministický souhrn)"
+    doc["detailed"]["llm"] = {"status": "degraded", "provider": "deterministic"}
+    with open(os.path.join(str(bridge["dir"]), name), "w", encoding="utf-8") as fh:
+        json.dump(doc, fh)
+
+    monkeypatch.setattr(
+        bridge_module,
+        "generate_narrative",
+        lambda reports_dir, db_path, game_id, color: {
+            "game_id": game_id,
+            "color": color,
+            "report": "## Co se stalo\nVygenerovaný narativ.",
+            "provider": "Pollinations",
+            "chars": 33,
+            "status": "ok",
+            "source": "generated",
+        },
+    )
+    status, body, _ = call(bridge["base"], "/games/abcd1234/narrative?color=black", token=TOKEN)
+    assert status == 200
+    assert body["provider"] == "Pollinations"
+    assert body["source"] == "generated"
 
 
 def test_download_ticket_is_one_shot(bridge):

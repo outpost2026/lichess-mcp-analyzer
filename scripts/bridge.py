@@ -44,7 +44,9 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 from scripts.analytics_db import (  # noqa: E402  (ROOT must be on sys.path)
     default_db_path,
+    get_narrative,
     ingest_report,
+    put_narrative,
     recent_games,
     summary as analytics_summary,
     top_patterns,
@@ -56,7 +58,9 @@ TOKEN_PATH = os.path.join(DATA_DIR, "bridge_token")
 COACH = os.path.join(ROOT, "scripts", "coach_single.py")
 COACH_FULL = os.path.join(ROOT, "scripts", "coach.py")
 
-VERSION = "0.3.2"
+VERSION = "0.3.3"
+NARRATIVE_TIMEOUT_S = 28.0  # MV3 fetch ceiling is 30 s
+NARRATIVE_COLORS = ("white", "black")
 GAME_ID_RE = re.compile(r"^[A-Za-z0-9]{8}$")
 FILE_RE = re.compile(r"^[A-Za-z0-9._-]+\.json$")
 COLORS = ("white", "black", "both")
@@ -218,8 +222,90 @@ def find_narrative(reports_dir: str, game_id: str) -> dict[str, Any] | None:
             "chars": len(text),
             "provider": llm.get("provider"),
             "status": llm.get("status"),
+            "source": "report",
         }
     return None
+
+
+def narrative_color(reports_dir: str, game_id: str, preferred: str = "") -> str:
+    if preferred in NARRATIVE_COLORS:
+        return preferred
+    if not os.path.isdir(reports_dir):
+        return "white"
+    prefix = f"single_game_{game_id}_"
+    for name in sorted(os.listdir(reports_dir), reverse=True):
+        if not (name.startswith(prefix) and name.endswith(".json")):
+            continue
+        try:
+            with open(os.path.join(reports_dir, name), encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(doc, dict):
+            continue
+        if "compact" in doc:
+            color = str((doc["compact"].get("game") or {}).get("color") or "")
+            if color in NARRATIVE_COLORS:
+                return color
+        for color in NARRATIVE_COLORS:
+            block = doc.get(color)
+            if isinstance(block, dict) and (block.get("compact") or {}).get("game"):
+                return color
+    return "white"
+
+
+def generate_narrative(reports_dir: str, db_path: str, game_id: str, color: str) -> dict[str, Any]:
+    """Run the LLM narrative on cached analysis; persist it for reuse."""
+    cached = get_narrative(db_path, game_id, color)
+    if cached:
+        return cached
+
+    with tempfile.TemporaryDirectory(prefix="lcb_narrative_") as tmp:
+        out_path = os.path.join(tmp, f"narrative_{game_id}_{color}.json")
+        cmd = [
+            sys.executable,
+            "-X",
+            "utf8",
+            COACH_FULL,
+            "--game-id",
+            game_id,
+            "--color",
+            color,
+            "--mode",
+            "fast",
+            "--format",
+            "detailed",
+            "--out",
+            out_path,
+            "--quiet",
+        ]
+        proc = subprocess.run(
+            cmd,
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=NARRATIVE_TIMEOUT_S,
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(proc.stderr.strip() or "narrative runner failed")
+        with open(out_path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+
+    llm = doc.get("llm") or {}
+    report = str(doc.get("report") or "").strip()
+    provider = str(llm.get("provider") or "")
+    if not report or provider in ("", "deterministic", "data_dump", "none"):
+        raise RuntimeError("no LLM narrative produced")
+    model = ""
+    for attempt in llm.get("attempts") or []:
+        if isinstance(attempt, dict) and attempt.get("model"):
+            model = str(attempt["model"])
+            break
+    entry = put_narrative(db_path, game_id, color, report, provider, model)
+    entry["source"] = "generated"
+    return entry
 
 
 # --------------------------------------------------------------------------- #
@@ -660,6 +746,7 @@ class BridgeServer(ThreadingHTTPServer):
         self._timeline_run_lock = threading.Lock()
         self._timeline_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._file_tickets: dict[str, tuple[str, float]] = {}
+        self._narrative_lock = threading.Lock()
         self._worker = threading.Thread(
             target=worker_loop,
             args=(self.store, self.runner, self.reports_dir, self.analytics_path),
@@ -833,10 +920,43 @@ class BridgeHandler(BaseHTTPRequestHandler):
             if not GAME_ID_RE.match(game_id):
                 self._json(400, {"error": "invalid_game_id", "detail": "expected 8 alphanumerics"})
                 return
-            narrative = find_narrative(self.server.reports_dir, game_id)
-            if narrative is None:
-                self._json(404, {"error": "narrative_not_found"})
-                return
+            color = (query.get("color") or [""])[0]
+            preferred = str(color).lower()
+            chosen = narrative_color(self.server.reports_dir, game_id, preferred)
+            refresh = (query.get("refresh") or ["0"])[0] in ("1", "true", "True")
+            with self.server._narrative_lock:
+                narrative = (
+                    None if refresh else get_narrative(self.server.analytics_path, game_id, chosen)
+                )
+                if narrative is None:
+                    existing = find_narrative(self.server.reports_dir, game_id)
+                    if existing and str(existing.get("provider") or "") not in (
+                        "deterministic",
+                        "data_dump",
+                        "none",
+                        "",
+                    ):
+                        narrative = existing
+                    else:
+                        try:
+                            narrative = generate_narrative(
+                                self.server.reports_dir,
+                                self.server.analytics_path,
+                                game_id,
+                                chosen,
+                            )
+                        except Exception as exc:  # noqa: BLE001 - report-only fallback
+                            log_narrative = None
+                            if existing:
+                                log_narrative = dict(existing)
+                                log_narrative["status"] = "degraded_llm"
+                                log_narrative["error"] = str(exc)
+                            self._json(
+                                200 if log_narrative else 503,
+                                log_narrative
+                                or {"error": "narrative_unavailable", "detail": str(exc)},
+                            )
+                            return
             self._json(200, narrative)
             return
 

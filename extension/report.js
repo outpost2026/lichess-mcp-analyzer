@@ -1393,18 +1393,26 @@ $("speed").addEventListener("change", async (event) => {
 
 async function loadNarrative(id) {
   if (!id) return;
+  $("narrative").hidden = false;
+  $("narrative-text").textContent = "Generuji narativ z ověřených dat hry…";
+  $("narrative-meta").textContent = "";
   try {
     const response = await chrome.runtime.sendMessage({
       type: "narrative",
       gameId: id,
+      color: POV,
     });
-    if (!response?.ok || !response.data?.report) return;
+    if (!response?.ok || !response.data?.report) {
+      $("narrative-text").textContent =
+        "Narativ není dostupný. Deterministická data výše zůstávají platná.";
+      return;
+    }
     const data = response.data;
-    $("narrative").hidden = false;
     $("narrative-text").textContent = data.report;
     $("narrative-meta").textContent =
       `${data.provider || "neznámý provider"} · ${data.chars || 0} znaků` +
-      (data.status ? ` · ${data.status}` : "");
+      (data.status ? ` · ${data.status}` : "") +
+      (data.source === "generated" ? " · nově vygenerováno" : "");
     $("narrative-export").onclick = () => {
       const blob = new Blob([data.report], { type: "text/markdown;charset=utf-8" });
       const url = URL.createObjectURL(blob);

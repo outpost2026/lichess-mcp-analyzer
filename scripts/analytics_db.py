@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import time
 from typing import Any
 
 SCHEMA = """
@@ -57,6 +58,16 @@ CREATE TABLE IF NOT EXISTS patterns (
 );
 CREATE INDEX IF NOT EXISTS idx_games_speed ON games(speed);
 CREATE INDEX IF NOT EXISTS idx_patterns_id ON patterns(pattern_id);
+CREATE TABLE IF NOT EXISTS narratives (
+    game_id TEXT NOT NULL,
+    color TEXT NOT NULL,
+    report TEXT NOT NULL,
+    provider TEXT,
+    model TEXT,
+    chars INTEGER NOT NULL,
+    ts INTEGER NOT NULL,
+    PRIMARY KEY (game_id, color)
+);
 """
 
 
@@ -268,3 +279,50 @@ def recent_games(db_path: str, limit: int = 20) -> list[dict[str, Any]]:
                 (max(1, min(limit, 100)),),
             ).fetchall()
         ]
+
+
+def get_narrative(db_path: str, game_id: str, color: str) -> dict[str, Any] | None:
+    with _connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT game_id, color, report, provider, model, chars, ts "
+            "FROM narratives WHERE game_id=? AND color=?",
+            (game_id, color),
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def put_narrative(
+    db_path: str,
+    game_id: str,
+    color: str,
+    report: str,
+    provider: str | None,
+    model: str | None = None,
+) -> dict[str, Any]:
+    entry = {
+        "game_id": game_id,
+        "color": color,
+        "report": report,
+        "provider": provider,
+        "model": model,
+        "chars": len(report),
+        "ts": int(time.time() * 1000),
+    }
+    with _connect(db_path) as conn:
+        conn.execute(
+            """INSERT INTO narratives (game_id, color, report, provider, model, chars, ts)
+               VALUES (?,?,?,?,?,?,?)
+               ON CONFLICT(game_id, color) DO UPDATE SET
+                 report=excluded.report, provider=excluded.provider,
+                 model=excluded.model, chars=excluded.chars, ts=excluded.ts""",
+            (
+                game_id,
+                color,
+                report,
+                provider,
+                model,
+                entry["chars"],
+                entry["ts"],
+            ),
+        )
+    return entry
