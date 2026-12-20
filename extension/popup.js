@@ -37,16 +37,17 @@ function setGame(gameId) {
 function showCard(cards) {
   const slot = $("card");
   state.lastCards = cards || null;
+  const selected = $("color").value;
+  const preferred = ["white", "black"].includes(selected) ? selected : null;
   $("metrics").textContent =
-    window.LcbCard.line(cards, state.side) || "ACPL – · přesnost –";
+    window.LcbCard.line(cards, preferred) || "ACPL – · přesnost –";
   $("metrics").hidden = Boolean(cards);
   if (!cards) {
     slot.textContent = "";
     return;
   }
-  const keys = Object.keys(cards);
-  state.side = keys.length === 1 ? keys[0] : state.side;
-  window.LcbCard.renderList(slot, cards, state.side);
+  state.side = preferred;
+  window.LcbCard.renderList(slot, cards, preferred);
 }
 
 function tally(rows) {
@@ -279,9 +280,8 @@ $("auto").addEventListener("change", async (event) => {
 });
 
 $("color").addEventListener("change", () => {
-  state.side = ["white", "black"].includes($("color").value)
-    ? $("color").value
-    : state.side;
+  const chosen = $("color").value;
+  state.side = ["white", "black"].includes(chosen) ? chosen : null;
   if (state.lastCards) showCard(state.lastCards);
 });
 

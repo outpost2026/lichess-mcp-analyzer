@@ -3,12 +3,14 @@
 
 (() => {
   const CLASS_LABEL = { blunder: "hrubá chyba", mistake: "chyba", inaccuracy: "nepřesnost" };
+  const CLASS_GLYPH = { blunder: "??", mistake: "?", inaccuracy: "?!" };
   const CLASS_CHIP = {
     blunder: ["hrubka", "hrubky", "hrubek"],
     mistake: ["chyba", "chyby", "chyb"],
     inaccuracy: ["nepřesnost", "nepřesnosti", "nepřesností"],
   };
   const PHASE_LABEL = { opening: "zahájení", middlegame: "střední", endgame: "koncovka" };
+  const SIDE_LABEL = { white: "Bílý", black: "Černý" };
   const SPEED_LABEL = {
     ultra_bullet: "ultra bullet",
     bullet: "bullet",
@@ -19,8 +21,9 @@
   };
   const WARNING = {
     contains_mate_level_outlier: "ACPL ovlivněn matem",
-    contains_blunder: "ACPL obsahuje hrubku",
+    contains_blunder: "ACPL ovlivněn hrubkou",
   };
+  const MATE_SENTINEL = 9000;
 
   function num(value, digits = 1) {
     if (value === null || value === undefined || Number.isNaN(Number(value))) return "–";
@@ -39,6 +42,12 @@
     return forms[2];
   }
 
+  function mateExcluded(count) {
+    if (count === 1) return "1 matový tah vyloučen";
+    if (count >= 2 && count <= 4) return `${count} matové tahy vyloučeny`;
+    return `${count} matových tahů vyloučeno`;
+  }
+
   function verdict(result, color) {
     if (result === "1/2-1/2" || result === "½-½") return ["remíza", "draw"];
     if (!result || !color) return ["–", ""];
@@ -52,10 +61,31 @@
     return Math.ceil(n / 2) + (mover === "black" ? "…" : ".");
   }
 
+  function acplDisplay(card) {
+    const excluded = Number(card.acpl_clean_excluded) || 0;
+    const clean = card.acpl_clean;
+    const usable =
+      excluded > 0 &&
+      clean !== null &&
+      clean !== undefined &&
+      Number.isFinite(Number(clean));
+    return { value: usable ? clean : card.acpl, clean: usable, excluded: usable ? excluded : 0 };
+  }
+
+  function phaseEntries(card, raw) {
+    const list = Object.entries(raw || {}).filter(
+      ([, value]) => Array.isArray(value) && value[0] !== null && value[0] !== undefined
+    );
+    return list.filter(([, value]) => Number.isFinite(Number(value[0])));
+  }
+
   function build(card) {
     const [label, kind] = verdict(card.result, card.color);
+    const sideLabel = SIDE_LABEL[card.color] || "";
+    const acpl = acplDisplay(card);
     const wrap = document.createElement("div");
     wrap.className = "lcb-card" + (kind ? " lcb-card--" + kind : "");
+    if (SIDE_LABEL[card.color]) wrap.dataset.side = card.color;
 
     // Snapshot first: result, ACPL and accuracy. Method and engine details live
     // in tooltips instead of cluttering the quick post-game card.
@@ -67,16 +97,20 @@
     verdictEl.textContent = label;
     if (card.result) verdictEl.title = `Výsledek ${card.result}`;
 
-    const acpl = document.createElement("span");
-    acpl.className = "lcb-metric";
-    acpl.title = "Průměrná centipěšcová ztráta na tah (ACPL).";
+    const acplTile = document.createElement("span");
+    acplTile.className = "lcb-metric";
+    acplTile.title = acpl.clean
+      ? `Průměrná ztráta na tah bez ${acpl.excluded} matových tahů` +
+        (card.acpl_clean_moves ? ` (${card.acpl_clean_moves} tahů)` : "") +
+        `; hrubý ACPL včetně matu ${num(card.acpl)}.`
+      : "Průměrná centipěšcová ztráta na tah (ACPL).";
     const acplKey = document.createElement("span");
-    acplKey.className = "lcb-k";
-    acplKey.textContent = "ACPL";
+    acplKey.className = "lcb-k" + (acpl.clean ? " lcb-k--clean" : "");
+    acplKey.textContent = acpl.clean ? "ACPL bez matu" : "ACPL";
     const acplVal = document.createElement("b");
     acplVal.className = "lcb-v";
-    acplVal.textContent = num(card.acpl);
-    acpl.append(acplKey, acplVal);
+    acplVal.textContent = num(acpl.value);
+    acplTile.append(acplKey, acplVal);
 
     const acc = document.createElement("span");
     acc.className = "lcb-metric";
@@ -90,28 +124,57 @@
     accVal.textContent = num(card.accuracy) + " %";
     acc.append(accKey, accVal);
 
-    top.append(verdictEl, acpl, acc);
+    top.append(verdictEl, acplTile, acc);
     wrap.append(top);
 
+    const meta = document.createElement("div");
+    meta.className = "lcb-card-meta";
+    if (sideLabel) {
+      const side = document.createElement("span");
+      side.className = "lcb-side";
+      const dot = document.createElement("i");
+      dot.className = "lcb-side-dot";
+      dot.setAttribute("aria-hidden", "true");
+      side.append(dot, sideLabel);
+      meta.append(side);
+    }
     if (card.opening) {
-      const meta = document.createElement("div");
-      meta.className = "lcb-card-meta";
-      meta.textContent = card.opening;
-      meta.title = [card.opening, card.tc, SPEED_LABEL[card.speed] || null]
+      if (meta.childNodes.length) {
+        const sep = document.createElement("span");
+        sep.className = "lcb-sep";
+        sep.setAttribute("aria-hidden", "true");
+        sep.textContent = "·";
+        meta.append(sep);
+      }
+      const opening = document.createElement("span");
+      opening.className = "lcb-opening";
+      opening.textContent = card.opening;
+      meta.append(opening);
+    }
+    if (meta.childNodes.length) {
+      meta.title = [
+        sideLabel,
+        card.opening,
+        card.tc,
+        SPEED_LABEL[card.speed] || null,
+      ]
         .filter(Boolean)
         .join(" · ");
       wrap.append(meta);
     }
 
-    const phases = Object.entries(card.phases || {}).filter(
-      ([, value]) => Array.isArray(value) && value[0] !== null
-    );
+    const cleanPhases = phaseEntries(card, card.phases_clean);
+    const rawPhases = phaseEntries(card, card.phases);
+    const phases = acpl.excluded && cleanPhases.length ? cleanPhases : acpl.excluded ? [] : rawPhases;
     if (phases.length) {
       // An ACPL of 1 280 (mate sentinels) must not flatten every other bar.
       const capped = phases.map(([, value]) => Math.min(Number(value[0]) || 0, 200));
       const max = Math.max(60, ...capped);
       const box = document.createElement("div");
       box.className = "lcb-phases";
+      box.title = acpl.excluded
+        ? "Fázový ACPL bez matových tahů."
+        : "Fázový ACPL (vážený počtem tahů).";
       for (const [key, value] of phases) {
         const row = document.createElement("div");
         row.className = "lcb-phase";
@@ -135,11 +198,16 @@
     if (card.warning) {
       const line = document.createElement("div");
       line.className = "lcb-warn";
-      const count = Number(card.mate_flags) || 0;
-      line.textContent =
-        "⚠ " +
-        (WARNING[card.warning] || card.warning) +
-        (count ? ` (${count} matových tahů)` : "");
+      let text = "⚠ " + (WARNING[card.warning] || card.warning);
+      if (acpl.excluded && card.warning === "contains_mate_level_outlier") {
+        text = `⚠ ${mateExcluded(acpl.excluded)} z ACPL · hrubý ${num(card.acpl)}`;
+      } else if (card.warning === "contains_mate_level_outlier") {
+        const count = Number(card.mate_flags) || 0;
+        if (count) {
+          text += ` (${count} ${plural(count, ["matový tah", "matové tahy", "matových tahů"])})`;
+        }
+      }
+      line.textContent = text;
       if (card.engine_policy) {
         line.title = `Engine: ${card.engine_policy}, depth ${card.depth ?? "?"}`;
       }
@@ -151,31 +219,73 @@
     for (const key of ["blunder", "mistake", "inaccuracy"]) {
       const count = Number(flags[key]) || 0;
       if (count > 0) {
-        chips.push(count + "× " + plural(count, CLASS_CHIP[key]));
+        const chip = document.createElement("span");
+        chip.className = "lcb-chip lcb-chip--" + key;
+        chip.textContent = count + "× " + plural(count, CLASS_CHIP[key]);
+        chips.push(chip);
       }
     }
     if (chips.length) {
       const line = document.createElement("div");
       line.className = "lcb-chips";
-      line.textContent = chips.join(" · ");
+      line.append(...chips);
       wrap.append(line);
     }
 
     const worst = card.top_error;
     if (worst && worst.move) {
-      const line = document.createElement("div");
-      line.className = "lcb-worst";
-      const bits = [`⚠ ${moveLabel(worst.ply, card.color)} ${worst.move}`];
+      const box = document.createElement("div");
+      box.className = "lcb-worst";
+      const head = document.createElement("div");
+      head.className = "lcb-worst-head";
+      const badge = document.createElement("span");
+      badge.className = "lcb-worst-badge" + (worst.class ? " " + worst.class : "");
+      badge.textContent = CLASS_GLYPH[worst.class] || "?";
+      badge.setAttribute("aria-hidden", "true");
+      const move = document.createElement("span");
+      move.className = "lcb-worst-move";
+      move.textContent = `${moveLabel(worst.ply, card.color)} ${worst.move}`;
+      head.append(badge, move);
       const cls = CLASS_LABEL[worst.class] || worst.class || "";
-      if (cls) bits.push(cls);
-      if (worst.cp_loss !== null && worst.cp_loss !== undefined) {
-        bits.push(`ztráta ${slow(worst.cp_loss)} p.`);
+      if (cls) {
+        const clsEl = document.createElement("span");
+        clsEl.className = "lcb-worst-class";
+        clsEl.textContent = cls;
+        head.append(clsEl);
       }
-      if (worst.best) bits.push(`místo toho ${worst.best}`);
-      line.textContent = bits.join(" · ");
-      wrap.append(line);
+      if (worst.cp_loss !== null && worst.cp_loss !== undefined) {
+        const loss = document.createElement("span");
+        loss.className = "lcb-worst-loss";
+        const n = Number(worst.cp_loss);
+        loss.textContent = Number.isFinite(n) && n >= MATE_SENTINEL ? "propad do matu" : `ztráta ${slow(n)} p.`;
+        loss.title = "Ztráta hodnocení oproti nejlepšímu tahu.";
+        head.append(loss);
+      }
+      box.append(head);
+      if (worst.best) {
+        const best = document.createElement("div");
+        best.className = "lcb-worst-best";
+        best.append("místo toho ");
+        const strong = document.createElement("b");
+        strong.textContent = worst.best;
+        best.append(strong);
+        box.append(best);
+      }
+      wrap.append(box);
     }
 
+    wrap.setAttribute("role", "group");
+    wrap.setAttribute(
+      "aria-label",
+      [
+        sideLabel,
+        label,
+        acpl.clean ? `ACPL bez matu ${num(acpl.value)}` : `ACPL ${num(acpl.value)}`,
+        `přesnost ${num(card.accuracy)} %`,
+      ]
+        .filter(Boolean)
+        .join(", ")
+    );
     return wrap;
   }
 
@@ -202,8 +312,12 @@
         : Object.keys(source).filter((key) => source[key]);
     const parts = keys.map((key) => {
       const card = source[key];
+      const acpl = acplDisplay(card);
       const label = key === "white" ? "Bílý" : "Černý";
-      return `${label} ACPL ${num(card.acpl)} · přesnost ${num(card.accuracy)} %`;
+      return (
+        `${label} ACPL ${num(acpl.value)}${acpl.clean ? " (bez matu)" : ""}` +
+        ` · přesnost ${num(card.accuracy)} %`
+      );
     });
     return parts.join(" · ");
   }

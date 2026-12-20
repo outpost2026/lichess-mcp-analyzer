@@ -57,19 +57,21 @@
       }
       .opts {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
-        gap: 8px;
+        gap: 6px 8px;
         margin-bottom: 2px;
         font-size: 11px;
         color: #9a9a9a;
       }
       .opts select {
-        flex: 1;
+        flex: 1 1 60px;
+        min-width: 0;
         padding: 4px 5px;
-        border: 1px solid #333;
-        border-radius: 5px;
-        background: #111;
-        color: #ddd;
+        border: 1px solid #333a40;
+        border-radius: 6px;
+        background: #14171a;
+        color: #e6e9ec;
         font: inherit;
       }
       .opts label {
@@ -126,14 +128,14 @@
     <div id="metrics" class="metrics" title="Rychlý přehled: ACPL a interní přesnost.">ACPL – · přesnost –</div>
     <div id="stats"></div>
     <div class="opts">
-      <select id="color" title="Perspektiva">
+      <select id="color" title="Perspektiva" aria-label="Perspektiva analýzy">
         <option value="both">Obě barvy (2× čas)</option>
         <option value="white">Bílý</option>
         <option value="black">Černý</option>
       </select>
       <label><input id="llm" type="checkbox" /> LLM</label>
       <label><input id="auto" type="checkbox" /> Auto JSON</label>
-      <select id="depth" title="Hloubka Stockfish">
+      <select id="depth" title="Hloubka Stockfish" aria-label="Hloubka Stockfish">
         <option value="8">d8</option>
         <option value="10">d10</option>
         <option value="12">d12</option>

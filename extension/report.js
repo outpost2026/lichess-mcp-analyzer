@@ -8,9 +8,9 @@ const $ = (id) => document.getElementById(id);
 const NS = "http://www.w3.org/2000/svg";
 
 const CLASS_COLOR = {
-  inaccuracy: "#d8c07a",
-  mistake: "#e0a05a",
-  blunder: "#e06a6a",
+  inaccuracy: "#e6c766",
+  mistake: "#f09a4a",
+  blunder: "#f06666",
 };
 const CLASS_LABEL = {
   inaccuracy: "nepřesnost",
@@ -44,6 +44,9 @@ let speedFilter = "all"; // "all" or bullet/blitz/rapid/classical
 let LAST_ROWS = [];
 let LAST_ACPL = null;
 let CURRENT_PLY = null;
+let CHART_GUIDE = null;
+let LAST_TIMELINE = null;
+const CHART_X = new Map();
 
 function el(name, attrs = {}) {
   const node = document.createElementNS(NS, name);
@@ -393,12 +396,13 @@ function renderHero(data) {
   }
   $("pov-name").textContent = POV === "white" ? "bílého" : "černého";
   $("legend-note").textContent =
-    "kruh = bílý, kosočtverec = černý · nahoře = vyhráváš (" +
+    "plný kruh = bílý, kroužek = černý · nahoře = vyšší šance na výhru (" +
     (POV === "white" ? "bílý" : "černý") +
     ")";
   $("chart").setAttribute(
     "aria-label",
-    `Vývoj pravděpodobnosti výhry v průběhu hry z perspektivy ${povLabel}; markery označují závažnost chyby a hráče`
+    `Vývoj pravděpodobnosti výhry v průběhu hry z perspektivy ${povLabel}; ` +
+      "markery označují závažnost chyby a hráče (plný kruh bílý, kroužek černý)"
   );
 }
 
@@ -821,7 +825,7 @@ function renderOpenings() {
         : 0;
       const overall = total ? Math.round((count / total) * 100) : 0;
       const t = tally(item.rows);
-      const bits = [`bilance ${t.known ? record(t) : "–"}`];
+      const bits = [`bilance V–P–R ${t.known ? record(t) : "–"}`];
       if (overall !== share) bits.push(`${overall} % všech her`);
       if (comparable) {
         const values = item.rows
@@ -838,6 +842,31 @@ function renderOpenings() {
         sub,
         max ? count / max : NaN
       );
+      row.classList.add("eco-row");
+      const bar = row.querySelector(".agg-bar");
+      if (bar) {
+        bar.className = "eco-bar";
+        bar.textContent = "";
+        bar.setAttribute("role", "img");
+        bar.setAttribute(
+          "aria-label",
+          `${count}× hráno · výhry ${t.win}, remízy ${t.draw}, prohry ${t.loss}` +
+            (t.unknown ? `, neurčeno ${t.unknown}` : "")
+        );
+        const segments = [
+          ["win", t.win],
+          ["draw", t.draw],
+          ["loss", t.loss],
+          ["unknown", t.unknown],
+        ];
+        for (const [key, amount] of segments) {
+          if (!amount) continue;
+          const segment = document.createElement("i");
+          segment.className = "seg-" + key;
+          segment.style.width = max ? (amount / max) * 100 + "%" : "0%";
+          bar.append(segment);
+        }
+      }
       row.title = `${item.eco} ${item.name} · ${count} her · ${sub}`;
       group.append(row);
     }
@@ -956,6 +985,8 @@ function renderSwings(data) {
     const card = document.createElement("div");
     card.className = "swing-card";
     card.dataset.mover = color;
+    card.setAttribute("role", "button");
+    card.setAttribute("tabindex", "0");
     const label = document.createElement("span");
     label.className = "swing-card-label";
     label.textContent = `${moveLabel(ply.ply, color)} ${ply.san || ply.uci || "?"}`;
@@ -974,7 +1005,17 @@ function renderSwings(data) {
       `Pozice před tahem ${label.textContent}, zahrál ${color === "white" ? "bílý" : "černý"}`
     );
     card.append(label, side, value, mini);
-    card.addEventListener("click", () => select(ply));
+    card.setAttribute(
+      "aria-label",
+      `${label.textContent}, zlom ${value.textContent}, ${side.textContent}`
+    );
+    card.addEventListener("click", () => select(ply, { reveal: true }));
+    card.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        select(ply, { reveal: true });
+      }
+    });
     miniBox.append(card);
     renderBoard(ply.fen_before, ply, mini);
   }
@@ -1012,129 +1053,199 @@ function drawChart(data) {
     return;
   }
 
-  const W = 780;
-  const H = 380;
-  const L = 58;
-  const R = 22;
-  const T = 50;
-  const B = 48;
+  // The SVG viewBox matches the rendered pixel width, so 12.5px axis labels
+  // stay 12.5px on narrow phones as well as next to a 520px board.
+  const hostW = Math.round(svg.clientWidth || svg.parentElement?.clientWidth || 780);
+  const W = Math.max(320, Math.min(1200, hostW));
+  const H = 360;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const L = 52;
+  const R = 16;
+  const T = 34;
+  const B = 44;
+  const plotW = W - L - R;
+  const plotH = H - T - B;
   const maxPly = Math.max(
     Number(data.plies_total) || 0,
     plies.length ? plies[plies.length - 1].ply : 0,
     1
   );
-  const x = (ply) => L + (ply / maxPly) * (W - L - R);
-  const y = (probability) => T + (1 - probability) * (H - T - B);
+  const x = (ply) => L + (ply / maxPly) * plotW;
+  const y = (probability) => T + (1 - probability) * plotH;
+  CHART_X.clear();
 
-  svg.append(el("rect", { x: 0, y: 0, width: W, height: H, fill: "#161616" }));
+  const defs = el("defs");
+  const gradient = el("linearGradient", {
+    id: "flow-area",
+    x1: "0",
+    y1: "0",
+    x2: "0",
+    y2: "1",
+  });
+  gradient.append(
+    el("stop", { offset: "0%", "stop-color": "#8fd39a", "stop-opacity": 0.25 }),
+    el("stop", { offset: "100%", "stop-color": "#8fd39a", "stop-opacity": 0.02 })
+  );
+  defs.append(gradient);
+  svg.append(defs);
+
   const axis = el("text", {
     x: L,
-    y: 24,
-    fill: "#8a8a8a",
+    y: 18,
+    fill: "#8b959d",
     "font-size": 12,
-    "letter-spacing": "0.04em",
+    "letter-spacing": "0.08em",
   });
   axis.textContent = "PRAVDĚPODOBNOST VÝHRY [%]";
   svg.append(axis);
 
   for (const value of [0, 0.25, 0.5, 0.75, 1]) {
-    const line = el("line", {
-      x1: L,
-      x2: W - R,
-      y1: y(value),
-      y2: y(value),
-      stroke: value === 0.5 ? "#4d4d4d" : "#272727",
-      "stroke-width": 1,
-      "stroke-dasharray": value === 0.5 ? "4 4" : "",
-    });
-    svg.append(line);
+    svg.append(
+      el("line", {
+        x1: L,
+        x2: W - R,
+        y1: y(value),
+        y2: y(value),
+        stroke: value === 0.5 ? "#3f4a53" : value === 0 ? "#2c343b" : "#20272d",
+        "stroke-width": 1,
+        "stroke-dasharray": value === 0.5 ? "4 5" : "",
+      })
+    );
     const label = el("text", {
-      x: L - 9,
+      x: L - 8,
       y: y(value) + 4,
-      fill: "#8a8a8a",
+      fill: "#8b959d",
       "text-anchor": "end",
-      "font-size": 12,
+      "font-size": 12.5,
     });
     label.textContent = Math.round(value * 100) + " %";
     svg.append(label);
   }
 
   const line = pts
-    .map((p, index) => `${index ? "L" : "M"}${x(p.ply).toFixed(1)},${y(p.probability).toFixed(1)}`)
+    .map(
+      (p, index) =>
+        `${index ? "L" : "M"}${x(p.ply).toFixed(1)},${y(p.probability).toFixed(1)}`
+    )
     .join(" ");
   const baseline = y(0).toFixed(1);
+  const lastX = x(pts[pts.length - 1].ply).toFixed(1);
+  const firstX = x(pts[0].ply).toFixed(1);
   svg.append(
     el("path", {
-      d: `${line} L${x(pts[pts.length - 1].ply).toFixed(1)},${baseline} L${x(pts[0].ply).toFixed(1)},${baseline} Z`,
-      fill: "rgba(220, 235, 222, 0.06)",
+      d: `${line} L${lastX},${baseline} L${firstX},${baseline} Z`,
+      fill: "url(#flow-area)",
     })
   );
   svg.append(
     el("path", {
       d: line,
       fill: "none",
-      stroke: "#d8e3da",
-      "stroke-width": 2,
+      stroke: "#dbe7dd",
+      "stroke-width": 2.4,
       "stroke-linejoin": "round",
       "stroke-linecap": "round",
     })
   );
 
-  for (let ply = 10; ply <= maxPly; ply += 10) {
+  const moveStep = maxPly <= 40 ? 5 : maxPly <= 80 ? 10 : maxPly <= 160 ? 20 : 40;
+  for (let move = moveStep; move * 2 <= maxPly; move += moveStep) {
+    const tickX = x(move * 2);
+    svg.append(
+      el("line", {
+        x1: tickX,
+        x2: tickX,
+        y1: H - B,
+        y2: H - B + 4,
+        stroke: "#333d45",
+        "stroke-width": 1,
+      })
+    );
     const tick = el("text", {
-      x: x(ply),
+      x: tickX,
       y: H - B + 20,
-      fill: "#8a8a8a",
+      fill: "#8b959d",
       "text-anchor": "middle",
-      "font-size": 12,
+      "font-size": 12.5,
     });
-    tick.textContent = String(ply / 2);
+    tick.textContent = String(move);
     svg.append(tick);
   }
   const xAxis = el("text", {
     x: W - R,
-    y: H - 12,
-    fill: "#8a8a8a",
+    y: H - 10,
+    fill: "#8b959d",
     "text-anchor": "end",
     "font-size": 12,
   });
   xAxis.textContent = "tah";
   svg.append(xAxis);
 
+  svg.append(
+    el("line", {
+      class: "chart-guide",
+      x1: 0,
+      x2: 0,
+      y1: T,
+      y2: H - B,
+      visibility: "hidden",
+    })
+  );
+  CHART_GUIDE = svg.querySelector(".chart-guide");
+
   const byPly = new Map(plies.map((ply) => [ply.ply, ply]));
+  const spacing = plotW / maxPly;
+  const r = Math.max(5, Math.min(10, spacing * 0.44));
+  const glyphSize = Math.max(7, Math.min(11, r * 1.12));
   for (const p of pts) {
     const ply = byPly.get(p.ply);
     const color = CLASS_COLOR[ply?.class];
     if (!color) continue;
     const whiteMover = ply.mover_color === "white";
     const cx = x(p.ply);
-    const cy = Math.max(T + 14, Math.min(H - B - 14, y(p.probability)));
+    const cy = Math.max(T + r + 2, Math.min(H - B - r - 2, y(p.probability)));
+    CHART_X.set(Number(p.ply), cx);
     const dot = el("g", {
       "data-ply": p.ply,
       "data-mover": ply.mover_color || "",
       "data-class": ply.class || "",
       tabindex: 0,
-      role: "img",
+      role: "button",
+      "aria-pressed": "false",
     });
-    const shapeAttrs = {
-      class: "marker-shape",
-      fill: color,
-      "fill-opacity": 0.28,
-      stroke: color,
-      "stroke-width": 2.2,
-    };
+    dot.append(
+      el("circle", {
+        class: "marker-halo",
+        cx,
+        cy,
+        r: r + 5.5,
+        "aria-hidden": "true",
+      })
+    );
     if (whiteMover) {
-      dot.append(el("circle", { ...shapeAttrs, cx, cy, r: 11 }));
+      dot.append(
+        el("circle", {
+          class: "marker-shape",
+          cx,
+          cy,
+          r,
+          fill: color,
+          "fill-opacity": 0.95,
+          stroke: "#12171b",
+          "stroke-width": 1.2,
+        })
+      );
     } else {
       dot.append(
-        el("rect", {
-          ...shapeAttrs,
-          x: cx - 8.6,
-          y: cy - 8.6,
-          width: 17.2,
-          height: 17.2,
-          rx: 2.5,
-          transform: `rotate(45 ${cx} ${cy})`,
+        el("circle", {
+          class: "marker-shape",
+          cx,
+          cy,
+          r,
+          fill: "#12171b",
+          "fill-opacity": 0.95,
+          stroke: color,
+          "stroke-width": 2.4,
         })
       );
     }
@@ -1143,9 +1254,9 @@ function drawChart(data) {
       y: cy + 0.5,
       "text-anchor": "middle",
       "dominant-baseline": "central",
-      fill: color,
+      fill: whiteMover ? "#12171b" : color,
       "font-family": "ui-monospace, Consolas, monospace",
-      "font-size": 11,
+      "font-size": glyphSize,
       "font-weight": 800,
       "pointer-events": "none",
       "aria-hidden": "true",
@@ -1160,19 +1271,73 @@ function drawChart(data) {
     const title = el("title");
     title.textContent = summary;
     dot.append(title);
-    dot.addEventListener("click", () => select(ply));
+    dot.addEventListener("click", () => select(ply, { reveal: true }));
     dot.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
-        select(ply);
+        select(ply, { reveal: true });
       }
     });
     svg.append(dot);
   }
   applySideFilter();
+  if (CURRENT_PLY) syncChartSelection(CURRENT_PLY.ply);
 }
 
-function select(ply) {
+function syncChartSelection(plyNumber) {
+  const active = Number(plyNumber);
+  for (const dot of $("chart").querySelectorAll("g[data-ply]")) {
+    const on = Number(dot.getAttribute("data-ply")) === active;
+    dot.classList.toggle("active", on);
+    dot.setAttribute("aria-pressed", String(on));
+  }
+  const guide = CHART_GUIDE;
+  if (!guide) return;
+  const gx = CHART_X.get(active);
+  if (typeof gx === "number") {
+    guide.setAttribute("x1", gx.toFixed(1));
+    guide.setAttribute("x2", gx.toFixed(1));
+    guide.setAttribute("visibility", "visible");
+  } else {
+    guide.setAttribute("visibility", "hidden");
+  }
+}
+
+function revealDetail() {
+  const detail = $("detail");
+  const board = $("board");
+  const info = $("game-info");
+  if (!detail || !board) return;
+  requestAnimationFrame(() => {
+    const nav = $("quick-nav");
+    const navH =
+      nav && nav.getClientRects().length
+        ? nav.getBoundingClientRect().height + 12
+        : 12;
+    const vh = window.innerHeight;
+    const dRect = detail.getBoundingClientRect();
+    const bRect = board.getBoundingClientRect();
+    const inView = (rect) => rect.top >= navH && rect.bottom <= vh - 8;
+    if (inView(dRect) && (inView(bRect) || bRect.bottom <= 0 || bRect.top >= vh)) {
+      return;
+    }
+    // Keep the selected-move HUD and the board in the same view whenever the
+    // column fits; otherwise bring the HUD (what the engine says) to the top.
+    const anchorEl = info || board;
+    const anchor = anchorEl.getBoundingClientRect();
+    const span = dRect.bottom - anchor.top;
+    const fits = span <= vh - navH - 8;
+    if (inView(dRect) && (inView(bRect) || !fits)) return;
+    // Keep the selected-move HUD and the board in the same view whenever the
+    // column fits; otherwise bring the HUD (what the engine says) to the top.
+    const y = fits
+      ? anchor.top + window.scrollY - navH
+      : dRect.top + window.scrollY - navH;
+    window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
+  });
+}
+
+function select(ply, opts = {}) {
   if (!ply) return;
   CURRENT_PLY = ply;
   renderBoard(ply.fen_before, ply);
@@ -1249,25 +1414,21 @@ function select(ply) {
     prev.className = "btn";
     prev.textContent = "← předchozí";
     prev.disabled = index === 0;
-    prev.addEventListener("click", () => select(FLAGGED[index - 1]));
+    if (index > 0) prev.addEventListener("click", () => select(FLAGGED[index - 1], { reveal: true }));
     const next = document.createElement("button");
     next.type = "button";
     next.className = "btn";
     next.textContent = "další →";
     next.disabled = index === FLAGGED.length - 1;
-    next.addEventListener("click", () => select(FLAGGED[index + 1]));
+    next.addEventListener("click", () => select(FLAGGED[index + 1], { reveal: true }));
     const counter = document.createElement("span");
     counter.className = "detail-count";
     counter.textContent = `tah ${index + 1} z ${FLAGGED.length}`;
     nav.append(prev, next, counter);
     root.append(nav);
   }
-  for (const dot of $("chart").querySelectorAll("g[data-ply]")) {
-    dot.classList.toggle(
-      "active",
-      Number(dot.getAttribute("data-ply")) === Number(ply.ply)
-    );
-  }
+  syncChartSelection(ply.ply);
+  if (opts.reveal) revealDetail();
 }
 
 function applySideFilter() {
@@ -1381,10 +1542,7 @@ function renderErrorList() {
       (ply.best ? ` · místo toho ${ply.best}` : "");
     row.setAttribute("aria-label", row.title);
     row.append(number, move, cls, loss, sub);
-    row.addEventListener("click", () => {
-      select(ply);
-      $("chart").scrollIntoView({ behavior: "smooth", block: "center" });
-    });
+    row.addEventListener("click", () => select(ply, { reveal: true }));
     item.append(row);
     box.append(item);
   }
@@ -1465,6 +1623,7 @@ async function render(data) {
   if (!povSource) povSource = "default";
   $("state").hidden = true;
   $("content").hidden = false;
+  LAST_TIMELINE = data;
   try {
     const stored = await chrome.storage.local.get({ boardSize: 320 });
     applyBoardSize(stored.boardSize);
@@ -1485,7 +1644,67 @@ async function render(data) {
   renderSwings(data);
   renderAggregates();
   await loadNarrative(data.game?.id || gameId);
+  syncQuickNavLinks();
+  queueQuickNav();
+  const hashTarget = location.hash ? document.getElementById(location.hash.slice(1)) : null;
+  if (hashTarget && !hashTarget.hidden) {
+    requestAnimationFrame(() => hashTarget.scrollIntoView({ block: "start" }));
+  }
 }
+
+// Sticky quick nav: hide anchors whose section is absent (e.g. narrative
+// without an LLM report) and keep aria-current on the section being read.
+function syncQuickNavLinks() {
+  const nav = $("quick-nav");
+  if (!nav) return;
+  for (const link of nav.querySelectorAll('a[href^="#"]')) {
+    const target = document.getElementById(link.getAttribute("href").slice(1));
+    link.hidden = !target || target.hidden;
+  }
+}
+
+let quickNavQueued = false;
+function updateQuickNav() {
+  quickNavQueued = false;
+  const nav = $("quick-nav");
+  if (!nav || $("content").hidden) return;
+  const links = [...nav.querySelectorAll('a[href^="#"]')].filter((link) => !link.hidden);
+  if (!links.length) return;
+  const threshold = nav.getBoundingClientRect().bottom + 24;
+  let currentId = links[0].getAttribute("href").slice(1);
+  for (const link of links) {
+    const target = document.getElementById(link.getAttribute("href").slice(1));
+    if (!target) continue;
+    if (target.getBoundingClientRect().top <= threshold) currentId = link.getAttribute("href").slice(1);
+  }
+  const atBottom =
+    window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+  if (atBottom) currentId = links[links.length - 1].getAttribute("href").slice(1);
+  let activeLink = null;
+  for (const link of links) {
+    if (link.getAttribute("href") === "#" + currentId) {
+      link.setAttribute("aria-current", "true");
+      activeLink = link;
+    } else {
+      link.removeAttribute("aria-current");
+    }
+  }
+  // Keep the active pill visible when the sticky bar scrolls horizontally.
+  if (activeLink && nav.scrollWidth > nav.clientWidth + 1) {
+    const navRect = nav.getBoundingClientRect();
+    const linkRect = activeLink.getBoundingClientRect();
+    if (linkRect.left < navRect.left + 4 || linkRect.right > navRect.right - 4) {
+      nav.scrollLeft += linkRect.left - navRect.left - 16;
+    }
+  }
+}
+function queueQuickNav() {
+  if (quickNavQueued) return;
+  quickNavQueued = true;
+  requestAnimationFrame(updateQuickNav);
+}
+window.addEventListener("scroll", queueQuickNav, { passive: true });
+window.addEventListener("resize", queueQuickNav);
 
 async function load(refresh) {
   if (!gameId) {
@@ -1594,7 +1813,8 @@ function renderNarrative(box, text) {
     }
   }
   for (const sec of sections) {
-    const node = document.createElement("section");
+    // Untitled lead-in lines are plain blocks, not unnamed <section> landmarks.
+    const node = document.createElement(sec.title ? "section" : "div");
     node.className = "nv-sec";
     node.dataset.key = NV_KEYS[sec.title] || "other";
     if (sec.title) {
@@ -1689,10 +1909,44 @@ function applyBoardSize(size) {
   $("eval-bar").style.width = "22px";
   $("eval-bar").style.height = value + "px";
   $("board-resize").style.height = value + "px";
+  $("board-resize").setAttribute("aria-valuenow", String(Math.round(value)));
+  queueChartRedraw();
+}
+
+let chartRedrawQueued = false;
+function queueChartRedraw() {
+  if (!LAST_TIMELINE || chartRedrawQueued) return;
+  chartRedrawQueued = true;
+  requestAnimationFrame(() => {
+    chartRedrawQueued = false;
+    if (LAST_TIMELINE && !$("content").hidden) drawChart(LAST_TIMELINE);
+  });
 }
 
 let REQUESTED_BOARD = 320;
 window.addEventListener("resize", () => applyBoardSize(REQUESTED_BOARD));
+
+async function commitBoardSize() {
+  const size = parseFloat(getComputedStyle($("board")).width) || 320;
+  await chrome.storage.local.set({ boardSize: Math.round(size) });
+}
+
+$("board-resize").addEventListener("keydown", (event) => {
+  const keys = ["ArrowLeft", "ArrowRight", "Home", "End"];
+  if (!keys.includes(event.key)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const current = parseFloat(getComputedStyle($("board")).width) || 320;
+  const step = event.shiftKey ? 40 : 20;
+  const next =
+    event.key === "Home"
+      ? 200
+      : event.key === "End"
+        ? 520
+        : current + (event.key === "ArrowRight" ? step : -step);
+  applyBoardSize(next);
+  commitBoardSize();
+});
 
 $("board-resize").addEventListener("pointerdown", (event) => {
   event.preventDefault();
@@ -1703,15 +1957,14 @@ $("board-resize").addEventListener("pointerdown", (event) => {
     document.removeEventListener("pointermove", move);
     document.removeEventListener("pointerup", up);
     applyBoardSize(startSize + (e.clientX - startX));
-    const size = parseFloat(getComputedStyle($("board")).width) || 320;
-    await chrome.storage.local.set({ boardSize: Math.round(size) });
+    await commitBoardSize();
   };
   document.addEventListener("pointermove", move);
   document.addEventListener("pointerup", up);
 });
 
 document.addEventListener("keydown", (event) => {
-  if (event.target.matches("input, select, textarea")) return;
+  if (event.target.matches("input, select, textarea, #board-resize")) return;
   if (!FLAGGED.length) return;
   if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
   let index = FLAGGED.findIndex(
@@ -1732,7 +1985,7 @@ document.addEventListener("keydown", (event) => {
           ? Math.min(FLAGGED.length - 1, index + (onFlagged ? 1 : 0))
           : Math.max(0, index - 1);
   event.preventDefault();
-  select(FLAGGED[next]);
+  select(FLAGGED[next], { reveal: true });
 });
 
 load(false);

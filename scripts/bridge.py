@@ -342,6 +342,128 @@ def _speed_from_tc(tc: Any) -> str | None:
     return "correspondence"
 
 
+# A cp loss above this value is a mate-level sentinel, not a pawn loss
+# (_accuracy_warning treats the same threshold as a mate outlier).
+MATE_OUTLIER_CP = 5000.0
+
+
+def _flag_loss(flag: dict[str, Any]) -> float | None:
+    """cp_loss of a compact flag (`cp`) or a detailed flag (`cp_loss`)."""
+    raw = flag.get("cp")
+    if raw is None:
+        raw = flag.get("cp_loss")
+    if isinstance(raw, bool) or raw is None:
+        return None
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def _is_mate_outlier(flag: dict[str, Any]) -> bool:
+    loss = _flag_loss(flag)
+    if loss is not None and loss > MATE_OUTLIER_CP:
+        return True
+    return bool(
+        flag.get("mate_after")
+        or flag.get("mate_in")
+        or flag.get("mate_via")
+        or flag.get("mate_missed")
+    )
+
+
+def _measured_moves(analysis: dict[str, Any], phase_stats: dict[str, Any]) -> int | None:
+    for key in ("moves_analyzed", "player_moves_total", "moves_total"):
+        value = analysis.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+            return int(value)
+    total = 0
+    for stats in phase_stats.values():
+        if isinstance(stats, dict):
+            count = stats.get("move_count")
+            if isinstance(count, (int, float)) and not isinstance(count, bool):
+                total += int(count)
+    return total or None
+
+
+def _acpl_without_mate_outliers(
+    summary: dict[str, Any],
+    analysis: dict[str, Any],
+    flags: list[dict[str, Any]],
+    phase_stats: dict[str, Any],
+) -> tuple[Any, int, int | None]:
+    """ACPL with mate-sentinel move losses removed from the mean.
+
+    A mate score is encoded near 10000 cp, so one mate blunder adds ~9600 cp
+    to the sum and swamps the average (e.g. 864 ACPL instead of 63). The raw
+    ACPL stays untouched in `summary`; the card shows the cleaned value only
+    when every outlier has a known loss and the remaining denominator is valid.
+    """
+    raw = summary.get("acpl")
+    measured = _measured_moves(analysis, phase_stats)
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return None, 0, measured
+    outliers = [flag for flag in flags if _is_mate_outlier(flag)]
+    if not outliers:
+        return raw, 0, measured
+    losses = [_flag_loss(flag) for flag in outliers]
+    if (
+        not measured
+        or len(outliers) >= measured
+        or any(loss is None or loss <= 0 for loss in losses)
+    ):
+        return None, 0, measured
+    remaining = float(raw) * measured - sum(loss for loss in losses if loss is not None)
+    if remaining < 0:
+        return None, 0, measured
+    clean = round(remaining / (measured - len(outliers)), 1)
+    return clean, len(outliers), measured - len(outliers)
+
+
+def _phases_without_mate_outliers(
+    phase_stats: dict[str, Any],
+    detailed_flags: list[dict[str, Any]],
+) -> dict[str, list[Any]]:
+    """Per-phase ACPL with mate-sentinel moves removed (same shapes as compact phases)."""
+    if not phase_stats or not detailed_flags:
+        return {}
+    cleaned: dict[str, list[Any]] = {}
+    for key in PHASE_KEYS:
+        stats = phase_stats.get(key)
+        if not isinstance(stats, dict):
+            continue
+        acpl = stats.get("acpl")
+        moves = stats.get("move_count")
+        if (
+            isinstance(acpl, bool)
+            or not isinstance(acpl, (int, float))
+            or isinstance(moves, bool)
+            or not isinstance(moves, (int, float))
+            or moves <= 0
+        ):
+            continue
+        outliers = [
+            flag
+            for flag in detailed_flags
+            if str(flag.get("phase") or "") == key and _is_mate_outlier(flag)
+        ]
+        if not outliers:
+            cleaned[key] = [acpl, stats.get("flagged")]
+            continue
+        losses = [_flag_loss(flag) for flag in outliers]
+        if len(outliers) >= moves or any(loss is None or loss <= 0 for loss in losses):
+            continue
+        remaining = float(acpl) * float(moves) - sum(loss for loss in losses if loss is not None)
+        if remaining < 0:
+            # Inconsistent phase stats: leave this phase out rather than inventing a value.
+            continue
+        cleaned[key] = [
+            round(remaining / (moves - len(outliers)), 1),
+            stats.get("flagged"),
+        ]
+    return cleaned
+
+
 def _card_from_compact(
     compact: dict[str, Any], detailed: dict[str, Any] | None = None
 ) -> dict[str, Any]:
@@ -407,6 +529,14 @@ def _card_from_compact(
                 "moves": value.get("move_count"),
                 "flagged": value.get("flagged"),
             }
+    acpl_clean, acpl_clean_excluded, acpl_clean_moves = _acpl_without_mate_outliers(
+        summary, analysis, flags, phase_stats
+    )
+    clean_phases = (
+        _phases_without_mate_outliers(phase_stats, detailed.get("flagged_moves") or [])
+        if acpl_clean_excluded > 0
+        else {}
+    )
     worst = None
     if flags:
         # compact flags carry the loss in "cp" (best_eval - eval_after)
@@ -429,6 +559,9 @@ def _card_from_compact(
         "speed": _speed_from_tc(game.get("tc")),
         "date": game.get("date"),
         "acpl": summary.get("acpl"),
+        "acpl_clean": acpl_clean,
+        "acpl_clean_excluded": acpl_clean_excluded,
+        "acpl_clean_moves": acpl_clean_moves,
         "accuracy": summary.get("acc"),
         "warning": summary.get("acc_warning"),
         "mate_flags": mate_flags,
@@ -442,6 +575,7 @@ def _card_from_compact(
         "detector_version": patterns_meta.get("detector_version"),
         "acc_method": summary.get("acc_method"),
         "phases": measured_phases,
+        "phases_clean": clean_phases,
         "phases_full": phases_full,
         "eco": (detailed.get("game") or {}).get("opening_eco"),
         "flags": {"total": len(flags), **counts},

@@ -490,6 +490,9 @@ def test_job_result_contains_card(bridge):
     assert card["game_id"] == "abcd1234"
     assert card["accuracy"] == 97.0
     assert card["acpl"] == 20.0
+    assert card["acpl_clean"] == 20.0
+    assert card["acpl_clean_excluded"] == 0
+    assert card["phases_clean"] == {}
     assert card["phases"]["opening"] == [10.0, 5]
     assert "endgame" not in card["phases"], "a phase with zero moves has no rating"
     assert card["flags"] == {"total": 2, "blunder": 1, "mistake": 0, "inaccuracy": 1}
@@ -513,13 +516,49 @@ def test_job_result_contains_card(bridge):
 
 def test_card_mate_flags_and_provenance():
     block = _block("abcd1234", "black", False)
+    block["compact"]["summary"]["acpl"] = 500.0
+    block["compact"]["summary"]["acc_warning"] = "contains_mate_level_outlier"
     block["compact"]["flags"].append(
         {"ply": 70, "move": "Qh8", "class": "blunder", "cp": 9300, "best": "Ke7"}
     )
+    block["detailed"]["analysis"]["moves_analyzed"] = 20
     card = _card_from_compact(block["compact"], block["detailed"])
     assert card["mate_flags"] == 1
     assert card["mate_plies"] == [70]
     assert card["engine_policy"] == "d14n150k_h64_live"
+    # Raw ACPL stays in the payload; the card also gets a mean without the
+    # mate sentinel: (500 * 20 - 9300) / 19 = 36.8.
+    assert card["acpl"] == 500.0
+    assert card["acpl_clean"] == 36.8
+    assert card["acpl_clean_excluded"] == 1
+    assert card["acpl_clean_moves"] == 19
+
+
+def test_card_clean_phases_remove_mate_outlier():
+    block = _block("abcd1234", "black", False)
+    block["compact"]["summary"]["acpl"] = 500.0
+    block["compact"]["summary"]["acc_warning"] = "contains_mate_level_outlier"
+    block["compact"]["summary"]["phases"]["opening"] = [950.0, 1]
+    block["compact"]["flags"].append(
+        {"ply": 70, "move": "Qh8", "class": "blunder", "cp": 9300, "best": "Ke7"}
+    )
+    block["detailed"]["analysis"]["moves_analyzed"] = 20
+    block["detailed"]["analysis"]["phase_stats"] = {
+        "opening": {"acpl": 950.0, "move_count": 10, "flagged": 1},
+        "middlegame": {"acpl": 30.0, "move_count": 6, "flagged": 1},
+        "endgame": {"acpl": 10.0, "move_count": 4, "flagged": 0},
+    }
+    block["detailed"]["flagged_moves"] = [
+        {"ply": 70, "classification": "blunder", "cp_loss": 9300.0, "phase": "opening"}
+    ]
+    card = _card_from_compact(block["compact"], block["detailed"])
+    assert card["acpl_clean"] == 36.8
+    # (950 * 10 - 9300) / 9 = 22.2; other phases stay unchanged.
+    assert card["phases_clean"]["opening"][0] == 22.2
+    assert card["phases_clean"]["middlegame"][0] == 30.0
+    assert card["phases_clean"]["endgame"][0] == 10.0
+    # Compact phases keep the raw values.
+    assert card["phases"]["opening"] == [950.0, 1]
 
 
 @pytest.mark.parametrize(
