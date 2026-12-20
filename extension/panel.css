@@ -5,7 +5,7 @@
   right: 16px;
   bottom: 16px;
   z-index: 2147483000;
-  width: 296px;
+  width: 312px;
   max-width: calc(100vw - 32px);
   box-sizing: border-box;
   padding: var(--lcb-sp-3);
@@ -55,6 +55,12 @@
   background: var(--lcb-win);
   vertical-align: 0;
 }
+#lcb-panel:has(.lcb-status[data-kind="error"]) .lcb-title::before {
+  background: var(--lcb-loss);
+}
+#lcb-panel:has(.lcb-status[data-kind="warn"]) .lcb-title::before {
+  background: var(--lcb-warn);
+}
 #lcb-panel .lcb-head code {
   flex: 1;
   min-width: 0;
@@ -94,13 +100,14 @@
 
 #lcb-panel .lcb-metrics {
   margin: var(--lcb-sp-2) 0;
-  padding: var(--lcb-sp-2) var(--lcb-sp-3);
+  padding: 8px 10px;
   border: 1px solid var(--lcb-line);
-  border-radius: var(--lcb-r-md);
+  border-radius: 9px;
   background: var(--lcb-surface-2);
-  color: var(--lcb-text);
-  font: 600 var(--lcb-fs-sm) / 1.35 var(--lcb-mono);
+  color: #e3e7eb;
+  font: 600 var(--lcb-fs-sm) / 1.45 var(--lcb-mono);
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 #lcb-panel .lcb-row {
   display: flex;

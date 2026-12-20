@@ -17,6 +17,11 @@ const CLASS_LABEL = {
   mistake: "chyba",
   blunder: "hrubá chyba",
 };
+const CLASS_GLYPH = {
+  inaccuracy: "?!",
+  mistake: "?",
+  blunder: "??",
+};
 const SPEED_LABEL = {
   ultra_bullet: "ultra bullet",
   bullet: "bullet",
@@ -217,19 +222,17 @@ function evalText(whiteCp) {
   );
 }
 
-// E9: report-only Lichess-style shadow, never replaces canonical game_full.
-function lichessWinText(whiteCp) {
-  if (!Number.isFinite(Number(whiteCp))) return "";
-  const cp = Math.max(-1000, Math.min(1000, Number(whiteCp)));
-  const p = 1 / (1 + Math.exp(-0.00368208 * cp));
-  return `Win% bílého (Lichess-styl) ${Math.round(p * 100)} %`;
-}
-
 function lossText(cpLoss) {
   const n = Number(cpLoss);
   if (!Number.isFinite(n)) return "–";
   if (n >= MATE_CP) return "mat";
   return (n / 100).toFixed(2).replace(".", ",");
+}
+
+function lossValueText(cpLoss) {
+  const n = Number(cpLoss);
+  if (!Number.isFinite(n)) return "–";
+  return n >= MATE_CP ? "mat" : lossText(n) + " p.";
 }
 
 function speedFromTc(tc) {
@@ -390,9 +393,13 @@ function renderHero(data) {
   }
   $("pov-name").textContent = POV === "white" ? "bílého" : "černého";
   $("legend-note").textContent =
-    "plné = černý, dutý = bílý · nahoře = vyhráváš (" +
+    "kruh = bílý, kosočtverec = černý · nahoře = vyhráváš (" +
     (POV === "white" ? "bílý" : "černý") +
     ")";
+  $("chart").setAttribute(
+    "aria-label",
+    `Vývoj pravděpodobnosti výhry v průběhu hry z perspektivy ${povLabel}; markery označují závažnost chyby a hráče`
+  );
 }
 
 function renderGameStat(data) {
@@ -405,15 +412,18 @@ function renderGameStat(data) {
     const plies = data.plies || [];
     const last = plies.length ? plies[plies.length - 1] : null;
     const final = last ? evalText(last.eval_after_white_cp) : "–";
-    $("game-sub").textContent =
-      `${own.moves_measured ?? "?"} tahů · konečné ${final}`;
+    const sub = `${own.moves_measured ?? "?"} tahů · konečné ${final}`;
+    $("game-sub").textContent = sub;
+    $("hero-game-sub").textContent = sub;
     return;
   }
   $("game-eval").textContent = "–";
   $("hero-game").textContent = "–";
-  $("game-sub").textContent = other.available
+  const none = other.available
     ? `chybí analýza ${POV === "white" ? "bílého" : "černého"}`
     : "žádná analýza";
+  $("game-sub").textContent = none;
+  $("hero-game-sub").textContent = none;
 }
 
 function tally(rows) {
@@ -513,6 +523,16 @@ function drawAcplSpark(series) {
 }
 
 async function renderTally() {
+  const setHero = (key, value, sub, kind) => {
+    const node = $("hero-" + key);
+    if (node) {
+      node.textContent = value;
+      node.className = "hero-stat-value" + (kind ? " " + kind : "");
+    }
+    const subNode = $("hero-" + key + "-sub");
+    if (subNode) subNode.textContent = sub;
+  };
+
   let games = [];
   let sessionStart = null;
   let cumulativeStart = null;
@@ -527,6 +547,7 @@ async function renderTally() {
     cumulativeStart = stored.cumulativeStart || null;
   } catch (error) {
     $("cum-sub").textContent = "historii nelze načíst";
+    setHero("cum", "–", "historii nelze načíst");
     return;
   }
 
@@ -546,29 +567,27 @@ async function renderTally() {
   LAST_ACPL = computeAcpl(cumRows);
   $("cross-count").textContent = `(n=${cumRows.length})`;
   const cum = tally(cumRows);
-  $("cum").textContent = cum.known ? record(cum) : "–";
-  $("cum-sub").textContent =
+  const cumSub =
     `${cumRows.length} her · od ${cumFrom ? dateLabel(cumFrom) : "začátku"}` +
     (cum.unknown ? ` · ${cum.unknown} bez strany` : "");
-  const aggValues = LAST_ACPL.comparable
-    ? LAST_ACPL.clean.filter((point) => !point.mate).map((point) => point.acpl)
-    : [];
-  $("hero-cum").textContent = cum.known ? record(cum) : "–";
-  $("hero-acpl").textContent = aggValues.length ? num(median(aggValues)) : "–";
+  $("cum").textContent = cum.known ? record(cum) : "–";
+  $("cum-sub").textContent = cumSub;
+  setHero("cum", cum.known ? record(cum) : "–", cumSub);
 
   if (sessionStart) {
     const rows = games.filter((game) => (game.ts || 0) >= sessionStart);
     const ses = tally(rows);
-    $("ses").textContent = ses.known ? record(ses) : "–";
-    $("hero-session").textContent = $("ses").textContent;
-    $("ses-sub").textContent =
+    const sesSub =
       `od ${dateLabel(sessionStart)} · ${rows.length} her` +
       (ses.unknown ? ` · ${ses.unknown} bez strany` : "");
+    $("ses").textContent = ses.known ? record(ses) : "–";
+    $("ses-sub").textContent = sesSub;
+    setHero("session", ses.known ? record(ses) : "–", sesSub);
     $("session-end").disabled = false;
   } else {
     $("ses").textContent = "–";
-    $("hero-session").textContent = "–";
     $("ses-sub").textContent = "neběží — začni tlačítkem";
+    setHero("session", "–", "neběží — začni tlačítkem");
     $("session-end").disabled = true;
   }
 
@@ -579,6 +598,7 @@ async function renderTally() {
     agg.textContent = "–";
     agg.className = "stat-value";
     $("acpl-sub").textContent = "žádná hra se známou stranou";
+    setHero("acpl", "–", "žádná hra se známou stranou");
     spark.textContent = "";
     return;
   }
@@ -588,10 +608,12 @@ async function renderTally() {
     // D51: never rank or trend across different K0 policies or unknown provenance.
     agg.textContent = "–";
     agg.className = "stat-value";
-    $("acpl-sub").textContent =
+    const sub =
       `ne porovnatelné · ${LAST_ACPL.policies.size || 1} engine politika` +
       (LAST_ACPL.missing ? ` · ${LAST_ACPL.missing} bez provenance` : "") +
       (mateCount ? ` · ${mateCount} matová hra` : "");
+    $("acpl-sub").textContent = sub;
+    setHero("acpl", "–", sub);
     spark.textContent = "";
     return;
   }
@@ -600,8 +622,9 @@ async function renderTally() {
   if (!clean.length) {
     agg.textContent = "–";
     agg.className = "stat-value";
-    $("acpl-sub").textContent =
-      `jen matové hry (${mateCount}) · ACPL neporovnatelný`;
+    const sub = `jen matové hry (${mateCount}) · ACPL neporovnatelný`;
+    $("acpl-sub").textContent = sub;
+    setHero("acpl", "–", sub);
     spark.textContent = "";
     return;
   }
@@ -611,17 +634,19 @@ async function renderTally() {
   agg.textContent = num(median(values));
   let sub = `medián · ${values.length} her`;
   if (mateCount) sub += ` · ${mateCount} matových odděleno`;
+  let kind = "";
   if (previous.length >= 2 && recent.length >= 2) {
     const delta = median(recent) - median(previous);
     sub +=
       ` · trend ${delta >= 0 ? "+" : "−"}${num(Math.abs(delta))}` +
       ` (${recent.length} vs ${previous.length})`;
-    agg.className = "stat-value" + (delta <= 0 ? " good" : " bad");
+    kind = delta <= 0 ? "good" : "bad";
   } else {
     sub += " · trend: málo dat";
-    agg.className = "stat-value";
   }
+  agg.className = "stat-value" + (kind ? " " + kind : "");
   $("acpl-sub").textContent = sub;
+  setHero("acpl", agg.textContent, sub, kind);
   drawAcplSpark(clean);
 }
 
@@ -705,43 +730,120 @@ function renderPhases() {
   }
 }
 
+function gameCount(n) {
+  if (n === 1) return "1 hra";
+  if (n >= 2 && n <= 4) return `${n} hry`;
+  return `${n} her`;
+}
+
+function openingInfo(game) {
+  const opening = (game.opening || "").trim();
+  const match = /^([A-Z]\d{2})\b/i.exec(opening);
+  const eco = String(game.eco || (match ? match[1] : "") || "?").trim().toUpperCase();
+  const name = opening.replace(/^[A-Z]\d{2}\s*/i, "").trim() || opening || eco;
+  return { eco, name };
+}
+
+function openingList(rows) {
+  const groups = new Map();
+  for (const row of rows) {
+    const { eco, name } = openingInfo(row);
+    if (!groups.has(eco)) groups.set(eco, { eco, name, rows: [] });
+    const group = groups.get(eco);
+    if ((!group.name || group.name === group.eco) && name) group.name = name;
+    group.rows.push(row);
+  }
+  return [...groups.values()].sort(
+    (a, b) => b.rows.length - a.rows.length || a.eco.localeCompare(b.eco)
+  );
+}
+
 function renderOpenings() {
   const box = $("opening-list");
   box.textContent = "";
-  const groups = new Map();
-  for (const game of LAST_ROWS.filter((row) => row.side && row.result)) {
-    const eco = game.eco || (game.opening || "?").trim().split(" ")[0] || "?";
-    if (!groups.has(eco)) {
-      const label = (game.opening || eco).replace(/^\S+\s*/, "") || eco;
-      groups.set(eco, { eco, label, rows: [] });
-    }
-    groups.get(eco).rows.push(game);
-  }
-  const ranked = [...groups.values()]
-    .filter((group) => group.rows.length >= 2)
-    .sort((a, b) => b.rows.length - a.rows.length)
-    .slice(0, 6);
-  if (!ranked.length) {
-    box.textContent = "Málo her na jednu šachovou variantu (min. 2).";
+  const rows = LAST_ROWS.filter(
+    (row) => row.side && row.result && (row.eco || row.opening)
+  );
+  if (!rows.length) {
+    box.textContent = "Zatím žádná hra se známou stranou, výsledkem a zahájením.";
     $("opening-note").textContent = "";
     return;
   }
+  const total = LAST_ROWS.length;
   const comparable = Boolean(LAST_ACPL?.comparable);
   $("opening-note").textContent = comparable
-    ? "medián ACPL, jen stejná engine politika"
-    : "ACPL ne porovnatelné — jen bilance";
-  for (const group of ranked) {
-    const t = tally(group.rows);
-    const values = comparable
-      ? group.rows
+    ? `všechna zahájení · frekvence z ${total} her · bilance z mé perspektivy`
+    : `všechna zahájení · frekvence z ${total} her · jen bilance`;
+  const viewpoints = [
+    {
+      title: "Já (bílý) — zahájení určuji já",
+      note: "moje hry, kdy jsem měl bílého",
+      rows: rows.filter((row) => row.side === "white"),
+    },
+    {
+      title: "Soupeř (bílý) — zahájení určuje soupeř",
+      note: "moje hry, kdy jsem měl černého",
+      rows: rows.filter((row) => row.side === "black"),
+    },
+  ];
+  const prepared = viewpoints.map((view) => {
+    const list = openingList(view.rows);
+    const max = list.reduce((top, group) => Math.max(top, group.rows.length), 0);
+    return { view, list, max };
+  });
+  const wrap = document.createElement("div");
+  wrap.className = "opening-groups";
+  for (const { view, list, max } of prepared) {
+    const group = document.createElement("section");
+    group.className = "opening-group";
+    const head = document.createElement("div");
+    head.className = "opening-group-head";
+    const title = document.createElement("h3");
+    title.className = "opening-group-title";
+    title.textContent = view.title;
+    const note = document.createElement("span");
+    note.className = "opening-group-note";
+    note.textContent = view.rows.length
+      ? `${gameCount(view.rows.length)} · ${view.note}`
+      : `žádná hra (${view.note})`;
+    head.append(title, note);
+    group.append(head);
+    if (!list.length) {
+      const empty = document.createElement("div");
+      empty.className = "opening-group-note";
+      empty.textContent = "V této perspektivě zatím žádné hry.";
+      group.append(empty);
+    }
+    for (const item of list) {
+      const count = item.rows.length;
+      const share = view.rows.length
+        ? Math.round((count / view.rows.length) * 100)
+        : 0;
+      const overall = total ? Math.round((count / total) * 100) : 0;
+      const t = tally(item.rows);
+      const bits = [`bilance ${t.known ? record(t) : "–"}`];
+      if (overall !== share) bits.push(`${overall} % všech her`);
+      if (comparable) {
+        const values = item.rows
           .filter((game) => !(Number(game.mate_flags) > 0))
           .map((game) => Number(game.acpl))
-          .filter((value) => Number.isFinite(value))
-      : [];
-    const value = values.length ? num(median(values)) : "–";
-    const sub = `${record(t)} · ${group.rows.length} her`;
-    box.append(aggRow(`${group.eco} ${group.label}`, value, sub, NaN));
+          .filter((value) => Number.isFinite(value));
+        if (values.length) bits.push(`medián ACPL ${num(median(values))}`);
+      }
+      const sub = bits.join(" · ");
+      const value = `${count}× · ${share} %`;
+      const row = aggRow(
+        `${item.eco} ${item.name}`.trim(),
+        value,
+        sub,
+        max ? count / max : NaN
+      );
+      row.title = `${item.eco} ${item.name} · ${count} her · ${sub}`;
+      group.append(row);
+    }
+    wrap.append(group);
   }
+  box.append(wrap);
 }
 
 function renderDifferential() {
@@ -911,11 +1013,11 @@ function drawChart(data) {
   }
 
   const W = 780;
-  const H = 330;
+  const H = 380;
   const L = 58;
   const R = 22;
-  const T = 44;
-  const B = 44;
+  const T = 50;
+  const B = 48;
   const maxPly = Math.max(
     Number(data.plies_total) || 0,
     plies.length ? plies[plies.length - 1].ply : 0,
@@ -927,9 +1029,9 @@ function drawChart(data) {
   svg.append(el("rect", { x: 0, y: 0, width: W, height: H, fill: "#161616" }));
   const axis = el("text", {
     x: L,
-    y: 22,
+    y: 24,
     fill: "#8a8a8a",
-    "font-size": 11,
+    "font-size": 12,
     "letter-spacing": "0.04em",
   });
   axis.textContent = "PRAVDĚPODOBNOST VÝHRY [%]";
@@ -951,7 +1053,7 @@ function drawChart(data) {
       y: y(value) + 4,
       fill: "#8a8a8a",
       "text-anchor": "end",
-      "font-size": 11,
+      "font-size": 12,
     });
     label.textContent = Math.round(value * 100) + " %";
     svg.append(label);
@@ -984,7 +1086,7 @@ function drawChart(data) {
       y: H - B + 20,
       fill: "#8a8a8a",
       "text-anchor": "middle",
-      "font-size": 11,
+      "font-size": 12,
     });
     tick.textContent = String(ply / 2);
     svg.append(tick);
@@ -994,7 +1096,7 @@ function drawChart(data) {
     y: H - 12,
     fill: "#8a8a8a",
     "text-anchor": "end",
-    "font-size": 11,
+    "font-size": 12,
   });
   xAxis.textContent = "tah";
   svg.append(xAxis);
@@ -1005,36 +1107,58 @@ function drawChart(data) {
     const color = CLASS_COLOR[ply?.class];
     if (!color) continue;
     const whiteMover = ply.mover_color === "white";
-    const cy = Math.max(T + 7, Math.min(H - B - 7, y(p.probability)));
-    const attrs = {
-      cx: x(p.ply),
-      cy,
+    const cx = x(p.ply);
+    const cy = Math.max(T + 14, Math.min(H - B - 14, y(p.probability)));
+    const dot = el("g", {
       "data-ply": p.ply,
       "data-mover": ply.mover_color || "",
+      "data-class": ply.class || "",
       tabindex: 0,
+      role: "img",
+    });
+    const shapeAttrs = {
+      class: "marker-shape",
+      fill: color,
+      "fill-opacity": 0.28,
+      stroke: color,
+      "stroke-width": 2.2,
     };
-    const dot = el("g", attrs);
-    dot.append(
-      el("circle", {
-        cx: x(p.ply),
-        cy,
-        r: 6,
-        fill: whiteMover ? "#f2f2f2" : "#202020",
-        stroke: whiteMover ? "#202020" : "#f2f2f2",
-        "stroke-width": 1.5,
-      }),
-      el("circle", {
-        cx: x(p.ply),
-        cy,
-        r: 2.6,
-        fill: color,
-      })
-    );
+    if (whiteMover) {
+      dot.append(el("circle", { ...shapeAttrs, cx, cy, r: 11 }));
+    } else {
+      dot.append(
+        el("rect", {
+          ...shapeAttrs,
+          x: cx - 8.6,
+          y: cy - 8.6,
+          width: 17.2,
+          height: 17.2,
+          rx: 2.5,
+          transform: `rotate(45 ${cx} ${cy})`,
+        })
+      );
+    }
+    const glyph = el("text", {
+      x: cx,
+      y: cy + 0.5,
+      "text-anchor": "middle",
+      "dominant-baseline": "central",
+      fill: color,
+      "font-family": "ui-monospace, Consolas, monospace",
+      "font-size": 11,
+      "font-weight": 800,
+      "pointer-events": "none",
+      "aria-hidden": "true",
+    });
+    glyph.textContent = CLASS_GLYPH[ply.class] || "?";
+    dot.append(glyph);
+    const summary =
+      `${moveLabel(p.ply, ply.mover_color)} ${ply.san || ply.uci || "?"} · ` +
+      `${CLASS_LABEL[ply.class]} · zahrál ${whiteMover ? "bílý" : "černý"} · ` +
+      `po tahu ${evalText(ply.eval_after_white_cp)} · ztráta ${lossValueText(ply.cp_loss)}`;
+    dot.setAttribute("aria-label", summary);
     const title = el("title");
-    title.textContent =
-      `${moveLabel(p.ply, ply.mover_color)} ${ply.san} · ` +
-      `${CLASS_LABEL[ply.class]} · stav ${evalText(ply.eval_after_white_cp)} · ` +
-      `ztráta ${lossText(ply.cp_loss)}`;
+    title.textContent = summary;
     dot.append(title);
     dot.addEventListener("click", () => select(ply));
     dot.addEventListener("keydown", (event) => {
@@ -1055,37 +1179,64 @@ function select(ply) {
   updateEvalBar(ply);
   const root = $("detail");
   root.textContent = "";
-  const main = document.createElement("span");
-  main.className = "detail-main";
-  const played = document.createElement("em");
-  played.className = `sev-${ply.class || "inaccuracy"}`;
-  played.textContent = `${moveLabel(ply.ply, ply.mover_color)} ${ply.san || ply.uci || "?"}`;
-  main.append(played, " · ", CLASS_LABEL[ply.class] || ply.class || "tah");
-  root.append(main);
+  root.dataset.class = ply.class || "";
 
-  const metrics = document.createElement("span");
-  metrics.className = "detail-metrics";
-  metrics.textContent =
-    `stav ${evalText(ply.eval_after_white_cp)} · ztráta ${lossText(ply.cp_loss)}` +
-    (ply.eval_before_white_cp !== null && ply.eval_before_white_cp !== undefined
-      ? ` · před ${evalText(ply.eval_before_white_cp)}`
-      : "") +
-    (Math.abs(Number(ply.eval_after_white_cp) || 0) < MATE_CP
-      ? ` · ${lichessWinText(ply.eval_after_white_cp)}`
-      : "");
+  const head = document.createElement("div");
+  head.className = "hud-head";
+  const move = document.createElement("span");
+  move.className = "hud-move";
+  move.textContent = `${moveLabel(ply.ply, ply.mover_color)} ${ply.san || ply.uci || "?"}`;
+  const sev = document.createElement("span");
+  sev.className = "hud-sev " + (ply.class || "");
+  sev.textContent = CLASS_LABEL[ply.class] || ply.class || "tah";
+  const who = document.createElement("span");
+  who.className = "hud-who";
+  const mover = ply.mover_color === "white" ? "bílý" : "černý";
+  who.textContent = `zahrál ${mover}${ply.mover_color === POV ? " (ty)" : ""}`;
+  head.append(move, sev, who);
+  root.append(head);
+
+  const metrics = document.createElement("div");
+  metrics.className = "hud-metrics";
+  const addMetric = (label, value, title) => {
+    const tile = document.createElement("div");
+    tile.className = "hud-metric";
+    const name = document.createElement("span");
+    name.textContent = label;
+    const val = document.createElement("b");
+    val.textContent = value;
+    tile.append(name, val);
+    if (title) tile.title = title;
+    metrics.append(tile);
+  };
+  addMetric(
+    "po tahu",
+    evalText(ply.eval_after_white_cp),
+    "Hodnocení pozice po tomto tahu (White POV: + = bílý, − = černý)."
+  );
+  addMetric(
+    "ztráta",
+    lossValueText(ply.cp_loss),
+    "Ztráta hodnocení tímto tahem přepočtená na pěšce."
+  );
+  if (ply.eval_before_white_cp !== null && ply.eval_before_white_cp !== undefined) {
+    addMetric(
+      "před tahem",
+      evalText(ply.eval_before_white_cp),
+      "Hodnocení pozice před tímto tahem (White POV: + = bílý, − = černý)."
+    );
+  }
   root.append(metrics);
 
+  const best = document.createElement("div");
+  best.className = "hud-best";
   if (ply.best) {
-    const best = document.createElement("span");
-    best.className = "detail-best";
-    best.textContent = `místo toho: ${ply.best}`;
+    const label = document.createElement("span");
+    label.textContent = "místo toho:";
+    const choice = document.createElement("b");
+    choice.textContent = ply.best;
+    best.append(label, choice);
     root.append(best);
-  }
-  if (ply.fen_before) {
-    const fen = document.createElement("span");
-    fen.className = "fen";
-    fen.textContent = ply.fen_before;
-    root.append(fen);
   }
 
   // Walk flagged moves in game order without going back to the list.
@@ -1107,7 +1258,7 @@ function select(ply) {
     next.addEventListener("click", () => select(FLAGGED[index + 1]));
     const counter = document.createElement("span");
     counter.className = "detail-count";
-    counter.textContent = `chyba ${index + 1} z ${FLAGGED.length}`;
+    counter.textContent = `tah ${index + 1} z ${FLAGGED.length}`;
     nav.append(prev, next, counter);
     root.append(nav);
   }
@@ -1173,7 +1324,7 @@ function renderErrorList() {
   $("error-count").textContent = !ALL_FLAGGED.length
     ? ""
     : sideFilter === "all"
-      ? `${ALL_FLAGGED.length} tahů · chronologicky`
+      ? `${ALL_FLAGGED.length} flagů · chronologicky`
       : `${flagged.length} z ${ALL_FLAGGED.length} · chronologicky`;
   applySideFilter();
 
@@ -1190,6 +1341,7 @@ function renderErrorList() {
     const item = document.createElement("li");
     const row = document.createElement("button");
     row.type = "button";
+    row.dataset.mover = ply.mover_color || "";
 
     const number = document.createElement("span");
     number.className = "ply";
@@ -1199,31 +1351,36 @@ function renderErrorList() {
     move.className = "move";
     move.textContent = ply.san || ply.uci || "?";
 
-    const state = document.createElement("span");
-    const value = evalText(ply.eval_after_white_cp);
-    state.className =
-      "state" + (value.startsWith("+") || /^M\d/.test(value) ? " pos" : " neg");
-    state.title = "Hodnocení pozice po tomto tahu: + = bílý, − = černý (White POV).";
-    const stateLabel = document.createElement("span");
-    stateLabel.className = "state-label";
-    stateLabel.textContent = "stav ";
-    state.append(stateLabel, value);
-
     const cls = document.createElement("span");
     cls.className = "cls " + ply.class;
     cls.textContent = CLASS_LABEL[ply.class] || ply.class;
 
+    const loss = document.createElement("span");
+    loss.className = "loss";
+    const lossLabel = document.createElement("span");
+    lossLabel.className = "loss-label";
+    lossLabel.textContent = "ztráta ";
+    const lossVal = document.createElement("b");
+    lossVal.textContent = lossValueText(ply.cp_loss);
+    loss.append(lossLabel, lossVal);
+
+    const who = ply.mover_color === "white" ? "bílý" : "černý";
     const sub = document.createElement("span");
     sub.className = "sub";
-    sub.append(`ztráta ${lossText(ply.cp_loss)}`);
+    sub.append(`táhl ${who}`);
     if (ply.best) {
-      sub.append(" · nejlepší ");
+      sub.append(" · místo toho ");
       const best = document.createElement("b");
       best.textContent = ply.best;
       sub.append(best);
     }
 
-    row.append(number, move, state, cls, sub);
+    row.title =
+      `${number.textContent} ${move.textContent} · ${cls.textContent} · ` +
+      `táhl ${who} · ztráta ${lossValueText(ply.cp_loss)}` +
+      (ply.best ? ` · místo toho ${ply.best}` : "");
+    row.setAttribute("aria-label", row.title);
+    row.append(number, move, cls, loss, sub);
     row.addEventListener("click", () => {
       select(ply);
       $("chart").scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1518,13 +1675,24 @@ async function loadNarrative(id, refresh = false) {
 }
 
 function applyBoardSize(size) {
-  const value = Math.max(240, Math.min(520, Number(size) || 320));
-  for (const id of ["board", "eval-bar", "board-resize"]) {
-    const node = $(id);
-    node.style.width = id === "eval-bar" ? "22px" : value + "px";
-    node.style.height = value + "px";
-  }
+  REQUESTED_BOARD = Number(size) || 320;
+  // On narrow screens the fixed-size board must not push past the viewport.
+  const limit =
+    window.innerWidth <= 560
+      ? Math.max(200, Math.min(520, window.innerWidth - 96))
+      : 520;
+  const value = Math.max(200, Math.min(limit, REQUESTED_BOARD));
+  const flow = $("game-flow");
+  if (flow) flow.style.setProperty("--board-size", value + "px");
+  $("board").style.width = value + "px";
+  $("board").style.height = value + "px";
+  $("eval-bar").style.width = "22px";
+  $("eval-bar").style.height = value + "px";
+  $("board-resize").style.height = value + "px";
 }
+
+let REQUESTED_BOARD = 320;
+window.addEventListener("resize", () => applyBoardSize(REQUESTED_BOARD));
 
 $("board-resize").addEventListener("pointerdown", (event) => {
   event.preventDefault();

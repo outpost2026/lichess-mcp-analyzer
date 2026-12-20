@@ -39,6 +39,7 @@ function showCard(cards) {
   state.lastCards = cards || null;
   $("metrics").textContent =
     window.LcbCard.line(cards, state.side) || "ACPL – · přesnost –";
+  $("metrics").hidden = Boolean(cards);
   if (!cards) {
     slot.textContent = "";
     return;
@@ -46,8 +47,6 @@ function showCard(cards) {
   const keys = Object.keys(cards);
   state.side = keys.length === 1 ? keys[0] : state.side;
   window.LcbCard.renderList(slot, cards, state.side);
-  $("metrics").textContent =
-    window.LcbCard.line(cards, state.side) || "ACPL – · přesnost –";
 }
 
 function tally(rows) {

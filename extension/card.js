@@ -57,36 +57,51 @@
     const wrap = document.createElement("div");
     wrap.className = "lcb-card" + (kind ? " lcb-card--" + kind : "");
 
+    // Snapshot first: result, ACPL and accuracy. Method and engine details live
+    // in tooltips instead of cluttering the quick post-game card.
     const top = document.createElement("div");
     top.className = "lcb-card-top";
+
     const verdictEl = document.createElement("span");
     verdictEl.className = "lcb-verdict";
     verdictEl.textContent = label;
+    if (card.result) verdictEl.title = `Výsledek ${card.result}`;
+
+    const acpl = document.createElement("span");
+    acpl.className = "lcb-metric";
+    acpl.title = "Průměrná centipěšcová ztráta na tah (ACPL).";
+    const acplKey = document.createElement("span");
+    acplKey.className = "lcb-k";
+    acplKey.textContent = "ACPL";
+    const acplVal = document.createElement("b");
+    acplVal.className = "lcb-v";
+    acplVal.textContent = num(card.acpl);
+    acpl.append(acplKey, acplVal);
+
     const acc = document.createElement("span");
-    acc.className = "lcb-acc";
-    const method =
-      card.acc_method === "internal_cp_linear"
-        ? "interní"
-        : "metoda neuvedena";
-    acc.textContent = `přesnost (${method}) ${num(card.accuracy)} %`;
+    acc.className = "lcb-metric";
     acc.title =
       "Interní lineární skóre z centipěšcových ztrát. Není to Lichess accuracy a nelze je srovnávat.";
-    const acpl = document.createElement("span");
-    acpl.className = "lcb-acpl";
-    acpl.textContent = "ACPL " + num(card.acpl);
-    top.append(verdictEl, acc, acpl);
+    const accKey = document.createElement("span");
+    accKey.className = "lcb-k";
+    accKey.textContent = "přesnost";
+    const accVal = document.createElement("b");
+    accVal.className = "lcb-v";
+    accVal.textContent = num(card.accuracy) + " %";
+    acc.append(accKey, accVal);
 
-    const meta = document.createElement("div");
-    meta.className = "lcb-card-meta";
-    meta.textContent = [
-      card.opening,
-      card.tc,
-      SPEED_LABEL[card.speed] || null,
-    ]
-      .filter(Boolean)
-      .join(" · ");
+    top.append(verdictEl, acpl, acc);
+    wrap.append(top);
 
-    wrap.append(top, meta);
+    if (card.opening) {
+      const meta = document.createElement("div");
+      meta.className = "lcb-card-meta";
+      meta.textContent = card.opening;
+      meta.title = [card.opening, card.tc, SPEED_LABEL[card.speed] || null]
+        .filter(Boolean)
+        .join(" · ");
+      wrap.append(meta);
+    }
 
     const phases = Object.entries(card.phases || {}).filter(
       ([, value]) => Array.isArray(value) && value[0] !== null
@@ -150,15 +165,14 @@
     if (worst && worst.move) {
       const line = document.createElement("div");
       line.className = "lcb-worst";
-      const loss =
-        worst.cp_loss === null || worst.cp_loss === undefined
-          ? ""
-          : " · ztráta " + slow(worst.cp_loss) + " p.";
+      const bits = [`⚠ ${moveLabel(worst.ply, card.color)} ${worst.move}`];
       const cls = CLASS_LABEL[worst.class] || worst.class || "";
-      line.textContent =
-        `⚠ ${moveLabel(worst.ply, card.color)} ${worst.move}${loss}` +
-        (cls ? ` · ${cls}` : "") +
-        (worst.best ? ` · nej. ${worst.best}` : "");
+      if (cls) bits.push(cls);
+      if (worst.cp_loss !== null && worst.cp_loss !== undefined) {
+        bits.push(`ztráta ${slow(worst.cp_loss)} p.`);
+      }
+      if (worst.best) bits.push(`místo toho ${worst.best}`);
+      line.textContent = bits.join(" · ");
       wrap.append(line);
     }
 
@@ -189,7 +203,7 @@
     const parts = keys.map((key) => {
       const card = source[key];
       const label = key === "white" ? "Bílý" : "Černý";
-      return `${label} ACPL ${num(card.acpl)} · přesnost ${num(card.accuracy)} (int.)`;
+      return `${label} ACPL ${num(card.acpl)} · přesnost ${num(card.accuracy)} %`;
     });
     return parts.join(" · ");
   }

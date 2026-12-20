@@ -4,7 +4,7 @@ body {
   background: var(--lcb-bg);
   font-family: var(--lcb-font);
 }
-main { max-width: 960px; }
+main { max-width: 1040px; }
 .panel {
   margin-top: var(--lcb-sp-4);
   padding: var(--lcb-sp-4) var(--lcb-sp-5) var(--lcb-sp-5);
@@ -31,10 +31,22 @@ main { max-width: 960px; }
   background: var(--lcb-surface);
   box-shadow: none;
 }
-.hero-stats > div {
-  border-color: var(--lcb-line);
-  background: var(--lcb-surface-2);
+.hero-stat {
+  border-color: var(--lcb-line-strong);
+  background: linear-gradient(160deg, rgba(143, 184, 216, 0.08), rgba(0, 0, 0, 0.25));
   border-radius: var(--lcb-r-md);
+}
+.hero-stat-value {
+  color: var(--lcb-text);
+  font-family: var(--lcb-mono);
+}
+.hero-stat-label,
+.stat-label {
+  color: var(--lcb-muted);
+}
+.hero-stat-sub,
+.stat-sub {
+  color: var(--lcb-muted);
 }
 .btn {
   padding: 7px 14px;

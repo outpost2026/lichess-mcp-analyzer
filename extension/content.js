@@ -115,6 +115,9 @@
     ui.lastCards = cards || null;
     ui.metrics.textContent =
       window.LcbCard.line(cards, ui.color.value) || "ACPL – · přesnost –";
+    // The card already leads with verdict, ACPL and accuracy; the plain
+    // metric strip is only a fallback when no card is available.
+    ui.metrics.hidden = Boolean(cards);
     window.LcbCard.renderList(ui.card, cards, ui.color.value);
   }
 
@@ -223,6 +226,8 @@
     const metrics = document.createElement("div");
     metrics.className = "lcb-metrics";
     metrics.textContent = "ACPL – · přesnost –";
+    metrics.title = "Rychlý přehled: ACPL a interní přesnost z karty.";
+    metrics.setAttribute("aria-live", "polite");
 
     panel.append(head, metrics, row, actions, status, card);
     document.body.append(panel);

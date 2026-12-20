@@ -1,109 +1,156 @@
+/* Karta rychlého post-game snapshotu (panel na lichess.org i popup). */
 .lcb-card {
   margin-top: 8px;
-  padding: 8px 9px;
-  border: 1px solid #333;
-  border-radius: 8px;
-  background: #141414;
+  padding: 10px 11px;
+  border: 1px solid #333a40;
+  border-radius: 10px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.03), transparent 55%),
+    #14171a;
 }
 
 .lcb-card + .lcb-card {
-  margin-top: 6px;
+  margin-top: 8px;
 }
 
 .lcb-card-top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+  align-items: stretch;
+  gap: 6px;
 }
 
 .lcb-verdict {
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 9px;
+  border: 1px solid #353c43;
+  border-radius: 999px;
+  background: #1d2226;
+  color: #cfd4d9;
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .lcb-card--win .lcb-verdict {
-  color: #8fd39a;
+  color: #a6e0b0;
+  border-color: #2f7445;
+  background: #1c2c22;
 }
 
 .lcb-card--loss .lcb-verdict {
-  color: #e08a8a;
+  color: #ef9f9f;
+  border-color: #7a3434;
+  background: #2d1d1d;
 }
 
 .lcb-card--draw .lcb-verdict {
-  color: #c9c9c9;
+  color: #d5d9dd;
+  border-color: #4a5259;
+  background: #22272b;
 }
 
-.lcb-acc {
-  font-size: 11px;
-  font-weight: 400;
-  color: #bdbdbd;
+.lcb-metric {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: center;
+  padding: 4px 8px;
+  border: 1px solid #2a3036;
+  border-radius: 8px;
+  background: #101315;
 }
 
-.lcb-acpl {
-  margin-left: auto;
-  font-size: 13px;
+.lcb-k {
+  display: block;
+  overflow: hidden;
+  color: #8f979f;
+  font-size: 9px;
   font-weight: 650;
-  color: var(--text, #e8e8e8);
+  letter-spacing: 0.06em;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.lcb-v {
+  display: block;
+  color: #f0f2f4;
+  font: 700 15px/1.25 ui-monospace, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .lcb-card-meta {
-  margin-top: 2px;
+  margin-top: 6px;
+  color: #9aa2aa;
   font-size: 11px;
-  color: #8a8a8a;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 
 .lcb-phases {
   display: grid;
-  gap: 2px;
-  margin-top: 6px;
+  gap: 3px;
+  margin-top: 7px;
 }
 
 .lcb-phase {
   display: grid;
-  grid-template-columns: 52px 1fr 30px;
+  grid-template-columns: 58px 1fr 36px;
   align-items: center;
   gap: 6px;
   font-size: 11px;
-  color: #9a9a9a;
+  color: #9aa2aa;
 }
 
 .lcb-bar {
-  height: 4px;
-  border-radius: 2px;
-  background: #262626;
+  height: 5px;
+  border-radius: 999px;
+  background: #24292e;
   overflow: hidden;
 }
 
 .lcb-bar i {
   display: block;
   height: 100%;
-  background: #6b6b6b;
+  border-radius: 999px;
+  background: #6f9a7a;
 }
 
 .lcb-phase b {
-  font-weight: 500;
+  font-weight: 600;
   text-align: right;
-  color: #bdbdbd;
+  color: #c9cfd5;
+  font-variant-numeric: tabular-nums;
 }
 
 .lcb-chips {
-  margin-top: 6px;
+  margin-top: 7px;
   font-size: 11px;
-  color: #b3a06a;
+  font-weight: 600;
+  color: #c9b16a;
 }
 
 .lcb-warn {
-  margin-top: 5px;
+  margin-top: 6px;
   font-size: 11px;
   color: #d8a35a;
 }
 
 .lcb-worst {
-  margin-top: 4px;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border: 1px solid #2a3036;
+  border-radius: 7px;
+  background: #181c1f;
+  color: #d3c0aa;
   font-size: 11px;
-  color: #e0b48a;
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
