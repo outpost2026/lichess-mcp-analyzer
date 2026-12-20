@@ -2,7 +2,9 @@ from lichess_analyzer_mcp.services.narrative_v2 import (
     build_fact_pack_v2,
     build_prompt_v2,
     grounding_ready,
+    player_outcome,
     specificity_score,
+    validate_outcome_claim,
     validate_specificity,
 )
 
@@ -146,3 +148,45 @@ def test_prompt_v2_asks_for_margin_below_hard_limit():
     prompt = build_prompt_v2("- 23. Qxb7, šance 60 % → 20 %", 1600)
     assert "1480" in prompt
     assert "1600" not in prompt.split("LIMIT:", 1)[1]
+
+
+def test_fact_pack_states_outcome_explicitly_for_black_win():
+    pack = build_fact_pack_v2(dict(META, result="0-1", color="black"), MOVES)
+    assert "Výsledek pro hráče: VÝHRA" in pack
+    assert "černý partii vyhrál" in pack
+    pack_loss = build_fact_pack_v2(dict(META, result="1-0", color="black"), MOVES)
+    assert "Výsledek pro hráče: PROHRA" in pack_loss
+    pack_draw = build_fact_pack_v2(dict(META, result="1/2-1/2", color="white"), MOVES)
+    assert "Výsledek pro hráče: REMÍZA" in pack_draw
+    assert player_outcome("0-1", "black") == "win"
+    assert player_outcome("0-1", "white") == "loss"
+
+
+def test_rich_fact_pack_adds_grounded_pv_lines():
+    moves = [
+        dict(
+            MOVES[0],
+            engine_lines=[{"rank": 1, "san": "Qd2", "pv": ["Qd2", "Nf3", "Qd6"]}],
+            pv_played=["Nf3", "Qe4"],
+            pv_played_unavailable=None,
+        )
+    ]
+    base = build_fact_pack_v2(META, moves)
+    rich = build_fact_pack_v2(META, moves, include_pv=True)
+    assert "Pokračování nejlepšího tahu" not in base
+    assert "Pokračování nejlepšího tahu: 23. Qd2 23... Nf3 24. Qd6" in rich
+    assert "Po zahrání: 23... Nf3 24. Qe4" in rich
+
+
+def test_outcome_inversion_guard_catches_ftwmk_issue():
+    wrong = (
+        "## Co se stalo\nProhráls jako černý v Falkbeerově protigambitu.\n\n"
+        "## Klíčový moment\nSprávně bylo Qc6+.\n\n## Co se povedlo\nNic.\n\n"
+        "## Do další hry\nKdyž ..., tak ...."
+    )
+    assert validate_outcome_claim(wrong, "0-1", "black") == ["outcome_mismatch:expected_win"]
+    right = wrong.replace("Prohráls jako černý", "Vyhráls jako černý")
+    assert validate_outcome_claim(right, "0-1", "black") == []
+    assert validate_outcome_claim(right, "1-0", "black") == ["outcome_mismatch:expected_loss"]
+    assert validate_outcome_claim("## Co se stalo\nProhráls.\n", "1-0", "black") == []
+    assert validate_outcome_claim("## Co se stalo\nProhráls.\n", "0-1", "white") == []

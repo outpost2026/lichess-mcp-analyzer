@@ -298,11 +298,27 @@ def generate_narrative(reports_dir: str, db_path: str, game_id: str, color: str)
     provider = str(llm.get("provider") or "")
     if not report or provider in ("", "deterministic", "data_dump", "none"):
         raise RuntimeError("no LLM narrative produced")
+    if llm.get("format_valid") is False:
+        violations = [str(v) for v in (llm.get("format_violations") or [])]
+        soft_prefixes = ("too_long", "ungrounded_number:", "generic:")
+        hard = [v for v in violations if not v.startswith(soft_prefixes)]
+        if hard:
+            raise RuntimeError("LLM narrative failed contract validation: " + ", ".join(hard[:4]))
     model = ""
     for attempt in llm.get("attempts") or []:
         if isinstance(attempt, dict) and attempt.get("model"):
             model = str(attempt["model"])
             break
+    if not model:
+        for item in doc.get("cascade_log") or []:
+            if isinstance(item, dict) and item.get("model") and not item.get("error"):
+                model = str(item["model"])
+                break
+    if not model:
+        for item in doc.get("cascade_log") or []:
+            if isinstance(item, dict) and item.get("model"):
+                model = str(item["model"])
+                break
     entry = put_narrative(db_path, game_id, color, report, provider, model)
     entry["source"] = "generated"
     return entry

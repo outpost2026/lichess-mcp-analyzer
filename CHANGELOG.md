@@ -8,6 +8,36 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [NARRATIVE-FIX + VARIANTS] - 2026-12-20
+
+- **BUG FtWMkUWV (0-1 za černého = výhra, narace tvrdila prohru):**
+  `build_fact_pack_v2` nyní uvádí explicitní `Výsledek pro hráče:
+  VÝHRA/PROHRA/REMÍZA (kdo vyhrál)` místo spoléhání na číselný zápis; prompt
+  má pravidlo 0 (výsledek se nikdy neobrací) a `validate_outcome_claim()`
+  detekuje inverzi v sekci „Co se stalo“ jako retryable `outcome_mismatch`.
+  Navíc `Chyby podle fází` (všechny fáze), české názvy pattern hypotéz
+  (`B/C/T/U`), `in_check_before` a `player_outcome()` pro mapování výsledku.
+- **Bridge:** `generate_narrative` už neukládá narativ, který neprošel
+  validací: odmítne tvrdá porušení (`outcome_mismatch`, `ungrounded_move`,
+  chybějící sekce, `forbidden`, prázdný text); drobná porušení
+  (`too_long`, `ungrounded_number`, `generic`) propustí. `_llm_attempts`
+  publikuje `model`, bridge ho bere i z `cascade_log` (oprava prázdného
+  `model` v DB). Retry v `coaching_single_game` se spouští jen pro tvrdá
+  porušení a zůstává v LLM budgetu; soft-only vrací hned první odpověď.
+- **Varianta B (`NARRATIVE_FACT_VARIANT=rich`):** volitelný fact pack
+  přidává ověřená pokračování `Pokračování nejlepšího tahu` / `Po zahrání`
+  z `engine_lines` / `pv_played` a promptní pravidlo k jejich použití.
+  Výchozí zůstává `base`; rozhodnutí po srovnání variant.
+- **Srovnání variant (3 partie, přímé API, 2026-12-20):** GLM `base` 3/3
+  validní (13,8–16,9 s); GLM `rich` 3/3 validní (15,9–17,9 s, vyšší SNR na
+  Wx4YWqTx 0,85 vs 0,75, na 8YrryOy0 naopak nižší 0,46 vs 0,75);
+  DeepSeek `base` 1/3 (dvě volání 72–74 s spálila celý `max_tokens` na
+  reasoning, `finish=length`, prázdný obsah) → DeepSeek zůstává jen opt-in.
+- **Ověřeno:** `refresh_narrative_bridge` na FtWMkUWV/black → OpenCode Go /
+  glm-5.3-flash, 18,5 s, 1 290 znaků, správně „Vyhrál jsi s černým“,
+  `model=glm-5.3-flash`; oprava uložené narace v `data/analytics.db`.
+  Pytest 672 passed / 18 deselected, ruff čistý.
+
 ## [OPENCODE-GO + NARRATIVE-QUALITY] - 2026-12-20
 
 - `services/llm_client.py`: nový provider **OpenCode Go** (`OPENCODE_API_KEY`,

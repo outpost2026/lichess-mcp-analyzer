@@ -247,6 +247,15 @@ Pollinations je keyless a funguje i bez nastaveného klíče. OpenCode Go volá
 `OPENCODE_GO_MODEL=deepseek-v4.1-flash` (silnější, ale 13–33 s s rizikem
 timeoutu fast režimu).
 
+Experimentální varianta fact packu: `NARRATIVE_FACT_VARIANT=rich` přidá k
+zlomovým tahům ověřené pokračování (`Pokračování nejlepšího tahu`, `Po zahrání`
+z `engine_lines` / `pv_played`) a prompt z něj nechá model vysvětlit mechanismus.
+Výchozí je `base` (bez PV). Narativ v2 také obsahuje explicitní
+`Výsledek pro hráče` (VÝHRA/PROHRA/REMÍZA), české pattern hypotézy a
+`validate_outcome_claim` blokuje záměnu výsledku (např. `0-1` za černého =
+výhra); bridge odmítne jen tvrdá porušení kontraktu, drobné (stray číslo,
+mírné překročení limitu) propustí s `format_warning`.
+
 
 ## Rychlý start
 

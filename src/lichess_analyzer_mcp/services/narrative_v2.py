@@ -36,6 +36,35 @@ MOTIF_CS = {
     "capture": "braní",
     "high_value_capture": "braní cenné figury",
 }
+OUTCOME_CS = {"win": "VÝHRA", "loss": "PROHRA", "draw": "REMÍZA", "unknown": "NEZNÁMÝ"}
+OUTCOME_DETAIL_CS = {
+    "win": "{color} partii vyhrál",
+    "loss": "{color} partii prohrál",
+    "draw": "partie skončila remízou",
+    "unknown": "výsledek není známý",
+}
+# Only four patterns are emitted by the single-game detector; the table is
+# intentionally conservative: unknown English names are skipped instead of
+# leaking detector jargon into the coaching text.
+PATTERN_CS = {
+    "B": "automatické braní",
+    "C": "tunelové vidění",
+    "T": "takticky vypadající tah se skrytou chybou",
+    "U": "přehlédnutá hrozba u tichého tahu",
+}
+
+
+def player_outcome(result: Any, color: Any) -> str:
+    """Map the Lichess score to the player's result (win/loss/draw/unknown)."""
+    res = str(result or "").strip()
+    col = str(color or "").strip().lower()
+    if res in {"1/2-1/2", "½-½"}:
+        return "draw"
+    if res == "1-0":
+        return "win" if col == "white" else ("loss" if col == "black" else "unknown")
+    if res == "0-1":
+        return "win" if col == "black" else ("loss" if col == "white" else "unknown")
+    return "unknown"
 
 
 def move_label(ply: Any, san: Any) -> str:
@@ -131,20 +160,41 @@ def _phase_profile(meta: dict[str, Any]) -> str:
     return "; ".join(entries)
 
 
+def _format_pv(start_ply: int, pv: Iterable[Any], limit: int = 5) -> str:
+    """Label an engine continuation from the move whose ply is `start_ply`."""
+    labels = []
+    for offset, san in enumerate(list(pv)[:limit]):
+        if not isinstance(san, str) or not san:
+            break
+        labels.append(move_label(start_ply + offset, san))
+    return " ".join(labels)
+
+
 def build_fact_pack_v2(
     meta: dict[str, Any],
     moves: Iterable[dict[str, Any]],
     opponent_moves: Iterable[dict[str, Any]] = (),
     *,
     max_turning: int = 3,
+    include_pv: bool = False,
 ) -> str:
-    """Compact, retellable facts. `moves` = the player's flagged moves."""
+    """Compact, retellable facts. `moves` = the player's flagged moves.
+
+    `include_pv=True` (experimental variant B / NARRATIVE_FACT_VARIANT=rich)
+    adds the engine continuation after the best move and after the played
+    move, so the model can explain the mechanism from concrete lines instead
+    of guessing it from a motif label.
+    """
     moves = [m for m in moves if m.get("ply") is not None]
     opp = [m for m in opponent_moves if m.get("ply") is not None]
     color_raw = str(meta.get("color", "?") or "?")
     color_cs = COLOR_CS.get(color_raw.lower(), color_raw)
+    result_raw = meta.get("result", "?")
+    outcome = player_outcome(result_raw, color_raw)
+    outcome_detail = OUTCOME_DETAIL_CS[outcome].format(color=color_cs)
     out = [
-        f"Výsledek: {meta.get('result', '?')}. Hráč hraje za: {color_cs}. "
+        f"Výsledek: {result_raw}. Hráč hraje za: {color_cs}. "
+        f"Výsledek pro hráče: {OUTCOME_CS[outcome]} ({outcome_detail}). "
         f"Zahájení: {meta.get('opening', '?')}. Tempo: {meta.get('time_control', '?')}.",
     ]
     if meta.get("accuracy_warning") and "mate" in str(meta["accuracy_warning"]):
@@ -181,10 +231,30 @@ def build_fact_pack_v2(
                 parts.append(f"motiv: {motif}")
             if m.get("mate_missed"):
                 parts.append("přehlédnutý mat")
+            if m.get("in_check_before"):
+                parts.append("hráč byl před tahem v šachu")
             line = "- " + ", ".join(parts)
             mechanism = _clean_mechanism(m.get("explanation"))
             if mechanism:
                 line += f". Okolnosti: {_short(mechanism)}"
+            if include_pv:
+                ply = int(m["ply"])
+                lines = m.get("engine_lines") or []
+                best_pv = []
+                if isinstance(lines, list) and lines and isinstance(lines[0], dict):
+                    best_pv = lines[0].get("pv") or []
+                extras = []
+                if best_pv:
+                    best_line = _format_pv(ply, best_pv)
+                    if best_line:
+                        extras.append(f"Pokračování nejlepšího tahu: {best_line}")
+                played_pv = m.get("pv_played") or []
+                if played_pv and m.get("pv_played_unavailable") is None:
+                    played_line = _format_pv(ply + 1, played_pv)
+                    if played_line:
+                        extras.append(f"Po zahrání: {played_line}")
+                if extras:
+                    line += ". " + ". ".join(extras)
             out.append(line)
 
     # 2) opponent errors the player did not punish
@@ -214,6 +284,13 @@ def build_fact_pack_v2(
         if cls:
             out.append(f"Chyby celkem: {cls}.")
         if by_phase:
+            dist = ", ".join(
+                f"{PHASE_CS.get(key, key)} {by_phase[key]}"
+                for key in ("opening", "middlegame", "endgame")
+                if by_phase.get(key)
+            )
+            if dist:
+                out.append(f"Chyby podle fází: {dist}.")
             phase, n = by_phase.most_common(1)[0]
             out.append(f"Nejvíc chyb ve fázi: {PHASE_CS.get(phase, phase)} ({n}).")
         for motif, n in by_motif.most_common(2):
@@ -222,6 +299,17 @@ def build_fact_pack_v2(
                     f"Opakovaný motiv chyb: {MOTIF_CS[motif]} ({n}×) — hypotéza, ne potvrzený návyk."
                 )
 
+    hypotheses = meta.get("pattern_hypotheses") or []
+    if isinstance(hypotheses, list):
+        czech = []
+        for item in hypotheses[:2]:
+            if not isinstance(item, dict):
+                continue
+            label = PATTERN_CS.get(str(item.get("pattern_id") or ""))
+            if label and label not in czech:
+                czech.append(label)
+        if czech:
+            out.append("Možné vzorce (hypotézy, ne potvrzené návyky): " + "; ".join(czech) + ".")
     if meta.get("what_worked"):
         out.append(f"Nejpevnější fáze: {PHASE_CS.get(meta['what_worked'], meta['what_worked'])}.")
     if meta.get("clock_note"):
@@ -235,6 +323,9 @@ NARRATIVE_SYSTEM_PROMPT_V2 = """Jsi zkušený šachový trenér pro hráče 1200
 PROČ se to stalo, co to znamená a CO udělat příště jinak.
 
 Tvrdá pravidla:
+0. Výsledek: řádek „Výsledek pro hráče“ je závazný. Nikdy ho neobracej
+   a neodvozuj ho z čísel 1-0 / 0-1 (např. 0-1 znamená výhru černého).
+   Pokud je tam VÝHRA, nikdy nenapiš, že hráč prohrál, a naopak.
 1. Konkrétnost: cituj 2–4 tahy přesně ve tvaru z faktů (např. „23. Nf3“,
    „17... Qxb2“). Správný tah uveď tvarem z faktů (např. „Qd2“); smíš ho
    spojit s číslem téhož tahu (např. „správně bylo 23. Qd2“). Nikdy nevymýšlej
@@ -246,21 +337,29 @@ Tvrdá pravidla:
    confidence, support, [DATA]/[IM] ani technické názvy polí. Délku cvičení
    napiš přesně jako „10 minut“; nevymýšlej žádné další časové rozsahy.
 3. Mechanismus: u klíčového tahu řekni, co hráč přehlédl, a použij údaj
-   „motiv“ nebo „Okolnosti“ z faktů, pokud existuje. Pokud ve faktech není,
-   přiznej to jednou větou a nedovozuj detaily o postavení (např. kde stojí
-   král), které ve faktech nejsou.
-4. Zakázané prázdné fráze: „je důležité“, „doporučuji se zaměřit“, „pracuj na
+   „motiv“ nebo „Okolnosti“ z faktů, pokud existuje. Pokud je u tahu uvedeno
+   „Pokračování nejlepšího tahu“ nebo „Po zahrání“, použij je k vysvětlení
+   mechanismu, cituj je přesně s čísly tahů z faktů a nikdy je nevydávej za
+   skutečný průběh partie. Pokud mechanismus ve faktech není, přiznej to jednou
+   větou a nedovozuj detaily o postavení (např. kde stojí král nebo konkrétní
+   pole jako f8), které ve faktech nejsou.
+4. Fáze a počty: rozložení chyb ber výhradně z řádku „Chyby podle fází“.
+   Nikdy netvrď, že všechny chyby jsou v jedné fázi, pokud tam podle faktů
+   nejsou; každou chybu zařaď jen do fáze uvedené u daného tahu.
+5. Zakázané prázdné fráze: „je důležité“, „doporučuji se zaměřit“, „pracuj na
    taktice“, „dávej pozor“, „celkově“, „snaž se“. Každá rada musí vycházet z
    konkrétního tahu nebo motivu z faktů.
-5. „## Do další hry“ = přesně JEDEN návyk ve tvaru „Když <konkrétní situace>,
+6. „## Do další hry“ = přesně JEDEN návyk ve tvaru „Když <konkrétní situace>,
    tak <konkrétní kontrola>.“ a k tomu jedno 10minutové cvičení navázané na
    motiv nebo tah z faktů, napsané jako „Cvičení (10 minut): …“.
-6. Vzorce jsou hypotézy: nikdy „vždy“ / „nikdy“.
-7. Struktura přesně: ## Co se stalo, ## Klíčový moment, ## Co se povedlo,
+7. Vzorce jsou hypotézy: nikdy „vždy“ / „nikdy“.
+8. Struktura přesně: ## Co se stalo, ## Klíčový moment, ## Co se povedlo,
    ## Do další hry. Žádné tabulky ani odrážky. Pouze finální text.
-8. Coaching: pokud se stejný typ chyby opakuje, pojmenuj ho jednou jako hlavní
+9. Coaching: pokud se stejný typ chyby opakuje, pojmenuj ho jednou jako hlavní
    vzorec a nevyjmenovávej všechny flagované tahy. Mluv přímo k hráči a buď
-   konkrétní; žádný obecný úvod ani opakování čísel z faktů bez vysvětlení."""
+   konkrétní; žádný obecný úvod ani opakování čísel z faktů bez vysvětlení.
+10. Délka: dodrž LIMIT ze zadání; každou sekci drž ve 2–4 větách a neopakuj
+   stejná čísla napříč sekcemi."""
 
 PROMPT_V2 = """Napiš rozbor partie podle pravidel ze systémové zprávy.
 
@@ -371,6 +470,60 @@ def validate_specificity(text: str, fact_pack: str) -> list[str]:
     if not IFTHEN_RE.search(tail):
         problems.append("no_if_then_habit")
     return problems
+
+
+_OUTCOME_LOSS_RE = re.compile(
+    r"\b(?:prohráls|prohrál\s+jsi|prohrála\s+jsi|prohráli\s+jsme|"
+    r"prohrál\s+(?:jako|partii|v\s+této)|byl\s+jsi\s+poražen|byla\s+jsi\s+poražena|"
+    r"skončilo\s+(?:to|partie)\s+prohrou)\b",
+    re.IGNORECASE,
+)
+_OUTCOME_WIN_RE = re.compile(
+    r"\b(?:vyhráls|vyhrál\s+jsi|vyhrála\s+jsi|zvítězils|zvítězil\s+jsi|zvítězila\s+jsi|"
+    r"vyhráli\s+jsme|vyhrál\s+(?:jako|partii|v\s+této)|tvoje\s+výhra)\b",
+    re.IGNORECASE,
+)
+_OUTCOME_DRAW_RE = re.compile(
+    r"\b(?:remizovals|remizoval\s+jsi|remizovali\s+jsme|je\s+to\s+remíza|"
+    r"skončilo\s+(?:to|partie)\s+remízou)\b",
+    re.IGNORECASE,
+)
+
+
+def _outcome_scope(text: str) -> str:
+    """The result claim belongs in 'Co se stalo'; check that section first."""
+    body = text or ""
+    marker = "## Co se stalo"
+    idx = body.find(marker)
+    if idx == -1:
+        return body
+    rest = body[idx + len(marker) :]
+    nxt = rest.find("\n## ")
+    return rest[:nxt] if nxt != -1 else rest
+
+
+def validate_outcome_claim(text: str, result: Any, color: Any) -> list[str]:
+    """Reject a narrative that claims the opposite result for the player.
+
+    The LLM misread `Výsledek: 0-1. Hráč hraje za: černý.` as a loss for
+    Black (game FtWMkUWV, 2026-12-20) even though 0-1 is a Black win. The
+    fact pack now states the outcome verbatim and this guard makes an
+    inversion a retryable contract violation.
+    """
+    expected = player_outcome(result, color)
+    if expected == "unknown":
+        return []
+    scope = _outcome_scope(text)
+    has_loss = bool(_OUTCOME_LOSS_RE.search(scope))
+    has_win = bool(_OUTCOME_WIN_RE.search(scope))
+    has_draw = bool(_OUTCOME_DRAW_RE.search(scope))
+    if expected == "win" and (has_loss or has_draw):
+        return ["outcome_mismatch:expected_win"]
+    if expected == "loss" and (has_win or has_draw):
+        return ["outcome_mismatch:expected_loss"]
+    if expected == "draw" and (has_win or has_loss):
+        return ["outcome_mismatch:expected_draw"]
+    return []
 
 
 def specificity_score(text: str, fact_pack: str) -> dict[str, Any]:

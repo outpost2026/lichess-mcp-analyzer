@@ -48,6 +48,7 @@ from lichess_analyzer_mcp.services.narrative_v2 import (
     build_fact_pack_v2,
     build_prompt_v2,
     grounding_ready,
+    validate_outcome_claim,
     validate_specificity,
 )
 from lichess_analyzer_mcp.services.logger import get_logger
@@ -452,6 +453,7 @@ def _llm_attempts(cascade_log: list[dict]) -> list[dict]:
         attempts.append(
             {
                 "provider": entry.get("provider", "?"),
+                "model": entry.get("model"),
                 "http_status": status,
                 "skipped": bool(entry.get("skipped")),
                 "error": error or None,
@@ -470,7 +472,21 @@ def _token_totals(cascade_log: list[dict]) -> dict:
     return {"input": inp, "output": out}
 
 
-def _contract_retry_note(violations: list[str]) -> str:
+_SOFT_VIOLATION_PREFIXES = ("too_long", "ungrounded_number:", "generic:")
+
+
+def _has_hard_violations(violations: list[str]) -> bool:
+    """Structural/factual errors block publishing; minor style ones do not.
+
+    A full GLM retry takes ~16 s and rarely fits into the remaining 25 s LLM
+    budget after the first call. Minor issues (a stray derived number, 20 chars
+    over the soft length, a generic phrase) therefore must not turn an
+    otherwise grounded narrative into a hard failure.
+    """
+    return any(not v.startswith(_SOFT_VIOLATION_PREFIXES) for v in violations)
+
+
+def _contract_retry_note(violations: list[str], char_limit: int | None = None) -> str:
     """Actionable Czech retry note instead of a generic 'make it shorter'."""
     hints: list[str] = []
     for violation in violations:
@@ -485,8 +501,17 @@ def _contract_retry_note(violations: list[str]) -> str:
             hint = f"odstraň nepodložené číslo {token}"
         elif violation.startswith("generic:"):
             hint = f"nahraď frázi '{token}' konkrétní radou"
+        elif violation.startswith("outcome_mismatch:"):
+            if token == "expected_win":
+                hint = "oprav výsledek: hráč partii VYHRÁL (nepiš, že prohrál)"
+            elif token == "expected_loss":
+                hint = "oprav výsledek: hráč partii PROHRÁL (nepiš, že vyhrál)"
+            else:
+                hint = "oprav výsledek: partie skončila remízou"
         elif violation.startswith("too_long"):
-            hint = "zkrať text pod znakový limit"
+            actual = f" z {token}" if token else ""
+            target = f" na max {char_limit}" if char_limit else ""
+            hint = f"zkrať text{actual}{target} znaků"
         elif violation == "truncated":
             hint = "ukonči poslední větu tečkou"
         elif violation == "too_few_move_refs":
@@ -715,9 +740,19 @@ async def build_response(
                 "accuracy_warning": _accuracy_warning(flagged) or "none",
                 "what_worked": best_phase,
                 "phase_stats": phase_stats,
+                "pattern_hypotheses": [
+                    {
+                        "pattern_id": p.get("pattern_id"),
+                        "pattern_name": p.get("pattern_name"),
+                    }
+                    for p in (patterns or [])[:2]
+                    if isinstance(p, dict)
+                ],
                 "clock_note": clock_text if clock_text != "clock_data_unavailable" else "",
             },
             flagged,
+            include_pv=os.environ.get("NARRATIVE_FACT_VARIANT", "").strip().lower()
+            in {"rich", "pv", "rich_pv"},
         )
         narrative_system = NARRATIVE_SYSTEM_PROMPT_V2
     prompt = _make_prompt(char_limit)
@@ -770,14 +805,27 @@ async def build_response(
         and grounding_ready(v2_pack)
     ):
         format_violations += validate_specificity(report, v2_pack)
+        format_violations += validate_outcome_claim(
+            report or "", game_info.get("result", "?"), detected_color
+        )
     if format_violations and report_source not in ("deterministic", "data_dump", "none", None):
+        # Soft-only violations return the first answer immediately; a retry
+        # only makes sense for structural/factual errors.
+        format_violations_hard = _has_hard_violations(format_violations)
+    else:
+        format_violations_hard = False
+    if (
+        format_violations
+        and format_violations_hard
+        and report_source not in ("deterministic", "data_dump", "none", None)
+    ):
         # The retry must stay inside the same LLM budget as the first call;
         # otherwise the total exceeds the 28 s bridge timeout (MV3 fetch).
         retry_budget = llm_timeout - (time.perf_counter() - t_llm)
         if retry_budget >= 2.0:
             retry_prompt = _make_prompt(
                 max(600, int(char_limit * 0.65)),
-                _contract_retry_note(format_violations),
+                _contract_retry_note(format_violations, char_limit),
             )
             retry = safe_llm_call(
                 retry_prompt,
@@ -791,6 +839,9 @@ async def build_response(
                 retry_violations = validate_narrative_format(retry_report, char_limit)
                 if use_v2 and grounding_ready(v2_pack):
                     retry_violations += validate_specificity(retry_report, v2_pack)
+                    retry_violations += validate_outcome_claim(
+                        retry_report, game_info.get("result", "?"), detected_color
+                    )
                 if len(retry_violations) < len(format_violations):
                     report = retry_report
                     report_source = retry_source
