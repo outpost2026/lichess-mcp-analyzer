@@ -1304,10 +1304,10 @@ function syncChartSelection(plyNumber) {
 }
 
 function revealDetail() {
+  const stage = $("game-flow");
   const detail = $("detail");
   const board = $("board");
-  const info = $("game-info");
-  if (!detail || !board) return;
+  if (!stage || !detail || !board) return;
   requestAnimationFrame(() => {
     const nav = $("quick-nav");
     const navH =
@@ -1317,23 +1317,15 @@ function revealDetail() {
     const vh = window.innerHeight;
     const dRect = detail.getBoundingClientRect();
     const bRect = board.getBoundingClientRect();
-    const inView = (rect) => rect.top >= navH && rect.bottom <= vh - 8;
-    if (inView(dRect) && (inView(bRect) || bRect.bottom <= 0 || bRect.top >= vh)) {
-      return;
-    }
-    // Keep the selected-move HUD and the board in the same view whenever the
-    // column fits; otherwise bring the HUD (what the engine says) to the top.
-    const anchorEl = info || board;
-    const anchor = anchorEl.getBoundingClientRect();
-    const span = dRect.bottom - anchor.top;
-    const fits = span <= vh - navH - 8;
-    if (inView(dRect) && (inView(bRect) || !fits)) return;
-    // Keep the selected-move HUD and the board in the same view whenever the
-    // column fits; otherwise bring the HUD (what the engine says) to the top.
-    const y = fits
-      ? anchor.top + window.scrollY - navH
-      : dRect.top + window.scrollY - navH;
-    window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
+    // Board and flag card share one horizontal row from 820px up. When both
+    // are fully visible, never touch the scroll position: a manual framing of
+    // the board must survive every arrow-key replay step.
+    const visible = (rect) => rect.top >= 0 && rect.bottom <= vh - 8;
+    if (visible(bRect) && visible(dRect)) return;
+    // Otherwise bring the whole stage (chart | board | card) to the top under
+    // the sticky quick nav — never scroll to the short card alone.
+    const top = stage.getBoundingClientRect().top + window.scrollY - navH;
+    window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
   });
 }
 
@@ -1910,7 +1902,25 @@ function applyBoardSize(size) {
   $("eval-bar").style.height = value + "px";
   $("board-resize").style.height = value + "px";
   $("board-resize").setAttribute("aria-valuenow", String(Math.round(value)));
+  syncFlowFit();
   queueChartRedraw();
+}
+
+// Pick the stage layout that fits the current width: three columns
+// (chart | board | card) when both side columns get >= 300px, otherwise the
+// paired board+card row with the chart below, or a single stacked column.
+function syncFlowFit() {
+  const flow = $("game-flow");
+  if (!flow) return;
+  const boardW = (parseFloat($("board").style.width) || 320) + 72;
+  const inner = flow.clientWidth;
+  if (!inner) return;
+  const gap = parseFloat(getComputedStyle(flow).columnGap) || 16;
+  const stacked = inner < boardW + 230 + gap;
+  const threeCol = window.matchMedia("(min-width: 1160px)").matches;
+  const cramped = !stacked && threeCol && inner < boardW + 600 + 2 * gap;
+  flow.classList.toggle("flow-stack", stacked);
+  flow.classList.toggle("flow-cramped", cramped);
 }
 
 let chartRedrawQueued = false;

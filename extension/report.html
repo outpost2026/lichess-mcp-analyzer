@@ -611,22 +611,111 @@
         outline-offset: 1px;
       }
 
-      /* ---- game flow: board wraps above the chart instead of overlapping it ---- */
+      /* ---- game flow: board in the centre, chart and flag card at its sides ---- */
       .game-flow {
         --board-size: 320px;
-        display: flex;
-        flex-wrap: wrap;
-        gap: 18px;
-        align-items: flex-start;
+        --flow-gap: 16px;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas:
+          "board"
+          "detail"
+          "chart";
+        gap: var(--flow-gap);
+        align-items: start;
       }
       .board-col {
-        flex: 0 0 calc(var(--board-size) + 72px);
+        grid-area: board;
+        width: calc(var(--board-size) + 72px);
         max-width: 100%;
         min-width: 0;
+        justify-self: center;
+      }
+      .game-info {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 2px 8px;
+        margin-bottom: 4px;
+        font-size: 12px;
+        color: var(--dim);
+      }
+      .game-info:empty {
+        display: none;
+      }
+      .game-info-title {
+        color: #f0f0f0;
+        font-size: 13px;
+        font-weight: 650;
+      }
+      .game-info-meta {
+        font-variant-numeric: tabular-nums;
       }
       .chart-col {
-        flex: 1 1 400px;
+        grid-area: chart;
         min-width: 0;
+      }
+      .detail-col {
+        grid-area: detail;
+        min-width: 0;
+      }
+      .detail-hint {
+        margin: 8px 2px 0;
+        color: var(--dim);
+        font-size: 11px;
+        line-height: 1.7;
+      }
+      .detail-hint kbd {
+        display: inline-block;
+        padding: 0 5px;
+        border: 1px solid #30363c;
+        border-bottom-width: 2px;
+        border-radius: 4px;
+        background: #161a1d;
+        color: #c9d0d6;
+        font: 600 10.5px/1.55 ui-monospace, Consolas, monospace;
+      }
+      /* 820px+: board and its flag card share the first row, chart sits below. */
+      @media (min-width: 820px) {
+        .game-flow:not(.flow-stack) {
+          grid-template-columns: auto minmax(230px, 420px);
+          grid-template-areas:
+            "board detail"
+            "chart chart";
+          justify-content: center;
+        }
+        .game-flow:not(.flow-stack) .board-col {
+          justify-self: start;
+        }
+      }
+      /* 1160px+: Lichess-style three columns — chart | board | flag card, one
+         horizontal axis. The section breaks out of the 1040px page column so
+         the balanced side columns stay readable. flow-cramped (JS, set when a
+         large board leaves too little room) falls back to the paired row. */
+      @media (min-width: 1160px) {
+        #flow {
+          --flow-w: min(1360px, calc(100vw - 48px));
+          width: var(--flow-w);
+          margin-left: calc((100% - var(--flow-w)) / 2);
+          margin-right: calc((100% - var(--flow-w)) / 2);
+        }
+        /* The sticky nav bar spans the same wide stage, pills stay on the
+           1040px page grid so they line up with the toolbar below. */
+        .quick-nav {
+          --flow-w: min(1360px, calc(100vw - 48px));
+          width: var(--flow-w);
+          margin-left: calc((100% - var(--flow-w)) / 2);
+          margin-right: calc((100% - var(--flow-w)) / 2);
+          padding-left: calc((var(--flow-w) - 100%) / 2 + 4px);
+          padding-right: calc((var(--flow-w) - 100%) / 2 + 4px);
+        }
+        .game-flow:not(.flow-stack):not(.flow-cramped) {
+          grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+          grid-template-areas: "chart board detail";
+        }
+        .game-flow:not(.flow-stack):not(.flow-cramped) .board-col {
+          justify-self: center;
+        }
       }
       .board-head {
         font-size: 12px;
@@ -1000,17 +1089,20 @@
       }
       .hud-metric {
         min-width: 0;
-        padding: 8px 10px;
+        padding: 8px 9px;
         border: 1px solid #262b2f;
         border-radius: 8px;
         background: #101315;
       }
       .hud-metric span {
         display: block;
-        font-size: 11px;
+        overflow: hidden;
+        font-size: 10.5px;
         font-weight: 600;
-        letter-spacing: 0.05em;
+        letter-spacing: 0.04em;
+        text-overflow: ellipsis;
         text-transform: uppercase;
+        white-space: nowrap;
         color: var(--dim);
       }
       .hud-metric b {
@@ -1429,13 +1521,6 @@
               <div id="board-status" class="board-status">
                 hodnocení po tahu (White POV) · výška = šance na výhru
               </div>
-              <div
-                id="detail"
-                class="detail"
-                role="region"
-                aria-label="Detail vybraného tahu"
-                aria-live="polite"
-              >Klikni na bod v grafu nebo na řádek níže.</div>
             </div>
             <div class="chart-col">
               <div class="chart-wrap">
@@ -1460,6 +1545,19 @@
                 </span>
                 <span class="note" id="legend-note"></span>
               </div>
+            </div>
+            <div class="detail-col">
+              <div
+                id="detail"
+                class="detail"
+                role="region"
+                aria-label="Detail vybraného tahu"
+                aria-live="polite"
+              >Klikni na bod v grafu nebo na řádek níže.</div>
+              <p class="detail-hint">
+                <kbd>←</kbd> <kbd>→</kbd> přepínají flagované tahy ·
+                <kbd>Home</kbd> / <kbd>End</kbd> první / poslední
+              </p>
             </div>
           </div>
         </section>
