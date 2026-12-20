@@ -8,6 +8,35 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [OPENCODE-GO + NARRATIVE-QUALITY] - 2026-12-20
+
+- `services/llm_client.py`: nový provider **OpenCode Go** (`OPENCODE_API_KEY`,
+  `OPENCODE_GO_MODEL`, default `glm-5.3-flash`, base URL
+  `https://opencode.ai/inference/go/openai/v1`) s hlavičkami
+  `x-opencode-session` (stabilní per-proces) a `User-Agent: lichess-analyzer-mcp/1.0`,
+  volitelným `reasoning_effort` a logováním `usage.opencode` (billing_source,
+  allowance). Když `LLM_PROVIDER` není nastavený a `OPENCODE_API_KEY` existuje,
+  výchozí provider je OpenCode Go místo keyless Pollinations (bez klíče beze změny).
+  `verify_api_keys()` používá stejnou hlavičkovou helper funkci.
+- `services/narrative_v2.py`: fact pack v2 už neobsahuje zakázaný token `cp`
+  (engine „Okolnosti“ se čistí od cp a redundantního kandidátského/motiv
+  boilerplate), přidán český tvar barvy, profil fází (ACPL / tahů / chyb) a
+  celkový počet flagovaných tahů. `validate_specificity` přijímá správný tah
+  s číslem půltahu (`19... Bxc5`), pokud ho fact pack groundeduje jako
+  `správně bylo Bxc5`; `specificity_score` počítá takový tah jako anchor.
+  Prompt v2: přesná procenta bez zaokrouhlování, zákaz dopočítaných čísel,
+  coachingový důraz na hlavní vzorec, bezpečnostní marže 120 znaků pod tvrdým
+  limitem (proti retry za 3 znaky přes limit).
+- `tools/coaching_single_game.py`: v2 fact pack dostává `phase_stats`; retry po
+  porušení kontraktu je omezen zbývajícím LLM budgetem (celkový čas LLM zůstane
+  <= 25 s, tedy pod 28s limitem bridge) a validuje i specificitu v2. Retry note
+  je konkrétní podle typu porušení.
+- Ověřeno: pytest 669 passed / 18 deselected, ruff čistý; živý běh
+  `coach.py --game-id 8YrryOy0 --color white --mode fast --format detailed`
+  → OpenCode Go / `glm-5.3-flash`, 18,0 s, `llm.status=ok`,
+  `format_valid=true`, 1 503 znaků, `usage.opencode.billing_source=go`,
+  allowance 0,00038 $.
+
 ## [NARRATIVE-V2] - 2026-12-12
 
 Implementace Sonnet patch setu `chess\patch_sonnet\` s rozhodnutími autora.

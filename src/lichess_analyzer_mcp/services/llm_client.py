@@ -12,12 +12,30 @@ Token usage is tracked per call.
 """
 
 import os
+import uuid
 from typing import Any, Optional
 
 # ── Provider cascade configuration ────────────────────────────────────────
 # Order matters: first provider with valid API key is tried first.
 
 PROVIDERS: list[dict[str, Any]] = [
+    {
+        "name": "OpenCode Go",
+        "api_key_var": "OPENCODE_API_KEY",
+        "model_var": "OPENCODE_GO_MODEL",
+        # Measured on a real narrative (2026-12-20): glm-5.3-flash 17-18 s,
+        # deepseek-v4.1-flash 13-33 s (often over the 25 s fast budget).
+        # Override with OPENCODE_GO_MODEL=deepseek-v4.1-flash if preferred.
+        "default_model": "glm-5.3-flash",
+        "base_url": "https://opencode.ai/inference/go/openai/v1",
+        # Go rejects generic library User-Agents and expects a stable session
+        # id per conversation for routing / prompt-cache reuse.
+        "user_agent": "lichess-analyzer-mcp/1.0",
+        "session_header": "x-opencode-session",
+        # DeepSeek defaults to a long reasoning budget (>25 s on a narrative);
+        # low effort keeps the call inside the bridge's 28 s ceiling.
+        "reasoning_effort": "low",
+    },
     {
         "name": "NVIDIA",
         "api_key_var": "NVIDIA_API_KEY",
@@ -63,7 +81,18 @@ PROVIDERS: list[dict[str, Any]] = [
     },
 ]
 
-PINNED_PROVIDER = os.environ.get("LLM_PROVIDER", "Pollinations").strip()
+
+def _resolve_pinned_provider() -> str:
+    """Explicit LLM_PROVIDER wins; otherwise prefer Go when its key is set."""
+    raw = os.environ.get("LLM_PROVIDER")
+    if raw is not None:
+        return raw.strip()
+    if os.environ.get("OPENCODE_API_KEY", "").strip():
+        return "OpenCode Go"
+    return "Pollinations"
+
+
+PINNED_PROVIDER = _resolve_pinned_provider()
 
 LLM_MAX_TOKENS = int(os.environ.get("LLM_MAX_TOKENS", "5000"))
 LLM_TEMPERATURE = float(os.environ.get("LLM_TEMPERATURE", "0.0"))
@@ -89,6 +118,7 @@ def list_available_providers() -> list[dict]:
 
 # Provider pricing (USD per 1M tokens) for cost estimation
 PROVIDER_PRICING = {
+    "OpenCode Go": {"input": 0.15, "output": 0.50},  # glm-5.3-flash, 2026-12-20
     "NVIDIA": {"input": 0.0, "output": 0.0},  # free tier
     "Groq": {"input": 0.33, "output": 0.71},  # docs 2026-12-11, not free
     "Gemini": {"input": 0.0, "output": 0.0},  # free tier, verify per account
@@ -105,6 +135,29 @@ def _estimate_cost(provider_name: str, prompt_tokens: int, completion_tokens: in
 
 
 # ── LLM call with token tracking ──────────────────────────────────────────
+
+_GO_SESSION_ID: Optional[str] = None
+
+
+def _go_session_id() -> str:
+    """Stable per-process session id sent to OpenCode Go."""
+    global _GO_SESSION_ID
+    if _GO_SESSION_ID is None:
+        _GO_SESSION_ID = "ses_" + uuid.uuid4().hex[:24]
+    return _GO_SESSION_ID
+
+
+def _build_headers(provider_config: dict, api_key: str) -> dict[str, str]:
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    user_agent = provider_config.get("user_agent")
+    if user_agent:
+        headers["User-Agent"] = str(user_agent)
+    session_header = provider_config.get("session_header")
+    if session_header:
+        headers[str(session_header)] = _go_session_id()
+    return headers
 
 
 def _call_llm(
@@ -140,10 +193,11 @@ def _call_llm(
         "max_tokens": LLM_MAX_TOKENS,
         "temperature": LLM_TEMPERATURE,
     }
+    reasoning_effort = provider_config.get("reasoning_effort")
+    if reasoning_effort:
+        payload["reasoning_effort"] = reasoning_effort
 
-    headers = {"Content-Type": "application/json"}
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
+    headers = _build_headers(provider_config, api_key)
 
     estimated_input_tokens = len((system_prompt + user_prompt).encode()) // 4
     token_log["estimated_input_tokens"] = estimated_input_tokens
@@ -179,6 +233,13 @@ def _call_llm(
             reasoning_tokens = details.get("reasoning_tokens", 0) or 0
             if reasoning_tokens:
                 token_log["reasoning_tokens"] = reasoning_tokens
+            opencode_usage = usage.get("opencode")
+            if isinstance(opencode_usage, dict):
+                token_log["opencode"] = {
+                    "billing_source": opencode_usage.get("billing_source"),
+                    "allowance": opencode_usage.get("allowance"),
+                    "list_cost": opencode_usage.get("list_cost"),
+                }
 
         content = None
         if "choices" in data and len(data["choices"]) > 0:
@@ -411,7 +472,7 @@ def generate_coaching_report_with_logs(
         elif default == "deepseek":
             cascade_order = ["DeepSeek V4 Flash", "NVIDIA", "Cerebras"]
         else:
-            cascade_order = ["NVIDIA", "Cerebras", "DeepSeek V4 Flash"]
+            cascade_order = ["OpenCode Go", "NVIDIA", "Cerebras", "DeepSeek V4 Flash"]
 
     user_prompt = build_coaching_prompt(
         username, games_analyzed, patterns, weakness_report, game_summaries
@@ -525,7 +586,7 @@ def verify_api_keys() -> list[dict]:
         try:
             resp = httpx.post(
                 f"{prov['base_url']}/chat/completions",
-                headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                headers=_build_headers(prov, key),
                 json={
                     "model": model,
                     "messages": [{"role": "user", "content": "ping"}],

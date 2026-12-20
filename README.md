@@ -155,6 +155,7 @@ Pipeline data (patterns + weakness)
        |
        v LLM cascade (první úspěšný vyhrává)
        |
+       +--- OpenCode Go ..... glm-5.3-flash (Go subscription, OpenAI-kompatibilní API)
        +--- NVIDIA .......... nvidia/nemotron-3.5-bolt-e4b
        +--- Groq ............ openai/gpt-oss-120b
        +--- Gemini .......... gemini-3.5-flash-lite
@@ -167,7 +168,8 @@ Pipeline data (patterns + weakness)
        v data/reports/coaching_report_{user}_{ts}.md (gitignored)
 ```
 
-`LLM_PROVIDER` pinuje výběr: výchozí hodnota je `Pollinations` (keyless).
+`LLM_PROVIDER` pinuje výběr: pokud není nastavený a existuje
+`OPENCODE_API_KEY`, výchozí je `OpenCode Go`, jinak `Pollinations` (keyless).
 Chcete-li kaskádu, nastavte `LLM_PROVIDER=""`. První provider dostane celý
 časový budget (ne `timeout / počet providerů`); vyčerpaný budget je v
 `cascade_log` označen jako `budget_exhausted`. Modely s reasoningem, které
@@ -233,10 +235,17 @@ GROQ_API_KEY=gsk_...
 GEMINI_API_KEY=...
 CEREBRAS_API_KEY=csk-...
 DEEPSEEK_API_KEY=sk-...
-LLM_PROVIDER=Pollinations     # nebo NVIDIA / Groq / Gemini / ...
+OPENCODE_API_KEY=oc_sk_...    # OpenCode Go subscription (Console -> API keys)
+OPENCODE_GO_MODEL=glm-5.3-flash  # volitelné; deepseek-v4.1-flash je pomalejší
+LLM_PROVIDER=Pollinations     # nebo OpenCode Go / NVIDIA / Groq / Gemini / ...
 LLM_MAX_TOKENS=5000
 ```
-Pollinations je keyless a funguje i bez nastaveného klíče.
+Pollinations je keyless a funguje i bez nastaveného klíče. OpenCode Go volá
+`https://opencode.ai/inference/go/openai/v1/chat/completions` s hlavičkami
+`x-opencode-session` a vlastním `User-Agent`; výchozí model je `glm-5.3-flash`
+(17–18 s, vejde se do 25s budgetu a 28s limitu bridge), alternativně
+`OPENCODE_GO_MODEL=deepseek-v4.1-flash` (silnější, ale 13–33 s s rizikem
+timeoutu fast režimu).
 
 
 ## Rychlý start

@@ -24,6 +24,7 @@ HEADINGS = ("## Co se stalo", "## Klíčový moment", "## Co se povedlo", "## Do
 
 PHASE_CS = {"opening": "zahájení", "middlegame": "střední hra", "endgame": "koncovka"}
 CLASS_CS = {"blunder": "hrubá chyba", "mistake": "chyba", "inaccuracy": "nepřesnost"}
+COLOR_CS = {"white": "bílý", "black": "černý"}
 MOTIF_CS = {
     "fork": "vidlička",
     "pin": "svázání",
@@ -69,6 +70,67 @@ def _short(text: Any, n: int = 140) -> str:
     return s if len(s) <= n else s[: n - 1].rstrip() + "…"
 
 
+_CP_PAREN_RE = re.compile(r"\([^)]*\bcp\b[^)]*\)", re.IGNORECASE)
+_CP_NUM_RE = re.compile(r"[+-]?\d+(?:[.,]\d+)?\s*cp\b", re.IGNORECASE)
+_CP_WORD_RE = re.compile(r"\bcp\b", re.IGNORECASE)
+
+
+def _strip_cp(text: Any) -> str:
+    """Remove every centipawn fragment so prompt and validator cannot conflict.
+
+    The narrative contract forbids the token `cp`, yet the engine explanation
+    template carries evaluations like "(hodnocení +36 cp)" and "Ztráta 89 cp".
+    Copying the pack verbatim therefore failed validation even for a faithful
+    model. Facts here are win-probability and move labels only.
+    """
+    s = _CP_PAREN_RE.sub("", str(text or ""))
+    s = _CP_NUM_RE.sub("", s)
+    s = _CP_WORD_RE.sub("", s)
+    return " ".join(s.split()).strip()
+
+
+def _clean_mechanism(explanation: Any) -> str:
+    """Turn the engine template into the useful non-cp fragments only."""
+    raw = " ".join(str(explanation or "").split())
+    if not raw:
+        return ""
+    mate = re.search(r"mat v\s+\d+(?:\s+proti hráči)?", raw, re.IGNORECASE)
+    s = re.sub(r"Hráno\s+\S+;\s*motor preferuje\s+\S+[^.]*\.", " ", raw)
+    s = re.sub(r"Ztráta\s+[\d.,]+\s*cp\s+oproti nejlepšímu tahu\.?", " ", s, flags=re.IGNORECASE)
+    # Already expressed in Czech by structured fields (played_rank / motif).
+    s = re.sub(r"Tah byl\s+\d+\.\s+v pořadí kandidátů\.?", " ", s)
+    s = re.sub(r"Motiv:\s*[A-Za-z_]+\.?", " ", s)
+    s = _strip_cp(s)
+    s = re.sub(r"\s+", " ", s).strip(" .;")
+    if mate and mate.group(0).lower() not in s.lower():
+        s = f"{s} ({mate.group(0)})".strip()
+    return s
+
+
+def _phase_profile(meta: dict[str, Any]) -> str:
+    stats = meta.get("phase_stats")
+    if not isinstance(stats, dict) or not stats:
+        return ""
+    entries = []
+    for key in ("opening", "middlegame", "endgame"):
+        item = stats.get(key)
+        if not isinstance(item, dict):
+            continue
+        move_count = item.get("move_count")
+        if move_count is not None and int(move_count) <= 0:
+            continue
+        bits = []
+        if item.get("acpl") is not None:
+            bits.append(f"ACPL {item.get('acpl')}")
+        if move_count is not None:
+            bits.append(f"tahů {move_count}")
+        if item.get("flagged") is not None:
+            bits.append(f"chyb {item.get('flagged')}")
+        if bits:
+            entries.append(f"{PHASE_CS.get(key, key)} ({', '.join(bits)})")
+    return "; ".join(entries)
+
+
 def build_fact_pack_v2(
     meta: dict[str, Any],
     moves: Iterable[dict[str, Any]],
@@ -79,14 +141,21 @@ def build_fact_pack_v2(
     """Compact, retellable facts. `moves` = the player's flagged moves."""
     moves = [m for m in moves if m.get("ply") is not None]
     opp = [m for m in opponent_moves if m.get("ply") is not None]
+    color_raw = str(meta.get("color", "?") or "?")
+    color_cs = COLOR_CS.get(color_raw.lower(), color_raw)
     out = [
-        f"Výsledek: {meta.get('result', '?')}. Hráč: {meta.get('color', '?')}. "
+        f"Výsledek: {meta.get('result', '?')}. Hráč hraje za: {color_cs}. "
         f"Zahájení: {meta.get('opening', '?')}. Tempo: {meta.get('time_control', '?')}.",
     ]
     if meta.get("accuracy_warning") and "mate" in str(meta["accuracy_warning"]):
         out.append("ACPL je zkreslená matovou odchylkou; nehodnoť podle ní úroveň hry.")
     elif meta.get("acpl") is not None:
         out.append(f"Průměrná ztráta na tah: {meta['acpl']} (míra ztrát, ne známka).")
+    profile = _phase_profile(meta)
+    if profile:
+        out.append(f"Profil fází: {profile}.")
+    if moves:
+        out.append(f"Flagované tahy celkem: {len(moves)}.")
 
     # 1) turning points: ranked by win-probability swing, not by raw cp
     turning = sorted(moves, key=_swing, reverse=True)[:max_turning]
@@ -113,8 +182,9 @@ def build_fact_pack_v2(
             if m.get("mate_missed"):
                 parts.append("přehlédnutý mat")
             line = "- " + ", ".join(parts)
-            if m.get("explanation"):
-                line += f". Mechanismus: {_short(m['explanation'])}"
+            mechanism = _clean_mechanism(m.get("explanation"))
+            if mechanism:
+                line += f". Okolnosti: {_short(mechanism)}"
             out.append(line)
 
     # 2) opponent errors the player did not punish
@@ -159,26 +229,38 @@ def build_fact_pack_v2(
     return "\n".join(out)
 
 
-NARRATIVE_SYSTEM_PROMPT_V2 = """Jsi šachový trenér pro hráče 1200–1800 Elo. Z ověřených faktů píšeš
-česky krátký rozbor JEDNÉ partie. Čtenář má vedle sebe grafy; tvůj text musí
-přidat to, co graf neřekne: PROČ se to stalo a CO udělat jinak.
+NARRATIVE_SYSTEM_PROMPT_V2 = """Jsi zkušený šachový trenér pro hráče 1200–1800 Elo. Z ověřených faktů píšeš
+česky krátký rozbor JEDNÉ partie tak, jako bys s hráčem mluvil po partii.
+Čtenář má vedle sebe grafy; tvůj text musí přidat to, co graf neřekne:
+PROČ se to stalo, co to znamená a CO udělat příště jinak.
 
 Tvrdá pravidla:
 1. Konkrétnost: cituj 2–4 tahy přesně ve tvaru z faktů (např. „23. Nf3“,
-   „17... Qxb2“). Nikdy nevymýšlej tah, číslo ani motiv, který ve faktech není.
-2. Čísla: smíš použít jen čísla z faktů (šance na výhru v %, číslo tahu).
-   Žádné centipawny, FEN, ply, názvy polí z dat ani [DATA]/[IM].
+   „17... Qxb2“). Správný tah uveď tvarem z faktů (např. „Qd2“); smíš ho
+   spojit s číslem téhož tahu (např. „správně bylo 23. Qd2“). Nikdy nevymýšlej
+   tah, číslo ani motiv, který ve faktech není.
+2. Čísla: smíš použít jen čísla, která jsou doslova ve faktech (procenta,
+   čísla tahů, ACPL fází, počty tahů a chyb). Procenta uváděj přesně jako ve
+   faktech – nezaokrouhluj je a nepřepisuj např. „95 %“ na „nad 90 %“. Žádná
+   čísla nepočítej ani neodvozuj. Žádné centipawny, FEN, ply, engine_lines,
+   confidence, support, [DATA]/[IM] ani technické názvy polí. Délku cvičení
+   napiš přesně jako „10 minut“; nevymýšlej žádné další časové rozsahy.
 3. Mechanismus: u klíčového tahu řekni, co hráč přehlédl, a použij údaj
-   „Mechanismus“/„motiv“, pokud existuje. Pokud chybí, řekni to jednou větou.
+   „motiv“ nebo „Okolnosti“ z faktů, pokud existuje. Pokud ve faktech není,
+   přiznej to jednou větou a nedovozuj detaily o postavení (např. kde stojí
+   král), které ve faktech nejsou.
 4. Zakázané prázdné fráze: „je důležité“, „doporučuji se zaměřit“, „pracuj na
    taktice“, „dávej pozor“, „celkově“, „snaž se“. Každá rada musí vycházet z
    konkrétního tahu nebo motivu z faktů.
 5. „## Do další hry“ = přesně JEDEN návyk ve tvaru „Když <konkrétní situace>,
    tak <konkrétní kontrola>.“ a k tomu jedno 10minutové cvičení navázané na
-   motiv nebo tah z faktů.
+   motiv nebo tah z faktů, napsané jako „Cvičení (10 minut): …“.
 6. Vzorce jsou hypotézy: nikdy „vždy“ / „nikdy“.
 7. Struktura přesně: ## Co se stalo, ## Klíčový moment, ## Co se povedlo,
-   ## Do další hry. Žádné tabulky ani odrážky. Pouze finální text."""
+   ## Do další hry. Žádné tabulky ani odrážky. Pouze finální text.
+8. Coaching: pokud se stejný typ chyby opakuje, pojmenuj ho jednou jako hlavní
+   vzorec a nevyjmenovávej všechny flagované tahy. Mluv přímo k hráči a buď
+   konkrétní; žádný obecný úvod ani opakování čísel z faktů bez vysvětlení."""
 
 PROMPT_V2 = """Napiš rozbor partie podle pravidel ze systémové zprávy.
 
@@ -190,7 +272,10 @@ LIMIT: nejvýše {char_limit} znaků.
 
 
 def build_prompt_v2(fact_pack: str, char_limit: int = 1600, retry_note: str = "") -> str:
-    return PROMPT_V2.format(fact_pack=fact_pack, char_limit=char_limit, retry_note=retry_note)
+    # Ask for a safety margin below the hard validator ceiling; a 3-char
+    # overrun otherwise triggers a second full (and slow) LLM call.
+    soft_limit = max(400, int(char_limit) - 120)
+    return PROMPT_V2.format(fact_pack=fact_pack, char_limit=soft_limit, retry_note=retry_note)
 
 
 # ---------------------------------------------------------------- validation
@@ -221,6 +306,27 @@ def _pack_numbers(pack: str) -> set[str]:
     return set(NUM_RE.findall(pack))
 
 
+_PACK_LINE_RE = re.compile(r"^-\s*(\d{1,3})(\.{1,3})\s+\S+")
+_PACK_BEST_RE = re.compile(r"správně bylo\s+([^\s,.;()]+)")
+
+
+def _pack_best_refs(fact_pack: str) -> set[str]:
+    """Best moves are stored without a number; allow them with their move label.
+
+    The pack line `- 19... Qd5, ..., správně bylo Bxc5.` grounds both
+    `19... Qd5` and `19... Bxc5` (same ply), so a model that expands the
+    best move with the correct move number is not falsely flagged.
+    """
+    refs: set[str] = set()
+    for raw in fact_pack.splitlines():
+        line = raw.strip()
+        label = _PACK_LINE_RE.match(line)
+        best = _PACK_BEST_RE.search(line)
+        if label and best:
+            refs.add(_norm_ref(label.group(1), label.group(2), best.group(1)))
+    return refs
+
+
 def grounding_ready(fact_pack: str, minimum: int = 1) -> bool:
     """True when the pack carries enough real move refs to ground the report.
 
@@ -240,6 +346,7 @@ def validate_specificity(text: str, fact_pack: str) -> list[str]:
         if h not in body:
             problems.append(f"missing:{h}")
     pack_refs = {_norm_ref(*m.groups()) for m in MOVE_RE.finditer(fact_pack)}
+    allowed_refs = pack_refs | _pack_best_refs(fact_pack)
     # A short game may only carry one grounded move. Require what the facts
     # actually support instead of forcing the model to invent a second one.
     required_refs = min(2, len(pack_refs))
@@ -247,7 +354,7 @@ def validate_specificity(text: str, fact_pack: str) -> list[str]:
     if required_refs and len({r for r in refs}) < required_refs:
         problems.append("too_few_move_refs")
     for r in sorted(set(refs)):
-        if r not in fact_pack:
+        if r not in allowed_refs and r not in fact_pack:
             problems.append(f"ungrounded_move:{r}")
     covered = set()
     for m in MOVE_RE.finditer(body):
@@ -279,9 +386,11 @@ def specificity_score(text: str, fact_pack: str) -> dict[str, Any]:
         if s.strip() and not s.startswith("##")
     ]
     nums = _pack_numbers(fact_pack)
+    allowed_refs = {_norm_ref(*m.groups()) for m in MOVE_RE.finditer(fact_pack)}
+    allowed_refs |= _pack_best_refs(fact_pack)
     anchored = 0
     for s in sentences:
-        has_move = any(_norm_ref(*m.groups()) in fact_pack for m in MOVE_RE.finditer(s))
+        has_move = any(_norm_ref(*m.groups()) in allowed_refs for m in MOVE_RE.finditer(s))
         has_num = any(n in nums for n in NUM_RE.findall(s))
         if has_move or has_num:
             anchored += 1

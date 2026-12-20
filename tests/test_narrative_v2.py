@@ -1,5 +1,6 @@
 from lichess_analyzer_mcp.services.narrative_v2 import (
     build_fact_pack_v2,
+    build_prompt_v2,
     grounding_ready,
     specificity_score,
     validate_specificity,
@@ -57,6 +58,43 @@ def test_fact_pack_has_concrete_anchors():
     assert "Soupeřovy chyby, které hráč nevyužil" in pack
 
 
+def test_fact_pack_has_no_cp_and_full_best_move_label():
+    import re
+
+    moves = [
+        dict(
+            MOVES[0],
+            explanation=(
+                "Hráno Qxb7; motor preferuje Qd2 (hodnocení -120 cp). "
+                "Tah byl 6. v pořadí kandidátů. Ztráta 420 cp oproti nejlepšímu tahu. "
+                "Pozice byla v šachu."
+            ),
+        ),
+        dict(MOVES[1]),
+    ]
+    meta = dict(
+        META,
+        phase_stats={
+            "opening": {"acpl": 20.0, "move_count": 10, "flagged": 1},
+            "middlegame": {"acpl": 41.1, "move_count": 14, "flagged": 2},
+        },
+    )
+    pack = build_fact_pack_v2(meta, moves)
+    assert not re.search(r"(?<![a-z0-9])cp(?![a-z0-9])", pack.lower())
+    assert "Hráč hraje za: bílý" in pack
+    assert "Profil fází: zahájení (ACPL 20.0, tahů 10, chyb 1)" in pack
+    assert "Flagované tahy celkem: 2" in pack
+    assert "správně bylo Qd2" in pack
+    assert "Pozice byla v šachu" in pack
+    # Redundant / English boilerplate is not repeated in the pack.
+    assert "v pořadí kandidátů" not in pack
+    assert "Motiv: capture" not in pack
+    # The model may attach the best move to its own move number; that is
+    # grounded by the pack line, not an invented move.
+    text = GOOD.replace("správně bylo Qd2", "správně bylo 23. Qd2")
+    assert validate_specificity(text, pack) == []
+
+
 def test_generic_text_fails_and_specific_passes():
     pack = build_fact_pack_v2(META, MOVES, OPP)
     generic = (
@@ -102,3 +140,9 @@ def test_one_ref_pack_does_not_force_a_second_move():
 def test_specificity_score_keeps_move_ref_as_one_sentence():
     pack = build_fact_pack_v2(META, MOVES, OPP)
     assert specificity_score("23. Qxb7 změnila hru.", pack)["sentences"] == 1
+
+
+def test_prompt_v2_asks_for_margin_below_hard_limit():
+    prompt = build_prompt_v2("- 23. Qxb7, šance 60 % → 20 %", 1600)
+    assert "1480" in prompt
+    assert "1600" not in prompt.split("LIMIT:", 1)[1]

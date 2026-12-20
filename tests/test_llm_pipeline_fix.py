@@ -113,6 +113,51 @@ def test_reasoning_exhausted_is_not_leaked_as_content(monkeypatch):
     assert "Authorization" not in captured["headers"]
 
 
+def test_pinned_provider_prefers_go_when_key_present(monkeypatch):
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    monkeypatch.setenv("OPENCODE_API_KEY", "x")
+    assert llm_client._resolve_pinned_provider() == "OpenCode Go"
+    monkeypatch.delenv("OPENCODE_API_KEY", raising=False)
+    assert llm_client._resolve_pinned_provider() == "Pollinations"
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    assert llm_client._resolve_pinned_provider() == "groq"
+
+
+def test_opencode_go_headers_and_allowance(monkeypatch):
+    captured = {}
+
+    def fake_post(url, headers, json, timeout):
+        captured["url"] = url
+        captured["headers"] = headers
+        captured["payload"] = json
+        return _Response(
+            {
+                "choices": [{"message": {"content": "A" * 120}}],
+                "usage": {
+                    "prompt_tokens": 10,
+                    "completion_tokens": 20,
+                    "opencode": {
+                        "billing_source": "go",
+                        "allowance": 0.00037,
+                        "list_cost": 0.001,
+                    },
+                },
+            }
+        )
+
+    monkeypatch.setattr("httpx.post", fake_post)
+    monkeypatch.setenv("OPENCODE_API_KEY", "x")
+    cfg = next(p for p in llm_client.PROVIDERS if p["name"] == "OpenCode Go")
+    content, log = llm_client._call_llm("system", "user", cfg, timeout_s=5.0)
+    assert content == "A" * 120
+    assert captured["url"] == "https://opencode.ai/inference/go/openai/v1/chat/completions"
+    assert captured["headers"]["User-Agent"] == "lichess-analyzer-mcp/1.0"
+    assert captured["headers"]["x-opencode-session"].startswith("ses_")
+    assert captured["payload"]["reasoning_effort"] == "low"
+    assert log["opencode"]["billing_source"] == "go"
+    assert log["opencode"]["allowance"] == 0.00037
+
+
 def test_pinned_provider_is_exposed_and_limits_cascade(monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "groq")
     monkeypatch.setenv("NVIDIA_API_KEY", "x")

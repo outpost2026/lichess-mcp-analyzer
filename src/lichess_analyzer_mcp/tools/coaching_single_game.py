@@ -470,6 +470,42 @@ def _token_totals(cascade_log: list[dict]) -> dict:
     return {"input": inp, "output": out}
 
 
+def _contract_retry_note(violations: list[str]) -> str:
+    """Actionable Czech retry note instead of a generic 'make it shorter'."""
+    hints: list[str] = []
+    for violation in violations:
+        token = violation.split(":", 1)[1] if ":" in violation else ""
+        if violation.startswith("missing:"):
+            hint = f"přidej sekci {token}"
+        elif violation.startswith("forbidden:"):
+            hint = f"odstraň zakázaný token '{token}'"
+        elif violation.startswith("ungrounded_move:"):
+            hint = f"odstraň nepodložený tah {token}"
+        elif violation.startswith("ungrounded_number:"):
+            hint = f"odstraň nepodložené číslo {token}"
+        elif violation.startswith("generic:"):
+            hint = f"nahraď frázi '{token}' konkrétní radou"
+        elif violation.startswith("too_long"):
+            hint = "zkrať text pod znakový limit"
+        elif violation == "truncated":
+            hint = "ukonči poslední větu tečkou"
+        elif violation == "too_few_move_refs":
+            hint = "cituj alespoň dva tahy přesně podle faktů"
+        elif violation == "no_if_then_habit":
+            hint = "napiš návyk ve tvaru 'Když ..., tak ...'"
+        elif violation == "empty":
+            hint = "napiš celý rozbor"
+        else:
+            hint = violation
+        if hint not in hints:
+            hints.append(hint)
+    return (
+        "Předchozí odpověď porušila kontrakt: "
+        + "; ".join(hints[:4])
+        + ". Napiš znovu celý text přesně podle systémových pravidel."
+    )
+
+
 def _is_fallback_entry(entry: dict) -> bool:
     """The deterministic tail of the cascade is not a provider attempt."""
     return bool(entry.get("fallback")) or entry.get("source") == "deterministic"
@@ -678,6 +714,7 @@ async def build_response(
                 "acpl": round(analysis.get("total_acpl", 0), 1),
                 "accuracy_warning": _accuracy_warning(flagged) or "none",
                 "what_worked": best_phase,
+                "phase_stats": phase_stats,
                 "clock_note": clock_text if clock_text != "clock_data_unavailable" else "",
             },
             flagged,
@@ -734,26 +771,30 @@ async def build_response(
     ):
         format_violations += validate_specificity(report, v2_pack)
     if format_violations and report_source not in ("deterministic", "data_dump", "none", None):
-        retry_prompt = _make_prompt(
-            max(600, int(char_limit * 0.65)),
-            "Předchozí odpověď porušila kontrakt ("
-            + ", ".join(format_violations[:3])
-            + "). Odpověz znovu, výrazně kratší a bez těchto prvků.",
-        )
-        retry = safe_llm_call(
-            retry_prompt,
-            f"single_game:{game_id}:retry",
-            timeout_s=max(1.0, llm_timeout / 2),
-            system_prompt=narrative_system,
-        )
-        retry_report, retry_log, _, retry_source = retry
-        cascade_log.extend(retry_log)
-        if retry_report and retry_source not in ("deterministic", "data_dump", "none", None):
-            retry_violations = validate_narrative_format(retry_report, char_limit)
-            if len(retry_violations) < len(format_violations):
-                report = retry_report
-                report_source = retry_source
-                format_violations = retry_violations
+        # The retry must stay inside the same LLM budget as the first call;
+        # otherwise the total exceeds the 28 s bridge timeout (MV3 fetch).
+        retry_budget = llm_timeout - (time.perf_counter() - t_llm)
+        if retry_budget >= 2.0:
+            retry_prompt = _make_prompt(
+                max(600, int(char_limit * 0.65)),
+                _contract_retry_note(format_violations),
+            )
+            retry = safe_llm_call(
+                retry_prompt,
+                f"single_game:{game_id}:retry",
+                timeout_s=max(1.0, min(llm_timeout / 2, retry_budget)),
+                system_prompt=narrative_system,
+            )
+            retry_report, retry_log, _, retry_source = retry
+            cascade_log.extend(retry_log)
+            if retry_report and retry_source not in ("deterministic", "data_dump", "none", None):
+                retry_violations = validate_narrative_format(retry_report, char_limit)
+                if use_v2 and grounding_ready(v2_pack):
+                    retry_violations += validate_specificity(retry_report, v2_pack)
+                if len(retry_violations) < len(format_violations):
+                    report = retry_report
+                    report_source = retry_source
+                    format_violations = retry_violations
     llm_s = time.perf_counter() - t_llm
 
     llm_ok = report_source not in ("deterministic", "data_dump", "none", None)
