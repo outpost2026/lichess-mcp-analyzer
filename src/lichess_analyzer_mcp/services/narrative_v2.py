@@ -240,7 +240,7 @@ def build_fact_pack_v2(
             if include_pv:
                 ply = int(m["ply"])
                 lines = m.get("engine_lines") or []
-                best_pv = []
+                best_pv: list[Any] = []
                 if isinstance(lines, list) and lines and isinstance(lines[0], dict):
                     best_pv = lines[0].get("pv") or []
                 extras = []
