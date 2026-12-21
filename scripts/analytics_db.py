@@ -16,7 +16,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sqlite3
+import statistics
 import sys
 import time
 from glob import glob
@@ -540,6 +542,67 @@ def phase_summary(
                 tuple(args),
             ).fetchall()
         ]
+
+
+def opening_summary(
+    db_path: str, speed: str | None = None, policy: str | None = None, limit: int = 80
+) -> list[dict[str, Any]]:
+    """Persistent ECO statistics: one row per (opening, analysed colour).
+
+    Mate-affected blocks are excluded from median ACPL but kept in the result
+    tally; `result` + `color` give the perspective outcome without inventing
+    player identity (the DB stores the analysed side, not the human user).
+    """
+    clauses, args = ["eco IS NOT NULL", "opening IS NOT NULL"], []
+    if speed:
+        clauses.append("speed=?")
+        args.append(speed)
+    if policy:
+        clauses.append("engine_policy=?")
+        args.append(policy)
+    grouped: dict[tuple[str, str, str], dict[str, Any]] = {}
+    with _connect(db_path) as conn:
+        for row in conn.execute(
+            "SELECT eco, opening, color, result, acpl, mate_flags FROM games WHERE "
+            + " AND ".join(clauses),
+            tuple(args),
+        ):
+            eco = str(row["eco"]).upper()
+            name = re.sub(r"^[A-Z]\d{2}\s*", "", str(row["opening"])).strip() or eco
+            key = (eco, name, str(row["color"]))
+            entry = grouped.setdefault(
+                key,
+                {
+                    "eco": eco,
+                    "name": name,
+                    "color": key[2],
+                    "games": 0,
+                    "win": 0,
+                    "loss": 0,
+                    "draw": 0,
+                    "unknown": 0,
+                    "acpl": [],
+                },
+            )
+            entry["games"] += 1
+            result, color = str(row["result"] or ""), key[2]
+            if result in ("1/2-1/2", "½-½", "1-1"):
+                entry["draw"] += 1
+            elif (color == "white" and result == "1-0") or (color == "black" and result == "0-1"):
+                entry["win"] += 1
+            elif result:
+                entry["loss"] += 1
+            else:
+                entry["unknown"] += 1
+            if not row["mate_flags"] and isinstance(row["acpl"], (int, float)):
+                entry["acpl"].append(float(row["acpl"]))
+    out = []
+    for entry in grouped.values():
+        values = entry.pop("acpl")
+        entry["median_acpl"] = round(statistics.median(values), 1) if values else None
+        out.append(entry)
+    out.sort(key=lambda item: (-item["games"], item["eco"], item["color"]))
+    return out[: max(1, min(limit, 200))]
 
 
 def rebuild(reports_dir: str, db_path: str | None = None) -> dict[str, int]:

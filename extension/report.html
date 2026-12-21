@@ -420,6 +420,16 @@
       .eco-row .agg-sub {
         grid-column: 2 / -1;
       }
+      .opening-db-note {
+        margin: 14px 0 8px;
+        padding-top: 10px;
+        border-top: 1px dashed #333a40;
+        color: var(--dim);
+        font-size: 11px;
+      }
+      .opening-groups--db .opening-group-title {
+        color: #8fb8d8;
+      }
 
       /* ---- quick nav (sticky anchors) ---- */
       .quick-nav {
@@ -821,6 +831,12 @@
         height: 100%;
         pointer-events: none;
       }
+      .board-arrow--best {
+        z-index: 1;
+      }
+      .board-arrow--played {
+        z-index: 2;
+      }
       .board-resize {
         width: 10px;
         height: var(--board-size, 320px);
@@ -991,17 +1007,15 @@
         white-space: nowrap;
       }
       .lg-badge {
-        display: inline-grid;
-        place-items: center;
-        width: 20px;
-        height: 20px;
+        display: inline-block;
+        width: 12px;
+        height: 12px;
+        border: 1px solid rgba(255, 255, 255, 0.35);
         border-radius: 50%;
-        color: #141414;
-        font: 800 11px/1 ui-monospace, Consolas, monospace;
         font-style: normal;
       }
       .lg-badge.inaccuracy {
-        background: #e6c766;
+        background: #66c2d4;
       }
       .lg-badge.mistake {
         background: #f09a4a;
@@ -1036,7 +1050,7 @@
         overflow-wrap: anywhere;
       }
       .detail[data-class="inaccuracy"] {
-        border-left-color: #e6c766;
+        border-left-color: #66c2d4;
       }
       .detail[data-class="mistake"] {
         border-left-color: #f09a4a;
@@ -1067,7 +1081,7 @@
         white-space: nowrap;
       }
       .hud-sev.inaccuracy {
-        background: #e6c766;
+        background: #66c2d4;
       }
       .hud-sev.mistake {
         background: #f09a4a;
@@ -1221,7 +1235,7 @@
         white-space: nowrap;
       }
       .errors .cls.inaccuracy {
-        background: #e6c766;
+        background: #66c2d4;
       }
       .errors .cls.mistake {
         background: #f09a4a;
@@ -1519,7 +1533,7 @@
                 ></div>
               </div>
               <div id="board-status" class="board-status">
-                hodnocení po tahu (White POV) · výška = šance na výhru
+                modrá šipka = odehraný tah · zelená = nejlepší tah enginu · hodnocení White POV
               </div>
             </div>
             <div class="chart-col">
@@ -1534,9 +1548,9 @@
               <div class="legend">
                 <span class="legend-group">
                   <span class="legend-title">závažnost</span>
-                  <span class="lg-item"><i class="lg-badge inaccuracy" aria-hidden="true">?!</i>nepřesnost</span>
-                  <span class="lg-item"><i class="lg-badge mistake" aria-hidden="true">?</i>chyba</span>
-                  <span class="lg-item"><i class="lg-badge blunder" aria-hidden="true">??</i>hrubá chyba</span>
+                  <span class="lg-item"><i class="lg-badge inaccuracy" aria-hidden="true"></i>nepřesnost</span>
+                  <span class="lg-item"><i class="lg-badge mistake" aria-hidden="true"></i>chyba</span>
+                  <span class="lg-item"><i class="lg-badge blunder" aria-hidden="true"></i>hrubá chyba</span>
                 </span>
                 <span class="legend-group">
                   <span class="legend-title">hráč</span>

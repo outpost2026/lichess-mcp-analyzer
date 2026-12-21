@@ -66,8 +66,11 @@ V panelu *Vývoj hry* je vedle křivky statická šachovnice z `fen_before`
 (bez generování legálních tahů, žlutá šipka = odehraný tah) a svislý eval bar;
 číslo evalu zůstává White POV, deska se jen otáčí podle hráče.
 Bridge navíc udržuje `data/analytics.db` (`/analytics/ingest`, `/analytics/summary`,
-`/analytics/patterns`, `/analytics/games`) jako dlouhodobou analytickou vrstvu
-nad odvozenými metrikami a výskyty existujících pattern ID (D52/D53).
+`/analytics/patterns`, `/analytics/games`, `/analytics/openings`, `/analytics/phases`,
+`/analytics/game`) jako dlouhodobou analytickou vrstvu nad odvozenými metrikami,
+výskyty existujících pattern ID a fázovým profilem (D52/D53). Sekce *Otevírání
+podle ECO* zobrazuje vedle aktuálního okna i perzistentní statistiky z DB, které
+přežijí novou session i reset her.
  Hry bez známé strany se do bilance nepočítají a jsou vidět jako
 samostatné číslo. Počítadlo je jen o analyzovaných hrách, ne o všech
 odehraných — anonymní hry nejde dohledat zpětně.

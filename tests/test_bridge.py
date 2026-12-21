@@ -768,6 +768,11 @@ def test_analytics_endpoints(bridge):
     assert status == 200
     assert isinstance(phases["phases"], list)
 
+    status, openings, _ = call(bridge["base"], "/analytics/openings", token=TOKEN)
+    assert status == 200
+    assert isinstance(openings["openings"], list)
+    assert openings["source"] == "analytics.db"
+
     status, _, _ = call(bridge["base"], "/analytics/game?game=zzzzzzzz&color=white", token=TOKEN)
     assert status == 404
 

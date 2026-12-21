@@ -8,6 +8,7 @@ import sqlite3
 from scripts.analytics_db import (
     game_detail,
     ingest_report,
+    opening_summary,
     phase_summary,
     rebuild,
     recent_games,
@@ -204,6 +205,25 @@ def test_high_signal_projection_without_bloat(tmp_path):
     assert middle["acpl_clean"] == 30.0
     assert top_patterns(db)[0]["mitigation"] == "Pred braním zkontroluj protihru"
     assert phase_summary(db)[0]["phase"] == "middlegame"
+
+
+def test_openings_are_persistent_and_exclude_mate_games(tmp_path):
+    db = str(tmp_path / "analytics.db")
+    ingest_report(db, _report(tmp_path))
+    rows = opening_summary(db)
+    assert len(rows) == 1
+    assert rows[0]["eco"] == "C42"
+    assert rows[0]["name"] == "Petrov's Defense"
+    assert rows[0]["color"] == "white"
+    assert (rows[0]["win"], rows[0]["loss"], rows[0]["draw"]) == (1, 0, 0)
+    assert rows[0]["median_acpl"] == 24.5
+    assert opening_summary(db, speed="bullet") == []
+
+    mate_db = str(tmp_path / "mate.db")
+    ingest_report(mate_db, _rich_report(tmp_path))
+    mate_rows = opening_summary(mate_db)
+    assert mate_rows[0]["median_acpl"] is None
+    assert mate_rows[0]["win"] == 1
 
 
 def test_old_schema_is_migrated_additively(tmp_path):

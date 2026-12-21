@@ -47,6 +47,7 @@ from scripts.analytics_db import (  # noqa: E402  (ROOT must be on sys.path)
     game_detail,
     get_narrative,
     ingest_report,
+    opening_summary,
     phase_summary,
     put_narrative,
     recent_games,
@@ -1032,6 +1033,24 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 except ValueError:
                     limit = 20
                 self._json(200, {"games": recent_games(self.server.analytics_path, limit)})
+                return
+            if path == "/analytics/openings":
+                try:
+                    limit = int((query.get("limit") or ["80"])[0])
+                except ValueError:
+                    limit = 80
+                self._json(
+                    200,
+                    {
+                        "openings": opening_summary(
+                            self.server.analytics_path,
+                            (query.get("speed") or [None])[0],
+                            (query.get("policy") or [None])[0],
+                            limit,
+                        ),
+                        "source": "analytics.db",
+                    },
+                )
                 return
             if path == "/analytics/phases":
                 self._json(

@@ -221,6 +221,16 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
             .filter(Boolean)
             .join("&")
       ),
+    analyticsOpenings: () =>
+      api(
+        "/analytics/openings?" +
+          [
+            message.speed ? `speed=${encodeURIComponent(message.speed)}` : "",
+            message.limit ? `limit=${encodeURIComponent(message.limit)}` : "",
+          ]
+            .filter(Boolean)
+            .join("&")
+      ),
     openReport: () => openReport(message),
     settings: async () => {
       const stored = await settings();

@@ -8,7 +8,7 @@ const $ = (id) => document.getElementById(id);
 const NS = "http://www.w3.org/2000/svg";
 
 const CLASS_COLOR = {
-  inaccuracy: "#e6c766",
+  inaccuracy: "#66c2d4",
   mistake: "#f09a4a",
   blunder: "#f06666",
 };
@@ -16,11 +16,6 @@ const CLASS_LABEL = {
   inaccuracy: "nepřesnost",
   mistake: "chyba",
   blunder: "hrubá chyba",
-};
-const CLASS_GLYPH = {
-  inaccuracy: "?!",
-  mistake: "?",
-  blunder: "??",
 };
 const SPEED_LABEL = {
   ultra_bullet: "ultra bullet",
@@ -32,6 +27,7 @@ const SPEED_LABEL = {
 };
 const MATE_CP = 9000;
 const ARROW_COLOR = "#7aa6d8";
+const BEST_ARROW_COLOR = "#6fd07c"; // Lichess-style pale-green engine suggestion
 
 const gameId = new URLSearchParams(location.search).get("game") || "";
 const requestedPov = new URLSearchParams(location.search).get("pov");
@@ -99,6 +95,86 @@ function squareXY(square, flipped) {
   return { x: (col + 0.5) * 100, y: (row + 0.5) * 100 };
 }
 
+// Compact payloads carry the engine's best move as SAN only. Resolve it against
+// fen_before so the board can show a second (green) arrow. No chess library in
+// the extension: this handles ordinary moves, captures, disambiguation,
+// castling and promotions — enough for flagged-move replay.
+function sanToUci(fen, san, mover) {
+  if (typeof san !== "string" || !san.trim()) return null;
+  const parsed = parseFen(fen);
+  if (!parsed) return null;
+  const cells = parsed.cells;
+  const idx = (file, rank) => rank * 8 + file;
+  // parseFen rows start at rank 8, so rank index 0 = "8", index 7 = "1".
+  const name = (file, rank) => String.fromCharCode(97 + file) + String(8 - rank);
+  let text = san.replace(/0/g, "O").trim();
+  const promo = /=([QRBN])/.exec(text);
+  const promoSuffix = promo ? promo[1].toLowerCase() : "";
+  text = text.replace(/=([QRBN])/, "").replace(/[+#?!]+$/, "");
+  if (text === "O-O" || text === "O-O-O") {
+    const rank = mover === "white" ? 7 : 0;
+    const king = mover === "white" ? "K" : "k";
+    if (cells[idx(4, rank)] !== king) return null;
+    return name(4, rank) + name(text === "O-O-O" ? 2 : 6, rank);
+  }
+  const pieceLetter = /^[KQRBN]/.exec(text)?.[0] || "";
+  const kind = pieceLetter || "P";
+  const piece = mover === "white" ? kind : kind.toLowerCase();
+  let rest = pieceLetter ? text.slice(1) : text;
+  const isCapture = rest.includes("x");
+  rest = rest.replace(/x/g, "");
+  const dest = /([a-h])([1-8])$/.exec(rest);
+  if (!dest) return null;
+  const toFile = dest[1].charCodeAt(0) - 97;
+  const toRank = 8 - Number(dest[2]);
+  const hint = rest.slice(0, -2);
+  const clear = (fromFile, fromRank) => {
+    const df = Math.sign(toFile - fromFile);
+    const dr = Math.sign(toRank - fromRank);
+    let file = fromFile + df;
+    let rank = fromRank + dr;
+    while (file !== toFile || rank !== toRank) {
+      if (cells[idx(file, rank)]) return false;
+      file += df;
+      rank += dr;
+    }
+    return true;
+  };
+  const matches = (fromFile, fromRank) => {
+    if (cells[idx(fromFile, fromRank)] !== piece) return false;
+    const df = Math.abs(toFile - fromFile);
+    const dr = Math.abs(toRank - fromRank);
+    if (kind === "P") {
+      const dir = mover === "white" ? -1 : 1;
+      const startRank = mover === "white" ? 6 : 1;
+      if (isCapture) return df === 1 && toRank - fromRank === dir;
+      return df === 0 && (toRank - fromRank === dir || (toRank - fromRank === 2 * dir && fromRank === startRank));
+    }
+    if (kind === "N") return (df === 1 && dr === 2) || (df === 2 && dr === 1);
+    if (kind === "K") return Math.max(df, dr) === 1;
+    if (kind === "B") return df === dr && df > 0 && clear(fromFile, fromRank);
+    if (kind === "R") return (df === 0 || dr === 0) && df + dr > 0 && clear(fromFile, fromRank);
+    if (kind === "Q") return (df === dr || df === 0 || dr === 0) && df + dr > 0 && clear(fromFile, fromRank);
+    return false;
+  };
+  // Disambiguation in SAN ("Nbd2", "R1e1") narrows the origin.
+  const agree = (fromFile, fromRank) => {
+    const file = String.fromCharCode(97 + fromFile);
+    const rank = String(8 - fromRank);
+    if (/[a-h]/.test(hint) && !hint.includes(file)) return false;
+    if (/[1-8]/.test(hint) && !hint.includes(rank)) return false;
+    return true;
+  };
+  for (let file = 0; file < 8; file += 1) {
+    for (let rank = 0; rank < 8; rank += 1) {
+      if (cells[idx(file, rank)] === piece && agree(file, rank) && matches(file, rank)) {
+        return `${name(file, rank)}${name(toFile, toRank)}${promoSuffix}`;
+      }
+    }
+  }
+  return null;
+}
+
 function renderBoard(fen, ply, target) {
   const box = target || $("board");
   const main = box === $("board");
@@ -145,42 +221,68 @@ function renderBoard(fen, ply, target) {
     box.setAttribute(
       "aria-label",
       `Pozice před tahem ${move}, hodnocení po tahu ${evalText(ply?.eval_after_white_cp)} ` +
-        `(White POV), perspektiva ${POV === "white" ? "bílého" : "černého"}`
+        `(White POV), perspektiva ${POV === "white" ? "bílého" : "černého"}` +
+        (ply?.best ? `, nejlepší tah enginu ${ply.best}` : "")
     );
   }
 
-  const uci = ply?.uci;
-  if (typeof uci === "string" && uci.length >= 4) {
+  const addArrow = (uci, color, className, lineWidth, radius, titleText) => {
+    if (typeof uci !== "string" || uci.length < 4) return;
     const from = squareXY(uci.slice(0, 2), flipped);
     const to = squareXY(uci.slice(2, 4), flipped);
     const overlay = el("svg", {
-      class: "board-arrow",
+      class: "board-arrow " + className,
       viewBox: "0 0 800 800",
       "aria-hidden": "true",
     });
+    const tip = el("title");
+    tip.textContent = titleText;
+    overlay.append(tip);
     overlay.append(
       el("line", {
         x1: from.x,
         y1: from.y,
         x2: to.x,
         y2: to.y,
-        stroke: ARROW_COLOR,
-        "stroke-width": 16,
+        stroke: color,
+        "stroke-width": lineWidth,
         "stroke-linecap": "round",
-        opacity: 0.8,
+        opacity: 0.82,
       }),
       el("circle", {
         cx: to.x,
         cy: to.y,
-        r: 22,
+        r: radius,
         fill: "none",
-        stroke: ARROW_COLOR,
-        "stroke-width": 9,
+        stroke: color,
+        "stroke-width": lineWidth * 0.56,
         opacity: 0.9,
       })
     );
     box.append(overlay);
+  };
+
+  // Engine suggestion first (green), played move on top (blue) — same brush
+  // convention as Lichess autoShapes (paleGreen best, blue played/hover).
+  if (main && ply?.best) {
+    const bestUci = ply.best_uci || sanToUci(fen, ply.best, ply.mover_color);
+    addArrow(
+      bestUci,
+      BEST_ARROW_COLOR,
+      "board-arrow--best",
+      12,
+      18,
+      `Zelená šipka: nejlepší tah enginu ${ply.best}`
+    );
   }
+  addArrow(
+    ply?.uci,
+    ARROW_COLOR,
+    "board-arrow--played",
+    16,
+    22,
+    `Modrá šipka: odehraný tah ${ply?.san || ""}`
+  );
 }
 
 function updateEvalBar(ply) {
@@ -762,9 +864,39 @@ function openingList(rows) {
   );
 }
 
+// One ECO row with the win/draw/loss frequency bar; shared by session and DB.
+function ecoRow(label, value, sub, tally, count, max) {
+  const row = aggRow(label, value, sub, max ? count / max : NaN);
+  row.classList.add("eco-row");
+  const bar = row.querySelector(".agg-bar");
+  if (bar) {
+    bar.className = "eco-bar";
+    bar.textContent = "";
+    bar.setAttribute("role", "img");
+    bar.setAttribute(
+      "aria-label",
+      `${count}× hráno · výhry ${tally.win}, remízy ${tally.draw}, prohry ${tally.loss}` +
+        (tally.unknown ? `, neurčeno ${tally.unknown}` : "")
+    );
+    for (const key of ["win", "draw", "loss", "unknown"]) {
+      const amount = tally[key] || 0;
+      if (!amount) continue;
+      const segment = document.createElement("i");
+      segment.className = "seg-" + key;
+      segment.style.width = max ? (amount / max) * 100 + "%" : "0%";
+      bar.append(segment);
+    }
+  }
+  row.title = `${label} · ${count} her · ${sub}`;
+  return row;
+}
+
 function renderOpenings() {
   const box = $("opening-list");
   box.textContent = "";
+  // Long-term view comes from SQLite and survives session resets / the 200-row
+  // storage cap. Fetch independently of the session rows (also when none).
+  loadDbOpenings();
   const rows = LAST_ROWS.filter(
     (row) => row.side && row.result && (row.eco || row.opening)
   );
@@ -836,39 +968,74 @@ function renderOpenings() {
       }
       const sub = bits.join(" · ");
       const value = `${count}× · ${share} %`;
-      const row = aggRow(
-        `${item.eco} ${item.name}`.trim(),
-        value,
-        sub,
-        max ? count / max : NaN
-      );
-      row.classList.add("eco-row");
-      const bar = row.querySelector(".agg-bar");
-      if (bar) {
-        bar.className = "eco-bar";
-        bar.textContent = "";
-        bar.setAttribute("role", "img");
-        bar.setAttribute(
-          "aria-label",
-          `${count}× hráno · výhry ${t.win}, remízy ${t.draw}, prohry ${t.loss}` +
-            (t.unknown ? `, neurčeno ${t.unknown}` : "")
-        );
-        const segments = [
-          ["win", t.win],
-          ["draw", t.draw],
-          ["loss", t.loss],
-          ["unknown", t.unknown],
-        ];
-        for (const [key, amount] of segments) {
-          if (!amount) continue;
-          const segment = document.createElement("i");
-          segment.className = "seg-" + key;
-          segment.style.width = max ? (amount / max) * 100 + "%" : "0%";
-          bar.append(segment);
-        }
-      }
-      row.title = `${item.eco} ${item.name} · ${count} her · ${sub}`;
+      const row = ecoRow(`${item.eco} ${item.name}`.trim(), value, sub, t, count, max);
       group.append(row);
+    }
+    wrap.append(group);
+  }
+  box.append(wrap);
+}
+
+let dbOpeningsSeq = 0;
+async function loadDbOpenings() {
+  const seq = ++dbOpeningsSeq;
+  let response;
+  try {
+    response = await chrome.runtime.sendMessage({
+      type: "analyticsOpenings",
+      speed: speedFilter !== "all" ? speedFilter : undefined,
+      limit: 80,
+    });
+  } catch (error) {
+    return; // bridge offline: session view stays usable
+  }
+  if (seq !== dbOpeningsSeq || !response?.ok) return;
+  const rows = response.data?.openings || [];
+  if (!rows.length) return;
+  const box = $("opening-list");
+  if (!box) return;
+
+  const note = document.createElement("p");
+  note.className = "opening-db-note";
+  note.textContent =
+    "Dlouhodobě z analytics.db · přetrvává po resetu session · bilance z analyzované strany";
+  box.append(note);
+
+  const wrap = document.createElement("div");
+  wrap.className = "opening-groups opening-groups--db";
+  for (const color of ["white", "black"]) {
+    const items = rows.filter((row) => row.color === color);
+    if (!items.length) continue;
+    const group = document.createElement("section");
+    group.className = "opening-group";
+    const head = document.createElement("div");
+    head.className = "opening-group-head";
+    const title = document.createElement("h3");
+    title.className = "opening-group-title";
+    title.textContent = `DB · ${color === "white" ? "bílý" : "černý"}`;
+    const meta = document.createElement("span");
+    meta.className = "opening-group-note";
+    meta.textContent = `${gameCount(items.reduce((sum, row) => sum + row.games, 0))} · ${items.length} zahájení`;
+    head.append(title, meta);
+    group.append(head);
+    const max = items.reduce((top, row) => Math.max(top, row.games), 0);
+    for (const item of items) {
+      const sub =
+        `bilance V–P–R ${item.win}–${item.loss}–${item.draw}` +
+        (item.unknown ? ` · ${item.unknown} bez výsledku` : "") +
+        (item.median_acpl !== null && item.median_acpl !== undefined
+          ? ` · medián ACPL ${num(item.median_acpl)}`
+          : " · ACPL jen s maty");
+      group.append(
+        ecoRow(
+          `${item.eco} ${item.name}`.trim(),
+          `${item.games}×`,
+          sub,
+          { win: item.win, draw: item.draw, loss: item.loss, unknown: item.unknown },
+          item.games,
+          max
+        )
+      );
     }
     wrap.append(group);
   }
@@ -1195,8 +1362,9 @@ function drawChart(data) {
 
   const byPly = new Map(plies.map((ply) => [ply.ply, ply]));
   const spacing = plotW / maxPly;
-  const r = Math.max(5, Math.min(10, spacing * 0.44));
-  const glyphSize = Math.max(7, Math.min(11, r * 1.12));
+  // No glyphs inside the markers: at chart scale they are unreadable. Colour
+  // carries severity; radius follows the chart scale so dots stay proportionate.
+  const r = Math.max(6, Math.min(12, spacing * 0.62));
   for (const p of pts) {
     const ply = byPly.get(p.ply);
     const color = CLASS_COLOR[ply?.class];
@@ -1249,20 +1417,6 @@ function drawChart(data) {
         })
       );
     }
-    const glyph = el("text", {
-      x: cx,
-      y: cy + 0.5,
-      "text-anchor": "middle",
-      "dominant-baseline": "central",
-      fill: whiteMover ? "#12171b" : color,
-      "font-family": "ui-monospace, Consolas, monospace",
-      "font-size": glyphSize,
-      "font-weight": 800,
-      "pointer-events": "none",
-      "aria-hidden": "true",
-    });
-    glyph.textContent = CLASS_GLYPH[ply.class] || "?";
-    dot.append(glyph);
     const summary =
       `${moveLabel(p.ply, ply.mover_color)} ${ply.san || ply.uci || "?"} · ` +
       `${CLASS_LABEL[ply.class]} · zahrál ${whiteMover ? "bílý" : "černý"} · ` +
@@ -1767,16 +1921,43 @@ const NV_KEYS = {
 };
 const NV_MOVE = /(\b\d{1,3}\.{1,3}\s?(?:O-O(?:-O)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)[+#]?)/g;
 
+// Resolve a narrative token such as "14... Rhe8" to a measured ply. Prefer a
+// flagged move (the story talks about errors), fall back to any timeline ply.
+function narrativeTarget(token) {
+  const m = /^(\d{1,3})(\.{1,3})\s*(.+)$/.exec(token.trim());
+  if (!m) return null;
+  const number = Number(m[1]);
+  const black = m[2].startsWith("...");
+  const ply = black ? number * 2 : number * 2 - 1;
+  const san = m[3].replace(/[+#?!]+$/, "").trim();
+  const norm = (value) => String(value || "").replace(/[+#?!]+$/, "").trim();
+  const plies = LAST_TIMELINE?.plies || [];
+  const pool = [...ALL_FLAGGED, ...plies];
+  // Also resolve "správně bylo 9... Be7": that is `best` of the same ply.
+  return (
+    pool.find((item) => Number(item.ply) === ply && norm(item.san) === san) ||
+    pool.find((item) => Number(item.ply) === ply && norm(item.best) === san) ||
+    null
+  );
+}
+
 // Text -> DOM bez innerHTML: "## Nadpis" = sekce, prázdný řádek = odstavec,
-// tahy typu "23. Nf3" se zvýrazní. Neznámý tvar vypíše jako jeden odstavec.
+// tahy typu "23. Nf3" se zvýrazní a flagované jsou klikací na board.
 function appendWithMoves(parent, text) {
   let last = 0;
   for (const m of text.matchAll(NV_MOVE)) {
     if (m.index > last) parent.append(text.slice(last, m.index));
-    const span = document.createElement("span");
-    span.className = "nv-mv";
-    span.textContent = m[0];
-    parent.append(span);
+    const target = narrativeTarget(m[0]);
+    const node = document.createElement(target ? "button" : "span");
+    node.className = "nv-mv";
+    node.textContent = m[0];
+    if (target) {
+      node.type = "button";
+      node.title = "Zobrazit tah na šachovnici";
+      node.setAttribute("aria-label", `Zobrazit tah ${m[0]} na šachovnici`);
+      node.addEventListener("click", () => select(target, { reveal: true }));
+    }
+    parent.append(node);
     last = m.index + m[0].length;
   }
   if (last < text.length) parent.append(text.slice(last));

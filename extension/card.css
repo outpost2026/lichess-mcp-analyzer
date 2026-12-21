@@ -229,9 +229,9 @@
 }
 
 .lcb-chip--inaccuracy {
-  color: #e8d188;
-  border-color: rgba(230, 199, 102, 0.32);
-  background: rgba(230, 199, 102, 0.09);
+  color: #8fd4e6;
+  border-color: rgba(102, 194, 212, 0.32);
+  background: rgba(102, 194, 212, 0.09);
 }
 
 .lcb-worst {
@@ -259,7 +259,7 @@
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: #e6c766;
+  background: #66c2d4;
   color: #15181b;
   font: 800 9px/1 ui-monospace, Consolas, monospace;
   letter-spacing: -0.04em;
