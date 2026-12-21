@@ -222,6 +222,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           [
             message.color ? `color=${encodeURIComponent(message.color)}` : "",
             DEPTH_CHOICES.includes(chosen) ? `depth=${chosen}` : "",
+            message.generate ? "generate=1" : "",
             message.refresh ? "refresh=1" : "",
           ]
             .filter(Boolean)

@@ -8,6 +8,25 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [NARRATIVE-OPTIN-N1b] - 2026-12-21
+
+N1b: oddělení zobrazení uložené narace od volání LLM providera (bridge **`0.4.2`**,
+extension **`0.4.1`**). Otevření reportu už na cache miss samo nespustí LLM.
+
+- **`bridge.py`:** `GET /games/{id}/narrative` vrací bez parametrů jen aktuální DB
+  cache nebo report fallback; při miss vrací `200` s `status=not_generated`,
+  `source=none`, `cache_hit=false`, `opt_in_required=true` a prázdným `report` bez
+  volání providera. Explicitní opt-in je `generate=1` (vygeneruje jen při miss) nebo
+  `refresh=1` (force refresh, beze změny). `generate=1` s platnou cache cache reuse.
+- **`extension/background.js` + `report.js` + `report.html`:** narrative zpráva
+  předává `generate=1`; při otevření reportu se načítá jen uložená narace. Při
+  `not_generated` UI vysvětlí, že generování odešle tahy a fakta externímu LLM, a
+  vyžádá klik na „Vygenerovat rozbor“; tlačítko „Vygenerovat znovu“ posílá
+  `refresh=1`; export `.md` je skrytý, dokud narace neexistuje.
+- **Testy:** `tests/test_bridge.py` (cache miss bez opt-in nevolá generátor,
+  `generate=1` generuje/reuse cache, stale cache a legacy report se bez opt-in jen
+  odmítnou, refresh beze změny).
+
 ## [NARRATIVE-CACHE-N1] - 2026-12-21
 
 N1: verze a identita narrativní cache (bridge **`0.4.1`**, extension beze změny

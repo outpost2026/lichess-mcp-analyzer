@@ -23,7 +23,11 @@ bridge (`scripts/bridge.py`). Funguje pro anonymní i rated hry, protože ID
 5. JSON se uloží do `data/reports/` a zároveň se stáhne do `Downloads/chess/`.
 6. Po dokončení toast/popup ukáže **ACPL + accuracy** (ne pravděpodobnost výhry)
    a kartu s verdiktem, fázemi a nejhorším tahem.
-7. *Analýza hry* otevře `report.html` — koučinkový dashboard.
+7. *Analýza hry* otevře `report.html` — koučinkový dashboard. Panel
+   *Trenérský rozbor* při otevření zobrazí jen uloženou naraci; pokud žádná
+   není, LLM se sám nezavolá a rozbor se vygeneruje až po kliknutí na
+   „Vygenerovat rozbor“ (odešle tahy a fakta hry externímu LLM providerovi).
+   „Vygenerovat znovu“ stávající rozbor vynutí přes `refresh=1`.
 
 ## Karta a analýza
 

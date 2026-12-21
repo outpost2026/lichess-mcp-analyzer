@@ -17,7 +17,7 @@ Historická provozní evidence (2026-12-20/21; není znovu změřena v auditu HE
 - Kontrola výsledku `validate_outcome_claim()` odhalila a zablokovala inverzi výsledku na partii `FtWMkUWV` (`0-1` za černého = výhra); vadná uložená narace byla v `data/analytics.db` nahrazena opravenou (1 290 znaků, 18,5 s, `provider=OpenCode Go`, `model=glm-5.3-flash`).
 - Aktuální statické/unit gates na HEAD `0cea379` (2026-12-21): pytest **679 passed / 18 deselected**, Ruff PASS a `verify_docs_trimming.py` PASS; mypy **FAIL**, jedna chyba v `narrative_v2.py:354` (`str | None` přiřazeno do `str`). Nebyl spuštěn živý browser, LLM provider ani 18 real-engine testů.
 
-Co ještě není vyřešené (otevřené, viz §7): plná provenience `best_pv_before_move` vs `played_pv_after_move` a replay PV větve, chybějící analýza soupeřových tahů, omezená sémantická validace, latence/retry budget a lidské hodnocení `rich` varianty. **N1 cache identita je hotová (bridge 0.4.1):** `narratives` ukládá contract/prompt/fact-pack variant+hash/validator, `analysis_run_id`, `engine_policy`, `depth` a `cache_identity`; legacy nebo nekonzistentní řádky i report fallback bez identity se odmítnou a narace se regeneruje.
+Co ještě není vyřešené (otevřené, viz §7): plná provenience `best_pv_before_move` vs `played_pv_after_move` a replay PV větve, chybějící analýza soupeřových tahů, omezená sémantická validace, latence/retry budget a lidské hodnocení `rich` varianty. **N1 cache identita je hotová (bridge 0.4.1):** `narratives` ukládá contract/prompt/fact-pack variant+hash/validator, `analysis_run_id`, `engine_policy`, `depth` a `cache_identity`; legacy nebo nekonzistentní řádky i report fallback bez identity se odmítnou. **N1b opt-in je hotový (bridge 0.4.2, extension 0.4.1):** cache miss bez `generate=1`/`refresh=1` vrací `not_generated` a LLM se nezavolá.
 
 ---
 
@@ -27,9 +27,12 @@ Co ještě není vyřešené (otevřené, viz §7): plná provenience `best_pv_b
 lichess.org (extension report.js)
         |  GET /games/{id}/narrative?color=...
         v
-scripts/bridge.py : generate_narrative()
-        |  1) get_narrative() z tabulky narratives (analytics.db, cache)
-        |  2) subprocess scripts/coach.py --game-id ... --color ... --mode fast
+scripts/bridge.py : GET /games/{id}/narrative?color=...&depth=...
+        |  1) get_narrative() z tabulky narratives (analytics.db, cache identita N1)
+        |  2) find_narrative() z reportu (stejná identita) -> source=cache/report
+        |  3) cache miss bez opt-inu: 200 status=not_generated, ŽÁDNÉ volání LLM
+        |  4) jen generate=1 / refresh=1 (explicitní akce) -> generate_narrative()
+        |       subprocess scripts/coach.py --game-id ... --color ... --mode fast
         |       --format detailed --out ... --quiet   (timeout 28 s < MV3 30 s)
         v
 scripts/coach.py : _load_env() ; NARRATIVE_V2=1 (default)
@@ -49,7 +52,8 @@ validace:
   3) retry jen pro tvrdá porušení, v rámci zbývajícího LLM budgetu
         v
 bridge: odmítne tvrdá porušení; soft (too_long / ungrounded_number / generic)
-        propustí; uloží (game_id, color, report, provider, model, chars, ts)
+        propustí; uloží řádek s identity (contract/prompt/fact-pack/validator,
+        analysis_run_id, engine_policy, depth, cache_identity)
 ```
 
 Klíčové soubory:
@@ -60,7 +64,7 @@ Klíčové soubory:
 | Fact pack + validátory | `src/lichess_analyzer_mcp/services/narrative_v2.py` | `build_fact_pack_v2`, `_strip_cp`, `_clean_mechanism`, `_phase_profile`, `_format_pv`, `validate_specificity`, `validate_outcome_claim`, `specificity_score`, `player_outcome` |
 | Formát | `src/lichess_analyzer_mcp/services/narrative_validator.py` | `FORMAT_FORBIDDEN` (např. `cp`, `FEN`, `ply`, `[DATA]`, `[IM]`), délka, nadpisy, ukončení |
 | Pipeline | `src/lichess_analyzer_mcp/tools/coaching_single_game.py` | `build_response`, sestavení promptu/fact packu, `_has_hard_violations`, `_contract_retry_note`, budget retry, `llm.format_valid` / `llm.format_violations`, `_llm_attempts` včetně `model` |
-| Bridge | `scripts/bridge.py` | `generate_narrative`, timeout 28 s, cache DB, kontrola tvrdých porušení, fallback `model` z `cascade_log` |
+| Bridge | `scripts/bridge.py` | `generate_narrative`, timeout 28 s, cache DB s identitou, `generate=1`/`refresh=1` opt-in, kontrola tvrdých porušení, fallback `model` z `cascade_log` |
 | Config | `.env` (ignored) | `OPENCODE_API_KEY`, `OPENCODE_GO_MODEL` (opt-in), `LLM_PROVIDER` (explicitní pin; bez něj auto OpenCode Go při klíči, jinak Pollinations), `NARRATIVE_FACT_VARIANT=rich` (opt-in) |
 
 Poznámka k autentizaci: Go vyžaduje vlastní `User-Agent` (ne generický HTTP klient) a stabilní `x-opencode-session` pro routing/prompt cache; session ID je per-proces stabilní (`ses_` + UUID). Volání s neplatným klíčem vrací 401 `Invalid credential`, bez Go nároku 403; upstream může vrátit i 503 (pozorováno 2026-12-20, po chvíli znovu 200).
@@ -225,7 +229,7 @@ Reprodukce: skript variantního běhu nebyl committed (dočasný nástroj); jeho
 | N0 | PV temporal/coordinate semantics | `engine_lines[0].pv` vzniká z `fen_before`; PV se posouvá sekvenčně, zatímco report zobrazuje `fen_before`. **Částečně opraveno:** fact pack uvádí „Motorová varianta z pozice před … (větev PV, ne odehraná pozice)“ a report nekreslí kroužek na statickou desku, jen text `(PV)`. | Zbývá: explicitní provenance `best_pv_before_move` vs `played_pv_after_move`; případný replay PV větve před overlayem. Testovat pozici i text. | P0 |
 | N1 | Cache narací a force refresh | **Vyřešeno (bridge 0.4.1):** `narratives` ukládá identitu contract/prompt/fact-pack variant+hash/validator, `analysis_run_id`, `engine_policy`, `depth` a `cache_identity`; starší DB se migrují aditivně. **Force refresh:** `refresh=1` obchází DB cache, report fallback i `generate_narrative` cache (`source=generated, cache_hit=false`; chyba = 503 bez stale fallbacku). | Stale/legacy řádky a report fallback bez aktuální identity se odmítnou a regenerují; identity nese i aditivní `llm.narrative_identity`. | P0 |
 | N1a | Perspektiva a hloubka | **Částečně opraveno:** report-file fallback filtruje barvu i depth; bridge timeline/narace přijímají `depth`, timeline cache je klíčovaná `(game_id, depth)` a extension předává depth z uložené historie. | Zbývá: sdílený `analysis_run_id` mezi exportem a reportem nebo viditelné označení rozdílných runů (export vs timeline). | P1 |
-| N1b | Opt-in narace | Otevření reportu vždy volá narrative endpoint; cache miss může spustit externí LLM, i když checkbox řídil jen exportní job. | Rozdělit načtení cached narace od generování a před novým provider voláním vyžádat explicitní akci/opt-in. | P1 |
+| N1b | Opt-in narace | **Vyřešeno (bridge 0.4.2, extension 0.4.1):** otevření reportu jen čte uloženou naraci; cache miss vrací `200 status=not_generated, source=none, opt_in_required=true` bez volání LLM. Generování je explicitní akce: `generate=1` (jen při miss) nebo `refresh=1` (force), v UI tlačítko „Vygenerovat rozbor“ / „Vygenerovat znovu“. | Testy: cache miss bez opt-in nevolá generátor; `generate=1` generuje nebo reuse cache; stale řádky a legacy report se bez opt-in odmítnou. | P1 |
 | N2 | Chybějící fakta o soupeři (E13) | Nevyužité chyby soupeře nejdou koučovat; `opponent_moves` je jen prázdný default | Rozšířit analýzu/flagování o soupeřovy tahy v rámci budgetu nebo druhý odlehčený průchod; teprve pak přidat do fact packu a promptu | P1 |
 | N3 | Sémantická validace | Validátor chytí tokeny/čísla/tahy/výsledek, ne fázovou záměnu, kauzalitu, „engine worship“; issue `FtWMkUWV` měl i chybu „všechny v zahájení“ | Atomický fact audit (inspirace FActScore/CoVe): extrahovat tvrzení a porovnat s packem; případně strukturovaný JSON draft → render; lidská rubrika na vzorku | P1 |
 | N4 | Latence / dostupnost | Historická měření GLM 13,8–18,5 s jsou blízko 25s budgetu při retry; DeepSeek 13–74 s; pozorován přechodný 503; bridge má 28s limit. | Znovu měřit p50/p95 v produkčním promptu, přidat krátký retry/backoff pro 5xx až po budget analýze; asynchronní job/SSE posuzovat zvlášť. Historická čísla nejsou aktuální benchmark. | P1 |
@@ -241,9 +245,10 @@ Reprodukce: skript variantního běhu nebyl committed (dočasný nástroj); jeho
 
 1. **Varianta narativu:** na dosavadních třech hrách není validní důkaz převahy `rich`; `specificity_score` není claim-level SNR. `base` zůstává provizorní default a `rich` opt-in, dokud nebude verifikovaný golden set a lidská rubrika. `behavioral_confidence` nekalibrovat z pouhé asociace s výsledkem partie.
 2. **DeepSeek:** ponechat jen opt-in (`OPENCODE_GO_MODEL=deepseek-v4.1-flash`); historický vzorek nestačí na nové rozhodnutí o modelu ani budgetu.
-3. **Priorita další session:** N1b explicitní LLM opt-in při cache miss; N3 atomická validace
-   a N6 eval set následují před rozšiřováním obsahu. Hotové: N0 formulační/overlay část,
-   N1 force refresh i cache identita (bridge 0.4.1) a aditivní `llm.narrative_identity`.
+3. **Priorita další session:** N3 atomická validace a N6 eval set (zlatá sada + rubrika)
+   následují před rozšiřováním obsahu. Hotové: N0 formulační/overlay část,
+   N1 force refresh i cache identita (bridge 0.4.1), N1b explicitní LLM opt-in
+   (bridge 0.4.2, extension 0.4.1) a aditivní `llm.narrative_identity`.
 4. **Kontext:** tento soubor je kanon pro LLM narativní coaching; aktuální stav je v `docs/SESSION_HANDOFF_2026-12-21.md`. Aktuální auditní snapshot je HEAD `0cea379`; přesný ledger a acceptance gates jsou v datovaném archivu `_ARCHIVE/`.
 
 **Datum auditu:** 2026-12-21. **Příští review trigger:** před změnou promptu/fact packu/validátoru, před přijetím rich jako defaultu, nebo při první nové hře, která ukáže sémantickou chybu, kterou validátor nezachytil.

@@ -8,7 +8,7 @@
 
 > **Standing goal (dev notes 2026-12-21):** vytvořit custom originální coaching a analytický nástroj pro zlepšení a pochopení šachové hry. Každá iterace zvyšuje SNR (deterministický fakt → narativ → board), ne objem dat.
 
-Verze: `0.1.0` (balíček) | Bridge **`0.4.1`** | Extension **`0.4.0`** | Stav (2026-12-21, po P0/P1 opravách, verzovacím bumpu a N1 cache identitě): **single-game pipeline [2.9]** (compact 2.9 default, detailed 1.2) + LLM narativní coaching na OpenCode Go (`glm-5.3-flash`) | Testy: **699 passed / 18 deselected** (real-engine) | mypy: **PASS** | Nástrojů: **18** | Schémata: compact 2.9 / detailed 1.2 / cross-game 1.4 / game_full 1.0
+Verze: `0.1.0` (balíček) | Bridge **`0.4.2`** | Extension **`0.4.1`** | Stav (2026-12-21, po P0/P1 opravách, verzovacím bumpu, N1 cache identitě a N1b LLM opt-inu): **single-game pipeline [2.9]** (compact 2.9 default, detailed 1.2) + LLM narativní coaching na OpenCode Go (`glm-5.3-flash`) | Testy: **700 passed / 18 deselected** (real-engine) | mypy: **PASS** | Nástrojů: **18** | Schémata: compact 2.9 / detailed 1.2 / cross-game 1.4 / game_full 1.0
 
 
 ## Proč?
@@ -213,7 +213,7 @@ engine lines, `[DATA]`/`[IM]` a bez opakování čísel z HTML dashboardu. Limit
 1 100 znaků pro Pollinations, 1 600 pro ostatní; `validate_narrative_format`
 kontroluje kontrakt a při porušení následuje jeden krátší retry.
 
-Od verze 0.3.0 (nyní bridge 0.4.1 a extension 0.4.0) je výchozí **narativ v2** (`NARRATIVE_V2=1` v
+Od verze 0.3.0 (nyní bridge 0.4.2 a extension 0.4.1) je výchozí **narativ v2** (`NARRATIVE_V2=1` v
 `scripts/coach.py`): fact pack obsahuje zlomové tahy řazené podle poklesu šance
 na výhru, mechanismus, motiv, `played_rank` a přehlédnutý mat; výstup musí
 citovat 2–4 tahy z faktů a obsahovat jeden návyk „Když …, tak …“. Limit se pro
@@ -222,14 +222,16 @@ zpět na v1. Když fact pack neobsahuje žádný tah, kontrola konkrétnosti se
 přeskočí místo vynuceného retry; když neobsahuje zlom se změnou šance >= 10 %,
 zlomový tah se nevymýšlí.
 
-Extension si narativ vyžádá přes `GET /games/{id}/narrative?color=<pov>`; pokud
-není v `data/analytics.db` ani v uloženém reportu, bridge jednorázově spustí
-`coach.py` s LLM na existující cache (bez nové analýzy) a výsledek uloží.
+Extension si narativ vyžádá přes `GET /games/{id}/narrative?color=<pov>`; výchozí
+volání vrací jen uloženou naraci z `data/analytics.db` nebo z reportu. Při cache miss
+se LLM **nezavolá** — bridge vrátí `status=not_generated` (`opt_in_required=true`);
+tlačítko „Vygenerovat rozbor“ pošle `generate=1` (jednorázově spustí `coach.py` s LLM
+na existující cache bez nové analýzy) a „Vygenerovat znovu“ posílá `refresh=1`.
 Deterministický souhrn z `--no-llm` zůstává v JSON, ale HTML zobrazuje LLM narativ.
 N1 cache identita (bridge 0.4.1): `narratives` ukládá contract/prompt/fact-pack
 variant+hash/validator verzi, `analysis_run_id`, `engine_policy` a `depth`; starý
 nebo nekonzistentní řádek (i report fallback bez identity) se odmítne a narace se
-vygeneruje znovu. `refresh=1` zůstává force refresh.
+vygeneruje znovu až po explicitním opt-inu. `refresh=1` zůstává force refresh.
 
 **Verzování bridge a extension:** každá změna `scripts/bridge.py` musí zvýšit
 `VERSION` v bridge a každá změna `extension/**` musí zvýšit `version` v

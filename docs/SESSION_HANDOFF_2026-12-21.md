@@ -4,8 +4,8 @@ status: CURRENT STATE / PŘEDÁVACÍ ARTIFACT
 repo: outpost2026/lichess-mcp-analyzer
 branch: main
 contracts: compact 2.9 | detailed 1.2 | cross-game 1.4 | game_full 1.0
-bridge_version: 0.4.1
-extension_version: 0.4.0
+bridge_version: 0.4.2
+extension_version: 0.4.1
 detector: DBCL-20261117-dev
 last_audited_head: 0cea379
 last_docs_audit: 2026-12-21
@@ -35,12 +35,12 @@ git log --oneline -6
 .\.venv\Scripts\python.exe -X utf8 scripts\verify_bridge_version.py --base origin/main
 ```
 
-Aktuální ověření po P0/P1 opravách, verzovacím bumpu a N1 cache identitě (2026-12-21,
-bridge **0.4.1**, extension **0.4.0**): pytest **699 passed / 18 deselected**, Ruff PASS,
-mypy PASS (76 souborů), `verify_docs_trimming.py` PASS, `verify_bridge_version.py` PASS.
-Engine testy (`-m real_engine`), živý browser a živý LLM provider nebyly spuštěny.
-Historie auditu HEAD `0cea379` (679 passed, mypy FAIL na `narrative_v2.py:354`) je
-v datovaném ledgeru v `_ARCHIVE/`.
+Aktuální ověření po P0/P1 opravách, verzovacím bumpu, N1 cache identitě a N1b LLM
+opt-inu (2026-12-21, bridge **0.4.2**, extension **0.4.1**): pytest **700 passed /
+18 deselected**, Ruff PASS, mypy PASS (76 souborů), `verify_docs_trimming.py` PASS,
+`verify_bridge_version.py` PASS. Engine testy (`-m real_engine`), živý browser a živý
+LLM provider nebyly spuštěny. Historie auditu HEAD `0cea379` (679 passed, mypy FAIL
+na `narrative_v2.py:354`) je v datovaném ledgeru v `_ARCHIVE/`.
 
 **Implementováno v P0/P1 iteraci (commit `9c7f38d`):**
 - `narrative_v2.py`: PV popis `Motorová varianta z pozice před … (větev PV, ne odehraná pozice)`;
@@ -73,6 +73,18 @@ v datovaném ledgeru v `_ARCHIVE/`.
 - `coaching_single_game.py`: detailed `llm.narrative_identity` je aditivní provenience.
 - Testy: migrace, roundtrip identity, stale cache, variant switch, report fallback,
   uložení identity z generátoru (`699 passed / 18 deselected`).
+
+**Implementováno v N1b iteraci (bridge `0.4.2`, extension `0.4.1`):**
+- `bridge.py`: `GET /games/{id}/narrative` bez parametrů jen čte aktuální DB cache nebo
+  report fallback; při miss vrací `200 status=not_generated, source=none, cache_hit=false,
+  opt_in_required=true` a provider se nezavolá. Explicitní opt-in je `generate=1`
+  (generuje jen při miss, platnou cache reuse) nebo `refresh=1` (force refresh).
+- `extension/background.js` + `report.js` + `report.html`: narrative zpráva předává
+  `generate=1`; otevření reportu načítá jen uloženou naraci. Při `not_generated` UI
+  vysvětlí externí LLM volání a vyžádá klik na „Vygenerovat rozbor“; „Vygenerovat znovu“
+  posílá `refresh=1`; export `.md` je skrytý, dokud narace neexistuje.
+- Testy: cache miss bez opt-in nevolá generátor; `generate=1` generuje/reuse cache;
+  stale DB řádek i legacy report se bez opt-in jen odmítnou (`700 passed / 18 deselected`).
 
 ## 1. Co je nového od 2026-11-19 (LLM narativní coaching)
 
@@ -135,7 +147,7 @@ Plný kánon, postmortem chyb a rešerše: **`docs/05_LLM_NARRATIVE_COACHING.md`
 Klíčový kód: `src/lichess_analyzer_mcp/services/llm_client.py` (OpenCode Go, kaskáda),
 `src/lichess_analyzer_mcp/services/narrative_v2.py` (fact pack v2, validátory, kontrakt identita),
 `src/lichess_analyzer_mcp/tools/coaching_single_game.py` (build_response, retry budget),
-`scripts/bridge.py` (narrative endpoint, timeout 28 s, cache), `scripts/analytics_db.py`
+`scripts/bridge.py` (narrative endpoint, `generate=1`/`refresh=1` opt-in, timeout 28 s, cache), `scripts/analytics_db.py`
 (narrative cache identita), `scripts/coach.py` (CLI vstup), `scripts/verify_docs_trimming.py` (docs gate).
 Testy: `tests/test_narrative_v2.py`, `tests/test_llm_pipeline_fix.py`, `tests/test_bridge.py`,
 `tests/test_prompt_d10.py`.
@@ -144,11 +156,13 @@ Testy: `tests/test_narrative_v2.py`, `tests/test_llm_pipeline_fix.py`, `tests/te
 
 Detail a acceptance kritéria jsou v `docs/05_LLM_NARRATIVE_COACHING.md` §7:
 
-1. **P0 PV semantics + N1 cache (N1 hotovo):** formulace PV a overlay `piece_reads`
-   jsou opravené; `refresh=1` je skutečný force refresh s testem; N1 cache identita
-   (prompt/fact-pack/validator/analysis run/engine policy/depth) je implementovaná
-   a stale řádky se odmítají. Zbývá: plné oddělení
-   `best_pv_before_move` vs `played_pv_after_move` v provenanci a případný replay PV větve.
+1. **P0 PV semantics + N1/N1b cache a opt-in (N1 i N1b hotovo):** formulace PV a overlay
+   `piece_reads` jsou opravené; `refresh=1` je skutečný force refresh s testem; N1 cache
+   identita (prompt/fact-pack/validator/analysis run/engine policy/depth) je implementovaná
+   a stale řádky se odmítají; N1b odděluje čtení cache od generování (cache miss bez
+   `generate=1`/`refresh=1` LLM nevolá, UI vyžádá klik „Vygenerovat rozbor“). Zbývá: plné
+   oddělení `best_pv_before_move` vs `played_pv_after_move` v provenanci, případný replay
+   PV větve a sdílený `analysis_run_id` mezi exportem a reportem (N1a).
    Detail a acceptance gates jsou v datovaném auditním ledgeru v `_ARCHIVE/`.
 2. **N4 (P1) Latence a 5xx:** GLM 13,8–18,5 s je těsně pod 25s budgetem při retry; DeepSeek
    13–74 s; pozorován přechodný HTTP 503. Měřit p50/p95, přidat krátký backoff pro 5xx, zvážit
@@ -172,8 +186,9 @@ Detail a acceptance kritéria jsou v `docs/05_LLM_NARRATIVE_COACHING.md` §7:
   verzi/provenance; validátor kontroluje formát/tahy/čísla/výsledek jen částečně.
 - Po implementaci: filtr barvy/depth a předávání depth jsou opraveny včetně testů; force
   refresh je uzavřený; N1 cache identity je uzavřená (verzovaný kontrakt + analysis run,
-  legacy řádky se odmítají); otevření reportu stále může na cache miss zavolat LLM (N1b open);
-  sémantická validace (N3) zůstává otevřená.
+  legacy řádky se odmítají); N1b LLM opt-in je uzavřený (otevření reportu na cache miss
+  jen vrátí `not_generated`, generování je explicitní `generate=1`/`refresh=1`); sémantická
+  validace (N3) a sdílený `analysis_run_id` export/report (N1a) zůstávají otevřené.
 - `piece_reads` dokumentace byla chybná: compact serializer vybírá až tři eligible flagy,
   každý s až dvěma reads; game_full pole je aditivní. Viz opravený runtime guide.
 - Master `_github` working tree obsahuje mimo tento subrepo nesouvisející změny. Nedotýkat se

@@ -661,6 +661,17 @@ migrují aditivně. DB cache i report fallback bez aktuální identity se odmít
 a narace se vygeneruje znovu; `refresh=1` zůstává force refresh. Detailed výstup
 nově nese aditivní `llm.narrative_identity`.
 
+### 13.16 v0.4.2 / ext 0.4.1 - N1b LLM opt-in při cache miss (2026-12-21)
+
+Bridge **`0.4.2`**, extension **`0.4.1`**: otevření reportu jen zobrazí uloženou
+naraci (DB cache nebo report se stejnou identitou). Při cache miss bridge vrátí
+`200 status=not_generated, source=none, cache_hit=false, opt_in_required=true`
+a LLM providera nezavolá. Generování je výslovná akce uživatele: `generate=1`
+(vygeneruje jen při miss, platnou cache reuse) nebo `refresh=1` (force refresh);
+v UI tlačítko „Vygenerovat rozbor“, resp. „Vygenerovat znovu“, s vysvětlením, že
+klik odešle tahy a fakta hry externímu LLM. Export `.md` je skrytý, dokud narace
+neexistuje.
+
 ## 14. Zdroje
 
 - Chrome native messaging — registr, per-OS cesty, 1MB limit, `allowed_origins`:

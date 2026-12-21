@@ -810,8 +810,43 @@ def test_narrative_endpoint(bridge):
     assert body["report"] == "[DATA] Test narrative"
     assert body["provider"] == "Pollinations"
 
-    status, _, _ = call(bridge["base"], "/games/zzzzzzzz/narrative", token=TOKEN)
+    # A cache miss without explicit opt-in must not call the provider (N1b).
+    status, body, _ = call(bridge["base"], "/games/zzzzzzzz/narrative", token=TOKEN)
+    assert status == 200
+    assert body["status"] == "not_generated"
+    assert body["source"] == "none"
+    assert body["cache_hit"] is False
+    assert body["opt_in_required"] is True
+    assert body["report"] == ""
+    # An explicit refresh is an opt-in and reports the generation failure.
+    status, body, _ = call(bridge["base"], "/games/zzzzzzzz/narrative?refresh=1", token=TOKEN)
     assert status == 503
+    assert body["error"] == "narrative_unavailable"
+
+
+def test_narrative_cache_miss_without_opt_in_does_not_call_provider(bridge, monkeypatch):
+    name = "single_game_abcd1234_20261211_130000.json"
+    doc = _payload("abcd1234", "black", False)
+    doc["detailed"]["report"] = "# Coaching Report (deterministický souhrn)"
+    doc["detailed"]["llm"] = {"status": "degraded", "provider": "deterministic"}
+    with open(os.path.join(str(bridge["dir"]), name), "w", encoding="utf-8") as fh:
+        json.dump(doc, fh)
+
+    calls: list[str] = []
+
+    def fake_generate(reports_dir, db_path, game_id, color, **kwargs):
+        calls.append(color)
+        raise AssertionError("cache miss without opt-in must not call the LLM")
+
+    monkeypatch.setattr(bridge_module, "generate_narrative", fake_generate)
+    status, body, _ = call(bridge["base"], "/games/abcd1234/narrative?color=black", token=TOKEN)
+    assert status == 200
+    assert body["status"] == "not_generated"
+    assert body["opt_in_required"] is True
+    assert body["report"] == ""
+    assert body["color"] == "black"
+    assert body["depth"] == 14
+    assert calls == []
 
 
 def test_narrative_endpoint_generates_when_only_deterministic(bridge, monkeypatch):
@@ -836,7 +871,9 @@ def test_narrative_endpoint_generates_when_only_deterministic(bridge, monkeypatc
             "cache_hit": False,
         },
     )
-    status, body, _ = call(bridge["base"], "/games/abcd1234/narrative?color=black", token=TOKEN)
+    status, body, _ = call(
+        bridge["base"], "/games/abcd1234/narrative?color=black&generate=1", token=TOKEN
+    )
     assert status == 200
     assert body["provider"] == "Pollinations"
     assert body["source"] == "generated"
@@ -933,14 +970,14 @@ def test_narrative_fallback_respects_color_and_depth(bridge, monkeypatch):
     assert seen == []
 
     status, black_body, _ = call(
-        bridge["base"], f"/games/abcd1234/narrative?color=black&depth=14&token={TOKEN}"
+        bridge["base"], f"/games/abcd1234/narrative?color=black&depth=14&generate=1&token={TOKEN}"
     )
     assert status == 200
     assert black_body["report"] == "## Co se stalo\nČerný narativ."
     assert seen == [{"color": "black", "depth": 14}]
 
     status, _, _ = call(
-        bridge["base"], f"/games/abcd1234/narrative?color=white&depth=16&token={TOKEN}"
+        bridge["base"], f"/games/abcd1234/narrative?color=white&depth=16&generate=1&token={TOKEN}"
     )
     assert status == 200
     assert seen[-1] == {"color": "white", "depth": 16}
@@ -1030,8 +1067,18 @@ def test_narrative_endpoint_rejects_stale_db_cache_and_regenerates(bridge, monke
         }
 
     monkeypatch.setattr(bridge_module, "generate_narrative", fake_generate)
+    # A stale DB row is never served; without opt-in it only reports the miss.
     status, body, _ = call(
         bridge["base"], f"/games/abcd1234/narrative?color=white&depth=14&token={TOKEN}"
+    )
+    assert status == 200
+    assert body["status"] == "not_generated"
+    assert body["source"] == "none"
+    assert calls == []
+    # Explicit opt-in regenerates and replaces the stale row.
+    status, body, _ = call(
+        bridge["base"],
+        f"/games/abcd1234/narrative?color=white&depth=14&generate=1&token={TOKEN}",
     )
     assert status == 200
     assert body["source"] == "generated"
@@ -1062,6 +1109,15 @@ def test_narrative_endpoint_serves_current_db_cache_without_generator(bridge, mo
     assert body["source"] == "cache"
     assert body["cache_hit"] is True
     assert body["report"] == "## Current cached narrative"
+
+    # Opting in to generation still reuses a current cached narrative.
+    status, body, _ = call(
+        bridge["base"],
+        f"/games/abcd1234/narrative?color=white&depth=14&generate=1&token={TOKEN}",
+    )
+    assert status == 200
+    assert body["source"] == "cache"
+    assert body["cache_hit"] is True
 
 
 def test_narrative_fact_pack_variant_change_invalidates_cache(bridge, monkeypatch):
@@ -1096,6 +1152,13 @@ def test_narrative_fact_pack_variant_change_invalidates_cache(bridge, monkeypatc
         bridge["base"], f"/games/abcd1234/narrative?color=white&depth=14&token={TOKEN}"
     )
     assert status == 200
+    assert body["status"] == "not_generated"
+    assert calls == []
+    status, body, _ = call(
+        bridge["base"],
+        f"/games/abcd1234/narrative?color=white&depth=14&generate=1&token={TOKEN}",
+    )
+    assert status == 200
     assert body["source"] == "generated"
     assert calls == ["white"]
 
@@ -1124,8 +1187,17 @@ def test_narrative_report_fallback_rejects_unversioned_stale_report(bridge, monk
         }
 
     monkeypatch.setattr(bridge_module, "generate_narrative", fake_generate)
+    # An unversioned legacy report is stale: no server-side LLM call on open.
     status, body, _ = call(
         bridge["base"], f"/games/abcd1234/narrative?color=white&depth=14&token={TOKEN}"
+    )
+    assert status == 200
+    assert body["status"] == "not_generated"
+    assert calls == []
+    # The explicit opt-in generates a fresh narrative.
+    status, body, _ = call(
+        bridge["base"],
+        f"/games/abcd1234/narrative?color=white&depth=14&generate=1&token={TOKEN}",
     )
     assert status == 200
     assert body["source"] == "generated"

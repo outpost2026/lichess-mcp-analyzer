@@ -66,7 +66,7 @@ TOKEN_PATH = os.path.join(DATA_DIR, "bridge_token")
 COACH = os.path.join(ROOT, "scripts", "coach_single.py")
 COACH_FULL = os.path.join(ROOT, "scripts", "coach.py")
 
-VERSION = "0.4.1"
+VERSION = "0.4.2"
 NARRATIVE_TIMEOUT_S = 28.0  # MV3 fetch ceiling is 30 s
 NARRATIVE_COLORS = ("white", "black")
 GAME_ID_RE = re.compile(r"^[A-Za-z0-9]{8}$")
@@ -1223,6 +1223,10 @@ class BridgeHandler(BaseHTTPRequestHandler):
             preferred = str(color).lower()
             chosen = narrative_color(self.server.reports_dir, game_id, preferred)
             refresh = (query.get("refresh") or ["0"])[0] in ("1", "true", "True")
+            # N1b: `generate=1` is the explicit opt-in to call the LLM provider
+            # when no current cached narrative exists. Without it (or refresh=1)
+            # a cache/report miss is answered without any provider request.
+            generate = (query.get("generate") or ["0"])[0] in ("1", "true", "True")
             depth_raw = (query.get("depth") or ["14"])[0]
             try:
                 depth = int(depth_raw)
@@ -1252,6 +1256,28 @@ class BridgeHandler(BaseHTTPRequestHandler):
                         "",
                     ):
                         narrative = existing
+                if narrative is None and not refresh and not generate:
+                    # Cached display only: never incur an LLM request without
+                    # the user's explicit opt-in/action (N1b).
+                    self._json(
+                        200,
+                        {
+                            "game_id": game_id,
+                            "color": chosen,
+                            "depth": depth,
+                            "status": "not_generated",
+                            "source": "none",
+                            "cache_hit": False,
+                            "report": "",
+                            "chars": 0,
+                            "opt_in_required": True,
+                            "detail": (
+                                "No current cached narrative for this analysis contract; "
+                                "request generate=1 (or refresh=1) to call the LLM provider."
+                            ),
+                        },
+                    )
+                    return
                 if narrative is None:
                     try:
                         narrative = generate_narrative(

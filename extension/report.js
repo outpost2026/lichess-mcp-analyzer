@@ -2051,10 +2051,15 @@ function narrativeNote(box, className, text) {
   box.append(note);
 }
 
-async function loadNarrative(id, refresh = false) {
+async function loadNarrative(id, mode = "cached") {
+  // mode: "cached"   -> show stored/report narrative only, never call an LLM;
+  //       "generate" -> user opted in: generate when no cached narrative exists;
+  //       "refresh"  -> user opted in: force regeneration.
   if (!id) return;
   const box = $("narrative-text");
   const retry = $("narrative-retry");
+  const exportBtn = $("narrative-export");
+  const optedIn = mode === "generate" || mode === "refresh";
   $("narrative").hidden = false;
   $("narrative-meta").textContent = "";
   box.textContent = "";
@@ -2065,30 +2070,51 @@ async function loadNarrative(id, refresh = false) {
     box.append(skel);
   }
   retry.disabled = true;
-  retry.onclick = () => loadNarrative(id, true);
+  retry.textContent = "Vygenerovat rozbor";
+  retry.onclick = () => loadNarrative(id, "generate");
+  exportBtn.hidden = true;
   try {
     const response = await chrome.runtime.sendMessage({
       type: "narrative",
       gameId: id,
       color: POV,
       depth: GAME_DEPTH || undefined,
-      refresh: refresh || undefined,
+      generate: optedIn || undefined,
+      refresh: mode === "refresh" || undefined,
     });
-    if (!response?.ok || !response.data?.report) {
+    const data = response?.data;
+    if (response?.ok && data?.status === "not_generated" && !data.report) {
+      // Cache miss: no LLM request was made. Generation needs another click.
+      narrativeNote(
+        box,
+        "nv-empty",
+        "Rozbor zatím není vygenerovaný ani uložený. Tlačítko „Vygenerovat rozbor“ odešle tahy a fakta hry externímu LLM providerovi."
+      );
+      retry.textContent = "Vygenerovat rozbor";
+      retry.onclick = () => loadNarrative(id, "generate");
+      return;
+    }
+    if (!response?.ok || !data?.report) {
       narrativeNote(
         box,
         "nv-empty",
         "Rozbor teď není dostupný (LLM provider neodpověděl). Data a grafy níže zůstávají platné — zkus „Vygenerovat znovu“."
       );
+      if (optedIn) {
+        retry.textContent = "Vygenerovat znovu";
+        retry.onclick = () => loadNarrative(id, mode === "refresh" ? "refresh" : "generate");
+      }
       return;
     }
-    const data = response.data;
     renderNarrative(box, data.report);
     $("narrative-meta").textContent =
       `${data.provider || "neznámý provider"} · ${data.chars || 0} znaků` +
       (data.status ? ` · ${data.status}` : "") +
       (data.source === "generated" ? " · nově vygenerováno" : "");
-    $("narrative-export").onclick = () => {
+    retry.textContent = "Vygenerovat znovu";
+    retry.onclick = () => loadNarrative(id, "refresh");
+    exportBtn.hidden = false;
+    exportBtn.onclick = () => {
       const blob = new Blob([data.report], { type: "text/markdown;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
