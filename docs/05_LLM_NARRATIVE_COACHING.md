@@ -252,3 +252,22 @@ Reprodukce: skript variantního běhu nebyl committed (dočasný nástroj); jeho
 4. **Kontext:** tento soubor je kanon pro LLM narativní coaching; aktuální stav je v `docs/SESSION_HANDOFF_2026-12-21.md`. Aktuální auditní snapshot je HEAD `0cea379`; přesný ledger a acceptance gates jsou v datovaném archivu `_ARCHIVE/`.
 
 **Datum auditu:** 2026-12-21. **Příští review trigger:** před změnou promptu/fact packu/validátoru, před přijetím rich jako defaultu, nebo při první nové hře, která ukáže sémantickou chybu, kterou validátor nezachytil.
+
+## 9. Vstup pro LLM naraci a úrovně rozboru (rozhodnutí, 2026-12-21)
+
+- **Zdroj faktů:** kanonický zůstává existující deterministický JSON analytiky
+  (compact 2.9 / detailed 1.2 / game_full 1.0); nevzniká další plnohodnotný report.
+- **Co dostává LLM:** `build_fact_pack_v2()` je verzovaná deterministická projekce
+  (výsledek pro hráče, profil fází, zlomové/decisive tahy, motivy, PV větev, chyby
+  podle fází, hypotézy vzorců), nikoli raw compact/detailed (obsahují `cp`, `ply`,
+  FEN, engine lines a labely, které prompt/validátor zakazují a tříští pozornost).
+  Variantu a hash už nese `cache_identity`.
+- **Agregát hotových narací** není faktický zdroj jedné partie (stale, neověřitelný
+  proti aktuálnímu runu, riziko opisování starých chyb); případně jen opt-in kontext
+  pro dlouhodobé vzorce s vlastní proveniencí.
+- **Doporučení:** strojově čitelný `narrative_factpack` (typovaná tvrzení + claim ID
+  + odkaz na vstupní pole) jako čistá derived projekce téhož fakt packu pro N3;
+  ne nový perzistovaný formát. Pro úroveň rozboru držet výchozí krátký `compact`
+  (1 600 znaků, 1 LLM pass do 28 s) a `deep` (full semantic assessment) řešit až
+  jako samostatný opt-in tier (vlastní prompt/validátor/verze, klíč cache `level`,
+  delší výstup → async job/SSE mimo 28s limit bridge).

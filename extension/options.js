@@ -7,6 +7,8 @@ const DEFAULTS = {
   defaultLlm: false,
   autoAnalyze: false,
   defaultDepth: 14,
+  jsonDir: LcbDownloads.DEFAULT_DIR,
+  mdDir: LcbDownloads.DEFAULT_DIR,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -25,6 +27,8 @@ async function load() {
   $("llm").checked = Boolean(stored.defaultLlm);
   $("auto").checked = Boolean(stored.autoAnalyze);
   $("depth").value = String(stored.defaultDepth || 14);
+  $("json-dir").value = LcbDownloads.normalizeDir(stored.jsonDir);
+  $("md-dir").value = LcbDownloads.normalizeDir(stored.mdDir);
 }
 
 async function save() {
@@ -34,6 +38,22 @@ async function save() {
     setStatus("Port musí být celé číslo 1024–65535.", "error");
     return;
   }
+  const jsonDir = LcbDownloads.cleanDir($("json-dir").value);
+  if (jsonDir === null) {
+    setStatus(
+      "Složka pro JSON reporty musí být relativní cesta ve Stahování (bez .., absolutních cest a znaků <>:\"|?*).",
+      "error"
+    );
+    return;
+  }
+  const mdDir = LcbDownloads.cleanDir($("md-dir").value);
+  if (mdDir === null) {
+    setStatus(
+      "Složka pro MD reporty musí být relativní cesta ve Stahování (bez .., absolutních cest a znaků <>:\"|?*).",
+      "error"
+    );
+    return;
+  }
   await chrome.storage.local.set({
     bridgeToken: token,
     bridgePort: port,
@@ -41,6 +61,8 @@ async function save() {
     defaultLlm: $("llm").checked,
     autoAnalyze: $("auto").checked,
     defaultDepth: Number($("depth").value),
+    jsonDir: jsonDir || LcbDownloads.DEFAULT_DIR,
+    mdDir: mdDir || LcbDownloads.DEFAULT_DIR,
   });
   setStatus("Uloženo.", "ok");
 }

@@ -1,5 +1,6 @@
 // Service worker: the only place that knows the bridge token.
 // It never touches the DOM; the content script never touches the network.
+importScripts("downloads.js");
 
 const DEFAULTS = {
   bridgePort: 8765,
@@ -8,6 +9,8 @@ const DEFAULTS = {
   defaultLlm: false,
   autoAnalyze: false,
   defaultDepth: 14,
+  jsonDir: LcbDownloads.DEFAULT_DIR,
+  mdDir: LcbDownloads.DEFAULT_DIR,
 };
 
 async function settings() {
@@ -44,12 +47,17 @@ async function api(path, init = {}) {
 }
 
 async function ensureDownload(file) {
-  const key = `downloaded:${file}`;
+  const { bridgePort, jsonDir } = await settings();
+  const filename = LcbDownloads.joinPath(jsonDir, file);
+  // Default folder keeps the legacy key, so already downloaded reports stay deduped.
+  const key =
+    filename === `${LcbDownloads.DEFAULT_DIR}/${file}`
+      ? `downloaded:${file}`
+      : `downloaded:${filename}`;
   const seen = await chrome.storage.local.get(key);
   if (seen[key]) {
     return false;
   }
-  const { bridgePort } = await settings();
   const ticket = await api("/files/ticket", {
     method: "POST",
     body: JSON.stringify({ file }),
@@ -60,7 +68,7 @@ async function ensureDownload(file) {
   // Mark only after the download was accepted; a failed call must be retryable.
   await chrome.downloads.download({
     url,
-    filename: `chess/${file}`,
+    filename,
     conflictAction: "uniquify",
     saveAs: false,
   });

@@ -2051,6 +2051,48 @@ function narrativeNote(box, className, text) {
   box.append(note);
 }
 
+function narrativeFingerprint(text) {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `${(hash >>> 0).toString(16)}:${text.length}`;
+}
+
+// LLM narrative reports are always saved to the configured MD folder; identical
+// content already saved to the same path is not downloaded again unless forced.
+async function saveNarrativeMd(id, data, force = false) {
+  if (!chrome.downloads?.download) {
+    throw new Error("API chrome.downloads není dostupné");
+  }
+  const stored = await chrome.storage.local.get({ mdDir: LcbDownloads.DEFAULT_DIR });
+  const dir = LcbDownloads.normalizeDir(stored.mdDir);
+  const color = data.color || POV || "white";
+  const depth = Number(data.depth || GAME_DEPTH || 14);
+  const path = `${dir}/analyza_${id}_${color}_d${depth}.md`;
+  const fingerprint = narrativeFingerprint(data.report);
+  const key = `narrativeMd:${id}:${color}:${depth}`;
+  const previous = (await chrome.storage.local.get(key))[key];
+  if (!force && previous && previous.path === path && previous.fingerprint === fingerprint) {
+    return { saved: false, path };
+  }
+  const blob = new Blob([data.report], { type: "text/markdown;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  try {
+    await chrome.downloads.download({
+      url,
+      filename: path,
+      conflictAction: "overwrite",
+      saveAs: false,
+    });
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+  await chrome.storage.local.set({ [key]: { path, fingerprint, ts: Date.now() } });
+  return { saved: true, path };
+}
+
 async function loadNarrative(id, mode = "cached") {
   // mode: "cached"   -> show stored/report narrative only, never call an LLM;
   //       "generate" -> user opted in: generate when no cached narrative exists;
@@ -2107,21 +2149,27 @@ async function loadNarrative(id, mode = "cached") {
       return;
     }
     renderNarrative(box, data.report);
-    $("narrative-meta").textContent =
+    let metaText =
       `${data.provider || "neznámý provider"} · ${data.chars || 0} znaků` +
       (data.status ? ` · ${data.status}` : "") +
       (data.source === "generated" ? " · nově vygenerováno" : "");
+    try {
+      const saved = await saveNarrativeMd(id, data);
+      metaText += ` · MD: ${saved.path}` + (saved.saved ? "" : " (již uloženo)");
+    } catch (error) {
+      metaText += " · MD se nepodařilo automaticky uložit";
+    }
+    $("narrative-meta").textContent = metaText;
     retry.textContent = "Vygenerovat znovu";
     retry.onclick = () => loadNarrative(id, "refresh");
     exportBtn.hidden = false;
-    exportBtn.onclick = () => {
-      const blob = new Blob([data.report], { type: "text/markdown;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `analýza_${id}.md`;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    exportBtn.onclick = async () => {
+      try {
+        await saveNarrativeMd(id, data, true);
+        $("narrative-meta").textContent = metaText + " · uloženo ručně";
+      } catch (error) {
+        $("narrative-meta").textContent = metaText + " · ruční uložení selhalo";
+      }
     };
   } catch (error) {
     narrativeNote(box, "nv-empty", "Rozbor se nepodařilo načíst: " + (error?.message || "bez odpovědi"));

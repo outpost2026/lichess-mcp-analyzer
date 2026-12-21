@@ -672,6 +672,14 @@ v UI tlačítko „Vygenerovat rozbor“, resp. „Vygenerovat znovu“, s vysv�
 klik odešle tahy a fakta hry externímu LLM. Export `.md` je skrytý, dokud narace
 neexistuje.
 
+### 13.17 ext v0.4.2 - složky reportů a auto-save LLM rozboru (2026-12-21)
+
+Extension **`0.4.2`** (bridge beze změny `0.4.2`): `downloads.js` sanitizuje relativní
+složku ve Stahování (`chess` výchozí). Nastavení přidává `jsonDir` a `mdDir`; JSON
+reporty se stahují do `jsonDir` (dedupe podle cesty). LLM rozbor se po načtení vždy
+automaticky uloží do `mdDir` jako `analyza_<id>_<barva>_d<hloubka>.md` (`overwrite`,
+identický obsah se neopakuje; „Uložit .md“ vynutí uložení) a meta řádek ukáže cestu.
+
 ## 14. Zdroje
 
 - Chrome native messaging — registr, per-OS cesty, 1MB limit, `allowed_origins`:

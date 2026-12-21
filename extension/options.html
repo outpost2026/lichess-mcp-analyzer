@@ -133,6 +133,12 @@
         <option value="20">20 — experimentální</option>
       </select>
 
+      <label for="json-dir">Složka pro JSON reporty (relativně ve Stahování)</label>
+      <input id="json-dir" type="text" autocomplete="off" spellcheck="false" placeholder="chess" />
+
+      <label for="md-dir">Složka pro MD reporty LLM rozboru (relativně ve Stahování)</label>
+      <input id="md-dir" type="text" autocomplete="off" spellcheck="false" placeholder="chess" />
+
       <div class="inline">
         <input id="llm" type="checkbox" />
         <label for="llm" style="margin: 0">Ve výchozím stavu zapnout LLM narativ</label>
@@ -150,6 +156,7 @@
 
       <div id="status"></div>
     </main>
+    <script src="downloads.js"></script>
     <script src="options.js"></script>
   </body>
 </html>

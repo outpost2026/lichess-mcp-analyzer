@@ -8,6 +8,26 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [EXT-DOWNLOAD-DIRS] - 2026-12-21
+
+Extension **`0.4.2`** (bridge beze změny `0.4.2`): volitelné složky pro ukládání
+reportů a automatické ukládání LLM rozboru.
+
+- **`extension/downloads.js`** (nový sdílený helper): sanitizace relativní složky
+  ve Stahování (`chess` výchozí, bez `..`, absolutních cest, drive písmen a znaků
+  `<>:"|?*`).
+- **`options.html` + `options.js`:** nové volby `jsonDir` (JSON reporty, výchozí
+  `chess`) a `mdDir` (MD reporty LLM rozboru, výchozí `chess`) v
+  `chrome.storage.local`; validace cesty před uložením.
+- **`background.js`:** `ensureDownload()` ukládá JSON reporty do `jsonDir`
+  (dedupe klíč `downloaded:<soubor>` pro výchozí `chess`, jinak `downloaded:<složka>/<soubor>`).
+- **`report.js` + `report.html`:** LLM rozbor se po načtení vždy automaticky uloží
+  do `mdDir` jako `analyza_<id>_<barva>_d<hloubka>.md` (`overwrite`); identický
+  obsah na stejné cestě se neukládá znovu, tlačítko „Uložit .md“ uložení vynutí.
+  Meta řádek zobrazí cestu k MD.
+- **Testy:** `tests/test_extension_downloads.py` (Node test sanitizeru, syntaxe
+  všech extension skriptů, zapojení voleb a auto-save).
+
 ## [NARRATIVE-OPTIN-N1b] - 2026-12-21
 
 N1b: oddělení zobrazení uložené narace od volání LLM providera (bridge **`0.4.2`**,

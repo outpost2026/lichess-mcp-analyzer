@@ -5,7 +5,7 @@ repo: outpost2026/lichess-mcp-analyzer
 branch: main
 contracts: compact 2.9 | detailed 1.2 | cross-game 1.4 | game_full 1.0
 bridge_version: 0.4.2
-extension_version: 0.4.1
+extension_version: 0.4.2
 detector: DBCL-20261117-dev
 last_audited_head: 0cea379
 last_docs_audit: 2026-12-21
@@ -35,12 +35,13 @@ git log --oneline -6
 .\.venv\Scripts\python.exe -X utf8 scripts\verify_bridge_version.py --base origin/main
 ```
 
-Aktuální ověření po P0/P1 opravách, verzovacím bumpu, N1 cache identitě a N1b LLM
-opt-inu (2026-12-21, bridge **0.4.2**, extension **0.4.1**): pytest **700 passed /
-18 deselected**, Ruff PASS, mypy PASS (76 souborů), `verify_docs_trimming.py` PASS,
-`verify_bridge_version.py` PASS. Engine testy (`-m real_engine`), živý browser a živý
-LLM provider nebyly spuštěny. Historie auditu HEAD `0cea379` (679 passed, mypy FAIL
-na `narrative_v2.py:354`) je v datovaném ledgeru v `_ARCHIVE/`.
+Aktuální ověření po P0/P1 opravách, verzovacím bumpu, N1 cache identitě, N1b LLM
+opt-inu a extension složkách reportů (2026-12-21, bridge **0.4.2**, extension
+**0.4.2**): pytest **703 passed / 18 deselected**, Ruff PASS, mypy PASS (76 souborů),
+`verify_docs_trimming.py` PASS, `verify_bridge_version.py` PASS. Engine testy
+(`-m real_engine`), živý browser a živý LLM provider nebyly spuštěny. Historie auditu
+HEAD `0cea379` (679 passed, mypy FAIL na `narrative_v2.py:354`) je v datovaném ledgeru
+v `_ARCHIVE/`.
 
 **Implementováno v P0/P1 iteraci (commit `9c7f38d`):**
 - `narrative_v2.py`: PV popis `Motorová varianta z pozice před … (větev PV, ne odehraná pozice)`;
@@ -85,6 +86,15 @@ na `narrative_v2.py:354`) je v datovaném ledgeru v `_ARCHIVE/`.
   posílá `refresh=1`; export `.md` je skrytý, dokud narace neexistuje.
 - Testy: cache miss bez opt-in nevolá generátor; `generate=1` generuje/reuse cache;
   stale DB řádek i legacy report se bez opt-in jen odmítnou (`700 passed / 18 deselected`).
+
+**Implementováno v extension `0.4.2`:**
+- `extension/downloads.js`: sdílený sanitizer relativní složky ve Stahování (bez `..`,
+  absolutních cest a neplatných znaků; výchozí `chess`).
+- `options.html/js`: volby `jsonDir` a `mdDir` v `chrome.storage.local`; `background.js`
+  stahuje JSON reporty do `jsonDir`, `report.js` po načtení vždy automaticky uloží LLM
+  rozbor `.md` do `mdDir` (`analyza_<id>_<barva>_d<hloubka>.md`, overwrite, identický
+  obsah se neopakuje; „Uložit .md“ vynutí uložení) a cestu ukáže v meta řádku.
+- Testy: `tests/test_extension_downloads.py` (sanitizer, syntaxe skriptů, zapojení).
 
 ## 1. Co je nového od 2026-11-19 (LLM narativní coaching)
 
