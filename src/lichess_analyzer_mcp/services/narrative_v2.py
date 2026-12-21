@@ -16,11 +16,24 @@ Pure python, no engine/chess imports. Additive: v1 is untouched.
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import re
 from collections import Counter
 from typing import Any, Iterable
 
 HEADINGS = ("## Co se stalo", "## Klíčový moment", "## Co se povedlo", "## Do další hry")
+
+# Versioned narrative contract (N1 cache identity). Bump a component whenever
+# its contract changes; prompt/fact-pack hashes below also catch content edits
+# that forget the manual bump, so an old DB cache row can never masquerade as
+# current output. These constants cover the v2 contract used in production.
+NARRATIVE_CONTRACT_VERSION = "v2"
+NARRATIVE_PROMPT_VERSION = "2.4"
+NARRATIVE_FACT_PACK_VERSION = "2.4"
+NARRATIVE_VALIDATOR_VERSION = "2.4"
+_RICH_VARIANTS = frozenset({"rich", "pv", "rich_pv"})
 
 PHASE_CS = {"opening": "zahájení", "middlegame": "střední hra", "endgame": "koncovka"}
 CLASS_CS = {"blunder": "hrubá chyba", "mistake": "chyba", "inaccuracy": "nepřesnost"}
@@ -430,6 +443,90 @@ def build_prompt_v2(fact_pack: str, char_limit: int = 1600, retry_note: str = ""
     # overrun otherwise triggers a second full (and slow) LLM call.
     soft_limit = max(400, int(char_limit) - 120)
     return PROMPT_V2.format(fact_pack=fact_pack, char_limit=soft_limit, retry_note=retry_note)
+
+
+# ------------------------------------------------------- contract identity
+NARRATIVE_IDENTITY_KEYS = (
+    "contract",
+    "prompt_version",
+    "prompt_hash",
+    "fact_pack_version",
+    "fact_pack_variant",
+    "fact_pack_hash",
+    "validator_version",
+)
+
+
+def fact_pack_variant(environ: dict[str, str] | None = None) -> str:
+    """Resolve the fact-pack variant (`base` default, `rich` opt-in)."""
+    raw = (environ if environ is not None else os.environ).get("NARRATIVE_FACT_VARIANT", "")
+    return "rich" if raw.strip().lower() in _RICH_VARIANTS else "base"
+
+
+def _short_sha(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def _contract_source_hash() -> str:
+    """Hash narrative_v2 source so forgotten manual bumps still invalidate."""
+    try:
+        with open(__file__, "rb") as fh:
+            return hashlib.sha256(fh.read()).hexdigest()[:16]
+    except OSError:
+        return _short_sha(
+            "\n".join(
+                (
+                    NARRATIVE_CONTRACT_VERSION,
+                    NARRATIVE_PROMPT_VERSION,
+                    NARRATIVE_FACT_PACK_VERSION,
+                    NARRATIVE_VALIDATOR_VERSION,
+                )
+            )
+        )
+
+
+def narrative_contract_identity(
+    *,
+    use_v2: bool | None = None,
+    variant: str | None = None,
+) -> dict[str, str]:
+    """Identity of the prompt/fact-pack/validator contract used for a narrative.
+
+    `use_v2=None` follows the deployed default (`NARRATIVE_V2=0` is the kill
+    switch); callers inside the pipeline pass the branch they actually ran.
+    """
+    if use_v2 is None:
+        use_v2 = os.environ.get("NARRATIVE_V2", "1") != "0"
+    resolved_variant = variant if variant in ("base", "rich") else fact_pack_variant()
+    if not use_v2:
+        return {
+            "contract": "v1",
+            "prompt_version": "1",
+            "prompt_hash": _short_sha("v1:prompt"),
+            "fact_pack_version": "1",
+            "fact_pack_variant": "base",
+            "fact_pack_hash": _short_sha("v1:fact_pack"),
+            "validator_version": "1",
+        }
+    prompt_hash = _short_sha(NARRATIVE_SYSTEM_PROMPT_V2 + "\n" + PROMPT_V2)
+    source_hash = _contract_source_hash()
+    return {
+        "contract": NARRATIVE_CONTRACT_VERSION,
+        "prompt_version": NARRATIVE_PROMPT_VERSION,
+        "prompt_hash": prompt_hash,
+        "fact_pack_version": NARRATIVE_FACT_PACK_VERSION,
+        "fact_pack_variant": resolved_variant,
+        "fact_pack_hash": _short_sha(
+            f"{NARRATIVE_FACT_PACK_VERSION}:{resolved_variant}:{source_hash}"
+        ),
+        "validator_version": NARRATIVE_VALIDATOR_VERSION,
+    }
+
+
+def narrative_identity_hash(identity: dict[str, Any]) -> str:
+    """Stable short fingerprint of the full identity field set."""
+    blob = json.dumps(identity, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
 
 
 # ---------------------------------------------------------------- validation

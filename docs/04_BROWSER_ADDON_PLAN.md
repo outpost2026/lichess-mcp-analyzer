@@ -648,9 +648,18 @@ z DB (`60f598b`), `piece_reads` chip `(PV)` bez overlaye na statické desce
 (`0cea379`, `9c7f38d`), depth plumbing timeline/narace (`9c7f38d`), analytické
 endpointy a force refresh bridge. Minor bump bez změny schémat.
 
-**Gate:** `scripts/verify_bridge_version.py --base origin/main` — každá změna
+**Gate:** `scripts/verify_bridge_version.py --base origin/main` - každá změna
 `scripts/bridge.py` nebo `extension/**` musí bumpnout odpovídající verzi a uvést
 ji v `CHANGELOG.md`; bez `--base` kontroluje necommitnuté změny proti `HEAD`.
+
+### 13.15 v0.4.1 - N1 identita narrativní cache (2026-12-21)
+
+Bridge **`0.4.1`** (extension beze změny `0.4.0`): `narratives` v `analytics.db`
+ukládá verzovanou identitu (contract/prompt/fact-pack variant+hash/validator,
+`analysis_run_id`, `engine_policy`, `depth`, `cache_identity`); starší DB se
+migrují aditivně. DB cache i report fallback bez aktuální identity se odmítnou
+a narace se vygeneruje znovu; `refresh=1` zůstává force refresh. Detailed výstup
+nově nese aditivní `llm.narrative_identity`.
 
 ## 14. Zdroje
 

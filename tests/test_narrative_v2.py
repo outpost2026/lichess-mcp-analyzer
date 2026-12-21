@@ -1,7 +1,10 @@
 from lichess_analyzer_mcp.services.narrative_v2 import (
     build_fact_pack_v2,
     build_prompt_v2,
+    fact_pack_variant,
     grounding_ready,
+    narrative_contract_identity,
+    narrative_identity_hash,
     player_outcome,
     specificity_score,
     validate_outcome_claim,
@@ -221,6 +224,31 @@ def test_rich_fact_pack_adds_grounded_pv_lines():
     assert "Pokračování nejlepšího tahu" not in base
     assert "Pokračování nejlepšího tahu: 23. Qd2 23... Nf3 24. Qd6" in rich
     assert "Po zahrání: 23... Nf3 24. Qe4" in rich
+
+
+def test_narrative_contract_identity_tracks_steps_and_variant():
+    base = narrative_contract_identity(use_v2=True, variant="base")
+    rich = narrative_contract_identity(use_v2=True, variant="rich")
+    legacy = narrative_contract_identity(use_v2=False)
+    assert base["contract"] == "v2"
+    assert rich["contract"] == "v2"
+    for key in (
+        "contract",
+        "prompt_version",
+        "prompt_hash",
+        "fact_pack_version",
+        "validator_version",
+    ):
+        assert base[key] == rich[key]
+    assert base["fact_pack_variant"] == "base"
+    assert rich["fact_pack_variant"] == "rich"
+    assert base["fact_pack_hash"] != rich["fact_pack_hash"]
+    assert legacy["contract"] == "v1"
+    assert narrative_identity_hash(base) == narrative_identity_hash(dict(base))
+    assert narrative_identity_hash(base) != narrative_identity_hash(rich)
+    assert fact_pack_variant({"NARRATIVE_FACT_VARIANT": "rich"}) == "rich"
+    assert fact_pack_variant({"NARRATIVE_FACT_VARIANT": "pj"}) == "base"
+    assert fact_pack_variant({}) == "base"
 
 
 def test_outcome_inversion_guard_catches_ftwmk_issue():

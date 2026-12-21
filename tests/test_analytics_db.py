@@ -7,9 +7,13 @@ import sqlite3
 
 from scripts.analytics_db import (
     game_detail,
+    get_narrative,
     ingest_report,
+    narrative_identity_hash,
+    narrative_identity_matches,
     opening_summary,
     phase_summary,
+    put_narrative,
     rebuild,
     recent_games,
     summary,
@@ -258,3 +262,85 @@ def test_rebuild_skips_non_compact_reports(tmp_path):
     assert counts["skipped"] == 1
     assert counts["games"] == 1
     assert counts == rebuild(str(reports), db)
+
+
+def _narrative_identity(**overrides):
+    identity = {
+        "contract": "v2",
+        "prompt_version": "2.4",
+        "prompt_hash": "a" * 16,
+        "fact_pack_version": "2.4",
+        "fact_pack_variant": "base",
+        "fact_pack_hash": "b" * 16,
+        "validator_version": "2.4",
+        "analysis_run_id": "134de57d58c889ad",
+        "engine_policy": "d14n150k_h128_live",
+        "depth": 14,
+    }
+    identity.update(overrides)
+    return identity
+
+
+def test_narrative_identity_roundtrip_and_stale_matching(tmp_path):
+    db = str(tmp_path / "analytics.db")
+    identity = _narrative_identity()
+    entry = put_narrative(
+        db, "abcd1234", "white", "## text", "OpenCode Go", "glm", identity=identity
+    )
+    assert entry["cache_identity"] == narrative_identity_hash(identity)
+    cached = get_narrative(db, "abcd1234", "white")
+    assert cached is not None
+    assert cached["prompt_version"] == "2.4"
+    assert cached["fact_pack_variant"] == "base"
+    assert cached["analysis_run_id"] == "134de57d58c889ad"
+    assert cached["depth"] == 14
+    assert narrative_identity_matches(cached, identity)
+    for key, value in (
+        ("prompt_version", "2.3"),
+        ("fact_pack_variant", "rich"),
+        ("validator_version", "2.3"),
+        ("analysis_run_id", "0000000000000000"),
+        ("engine_policy", "d16n400k_h128_live"),
+        ("depth", 16),
+    ):
+        expected = _narrative_identity(**{key: value})
+        assert not narrative_identity_matches(cached, expected), key
+    tampered_identity = dict(cached, cache_identity="0" * 16)
+    assert not narrative_identity_matches(tampered_identity, identity)
+    missing_field = dict(cached, prompt_version=None)
+    assert not narrative_identity_matches(missing_field, identity)
+    # A caller may omit engine_policy when no report file exists; the stored
+    # row still has to carry a non-empty value and a valid fingerprint.
+    partial_expected = {k: v for k, v in identity.items() if k != "engine_policy"}
+    assert narrative_identity_matches(cached, partial_expected)
+
+
+def test_legacy_narratives_table_is_migrated_additively(tmp_path):
+    db = str(tmp_path / "analytics.db")
+    with sqlite3.connect(db) as conn:
+        conn.execute(
+            """CREATE TABLE narratives (
+               game_id TEXT NOT NULL, color TEXT NOT NULL, report TEXT NOT NULL,
+               provider TEXT, model TEXT, chars INTEGER NOT NULL, ts INTEGER NOT NULL,
+               PRIMARY KEY (game_id, color))"""
+        )
+        conn.execute(
+            "INSERT INTO narratives VALUES (?,?,?,?,?,?,?)",
+            ("abcd1234", "white", "legacy text", "Pollinations", "old", 11, 1),
+        )
+    legacy = get_narrative(db, "abcd1234", "white")
+    assert legacy is not None and legacy["report"] == "legacy text"
+    assert legacy["prompt_version"] is None
+    assert legacy["cache_identity"] is None
+    assert not narrative_identity_matches(legacy, _narrative_identity())
+    with sqlite3.connect(db) as conn:
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(narratives)")}
+    assert {
+        "prompt_version",
+        "fact_pack_variant",
+        "validator_version",
+        "analysis_run_id",
+        "engine_policy",
+        "depth",
+        "cache_identity",
+    } <= cols

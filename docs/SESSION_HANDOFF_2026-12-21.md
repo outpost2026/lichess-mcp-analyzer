@@ -4,7 +4,7 @@ status: CURRENT STATE / PŘEDÁVACÍ ARTIFACT
 repo: outpost2026/lichess-mcp-analyzer
 branch: main
 contracts: compact 2.9 | detailed 1.2 | cross-game 1.4 | game_full 1.0
-bridge_version: 0.4.0
+bridge_version: 0.4.1
 extension_version: 0.4.0
 detector: DBCL-20261117-dev
 last_audited_head: 0cea379
@@ -35,12 +35,12 @@ git log --oneline -6
 .\.venv\Scripts\python.exe -X utf8 scripts\verify_bridge_version.py --base origin/main
 ```
 
-Aktuální ověření po P0/P1 opravách a verzovacím bumpu (2026-12-21, bridge **0.4.0**,
-extension **0.4.0**): pytest **691 passed / 18 deselected**, Ruff PASS, mypy PASS
-(76 souborů), `verify_docs_trimming.py` PASS, `verify_bridge_version.py` PASS. Engine
-testy (`-m real_engine`), živý browser a živý LLM provider nebyly spuštěny. Historie
-auditu HEAD `0cea379` (679 passed, mypy FAIL na `narrative_v2.py:354`) je v datovaném
-ledgeru v `_ARCHIVE/`.
+Aktuální ověření po P0/P1 opravách, verzovacím bumpu a N1 cache identitě (2026-12-21,
+bridge **0.4.1**, extension **0.4.0**): pytest **699 passed / 18 deselected**, Ruff PASS,
+mypy PASS (76 souborů), `verify_docs_trimming.py` PASS, `verify_bridge_version.py` PASS.
+Engine testy (`-m real_engine`), živý browser a živý LLM provider nebyly spuštěny.
+Historie auditu HEAD `0cea379` (679 passed, mypy FAIL na `narrative_v2.py:354`) je
+v datovaném ledgeru v `_ARCHIVE/`.
 
 **Implementováno v P0/P1 iteraci (commit `9c7f38d`):**
 - `narrative_v2.py`: PV popis `Motorová varianta z pozice před … (větev PV, ne odehraná pozice)`;
@@ -55,9 +55,24 @@ ledgeru v `_ARCHIVE/`.
   i narace, takže obě používají stejný depth.
 - Testy: `tests/test_bridge.py` (force refresh, refresh failure, color/depth fallback,
   depth cache, strict bool), `tests/test_narrative_v2.py` (PV formulace).
-- Verzovací bump (necommitnuto): bridge `0.3.4` -> `0.4.0`, extension `0.3.0` -> `0.4.0`,
+- Verzovací bump (commit `2e53615`): bridge `0.3.4` -> `0.4.0`, extension `0.3.0` -> `0.4.0`,
   nový gate `scripts/verify_bridge_version.py` + testy `tests/test_verify_bridge_version.py`
   a pravidlo v §6 (každá změna bridge/extension = bump verze + CHANGELOG).
+
+**Implementováno v N1 iteraci (bridge `0.4.1`):**
+- `narrative_v2.py`: verzovaný kontrakt (`NARRATIVE_CONTRACT_VERSION`/prompt/fact-pack/
+  validator verze), `fact_pack_variant()` (`base`/`rich`) a `narrative_contract_identity()`
+  (prompt hash, fact-pack variant/hash včetně zdrojového hashe, validator verze).
+- `analytics_db.py`: aditivní sloupce `narratives` (`prompt_version`, `prompt_hash`,
+  `fact_pack_version`, `fact_pack_variant`, `fact_pack_hash`, `validator_version`,
+  `analysis_run_id`, `engine_policy`, `depth`, `cache_identity`), migrace starších DB,
+  `narrative_identity_matches()` odmítne legacy/neúplné/nekonzistentní řádky.
+- `bridge.py`: generátor ukládá identitu (analysis run, engine policy, depth, kontrakt);
+  DB cache i report fallback se ověřují proti aktuálnímu kontraktu a deterministickému
+  `run_id`; staré/odmítnuté se regenerují, `refresh=1` zůstává force refresh.
+- `coaching_single_game.py`: detailed `llm.narrative_identity` je aditivní provenience.
+- Testy: migrace, roundtrip identity, stale cache, variant switch, report fallback,
+  uložení identity z generátoru (`699 passed / 18 deselected`).
 
 ## 1. Co je nového od 2026-11-19 (LLM narativní coaching)
 
@@ -118,10 +133,10 @@ Plný kánon, postmortem chyb a rešerše: **`docs/05_LLM_NARRATIVE_COACHING.md`
 | `_ARCHIVE/` | Historické artefakty před trimmingem; není aktivní navigace |
 
 Klíčový kód: `src/lichess_analyzer_mcp/services/llm_client.py` (OpenCode Go, kaskáda),
-`src/lichess_analyzer_mcp/services/narrative_v2.py` (fact pack v2, validátory),
+`src/lichess_analyzer_mcp/services/narrative_v2.py` (fact pack v2, validátory, kontrakt identita),
 `src/lichess_analyzer_mcp/tools/coaching_single_game.py` (build_response, retry budget),
-`scripts/bridge.py` (narrative endpoint, timeout 28 s, cache),
-`scripts/coach.py` (CLI vstup), `scripts/verify_docs_trimming.py` (docs gate).
+`scripts/bridge.py` (narrative endpoint, timeout 28 s, cache), `scripts/analytics_db.py`
+(narrative cache identita), `scripts/coach.py` (CLI vstup), `scripts/verify_docs_trimming.py` (docs gate).
 Testy: `tests/test_narrative_v2.py`, `tests/test_llm_pipeline_fix.py`, `tests/test_bridge.py`,
 `tests/test_prompt_d10.py`.
 
@@ -129,9 +144,10 @@ Testy: `tests/test_narrative_v2.py`, `tests/test_llm_pipeline_fix.py`, `tests/te
 
 Detail a acceptance kritéria jsou v `docs/05_LLM_NARRATIVE_COACHING.md` §7:
 
-1. **P0 PV semantics + N1 cache (částečně hotovo):** formulace PV a overlay `piece_reads`
-   jsou opravené; `refresh=1` je skutečný force refresh s testem. Zbývá: narrative cache
-   identita/verze (prompt/fact-pack/validator/analysis run), plné oddělení
+1. **P0 PV semantics + N1 cache (N1 hotovo):** formulace PV a overlay `piece_reads`
+   jsou opravené; `refresh=1` je skutečný force refresh s testem; N1 cache identita
+   (prompt/fact-pack/validator/analysis run/engine policy/depth) je implementovaná
+   a stale řádky se odmítají. Zbývá: plné oddělení
    `best_pv_before_move` vs `played_pv_after_move` v provenanci a případný replay PV větve.
    Detail a acceptance gates jsou v datovaném auditním ledgeru v `_ARCHIVE/`.
 2. **N4 (P1) Latence a 5xx:** GLM 13,8–18,5 s je těsně pod 25s budgetem při retry; DeepSeek
@@ -155,8 +171,9 @@ Detail a acceptance kritéria jsou v `docs/05_LLM_NARRATIVE_COACHING.md` §7:
   do timeline/narrative CLI; otevření reportu může spustit LLM; narrative cache postrádá
   verzi/provenance; validátor kontroluje formát/tahy/čísla/výsledek jen částečně.
 - Po implementaci: filtr barvy/depth a předávání depth jsou opraveny včetně testů; force
-  refresh je uzavřený; otevření reportu stále může na cache miss zavolat LLM (N1b open);
-  cache identity (N1) a sémantická validace (N3) zůstávají otevřené.
+  refresh je uzavřený; N1 cache identity je uzavřená (verzovaný kontrakt + analysis run,
+  legacy řádky se odmítají); otevření reportu stále může na cache miss zavolat LLM (N1b open);
+  sémantická validace (N3) zůstává otevřená.
 - `piece_reads` dokumentace byla chybná: compact serializer vybírá až tři eligible flagy,
   každý s až dvěma reads; game_full pole je aditivní. Viz opravený runtime guide.
 - Master `_github` working tree obsahuje mimo tento subrepo nesouvisející změny. Nedotýkat se

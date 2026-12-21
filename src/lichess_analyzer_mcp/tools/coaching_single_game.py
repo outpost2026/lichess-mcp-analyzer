@@ -47,7 +47,9 @@ from lichess_analyzer_mcp.services.narrative_v2 import (
     NARRATIVE_SYSTEM_PROMPT_V2,
     build_fact_pack_v2,
     build_prompt_v2,
+    fact_pack_variant,
     grounding_ready,
+    narrative_contract_identity,
     validate_outcome_claim,
     validate_specificity,
 )
@@ -694,6 +696,8 @@ async def build_response(
         drill_seed = f"před {first['label']} zkontrolovat {(first.get('best') or 'nejlepší tah')}"
 
     use_v2 = os.environ.get("NARRATIVE_V2", "") == "1"
+    fact_variant = fact_pack_variant()
+    narrative_identity = narrative_contract_identity(use_v2=use_v2, variant=fact_variant)
     # v2 needs four grounded sections plus an if-then habit; 1100 is too tight
     # for Pollinations. The v1 default is unchanged when NARRATIVE_V2 is unset.
     char_limit_default = 1600 if use_v2 or PINNED_PROVIDER.lower() != "pollinations" else 1100
@@ -767,8 +771,7 @@ async def build_response(
                 "pattern_coverage": pattern_coverage,
             },
             flagged,
-            include_pv=os.environ.get("NARRATIVE_FACT_VARIANT", "").strip().lower()
-            in {"rich", "pv", "rich_pv"},
+            include_pv=fact_variant == "rich",
         )
         narrative_system = NARRATIVE_SYSTEM_PROMPT_V2
     prompt = _make_prompt(char_limit)
@@ -1022,6 +1025,7 @@ async def build_response(
             "tokens": tokens,
             "format_valid": not format_violations,
             "format_violations": format_violations,
+            "narrative_identity": narrative_identity,
         },
         "report": report_text,
         "report_meta": {

@@ -8,6 +8,32 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [NARRATIVE-CACHE-N1] - 2026-12-21
+
+N1: verze a identita narrativní cache (bridge **`0.4.1`**, extension beze změny
+`0.4.0`). Staré řádky v `analytics.db` bez identity se už nepoužijí jako aktuální
+narace; report fallback bez identity se odmítne a narace se vygeneruje znovu.
+
+- **`narrative_v2.py`:** verzované kontrakty `NARRATIVE_CONTRACT_VERSION`,
+  `NARRATIVE_PROMPT_VERSION`, `NARRATIVE_FACT_PACK_VERSION`,
+  `NARRATIVE_VALIDATOR_VERSION`, `fact_pack_variant()` a
+  `narrative_contract_identity()` (prompt hash, fact-pack variant/hash včetně
+  zdrojového hashe modulu, validator verze).
+- **`analytics_db.py`:** aditivní sloupce tabulky `narratives` (`contract`,
+  `prompt_version`, `prompt_hash`, `fact_pack_version`, `fact_pack_variant`,
+  `fact_pack_hash`, `validator_version`, `analysis_run_id`, `engine_policy`,
+  `depth`, `cache_identity`), idempotentní migrace starších DB,
+  `narrative_identity_matches()` odmítne staré/neúplné nebo nekonzistentní řádky.
+- **`bridge.py`:** `generate_narrative()` ukládá identitu z výstupu (analysis
+  `run_id`, engine policy, depth, kontrakt); cache i report fallback se ověřují
+  proti aktuálnímu kontraktu a deterministickému `run_id` pro `--mode fast`,
+  jinak se regenerují. `refresh=1` zůstává force refresh.
+- **`coaching_single_game.py`:** detailed `llm.narrative_identity` je aditivní
+  provenanční pole (schema 1.2 beze změny).
+- Testy: `tests/test_analytics_db.py`, `tests/test_narrative_v2.py`,
+  `tests/test_bridge.py` (migrace, roundtrip identity, stale cache, variant
+  switch, report fallback, uložení identity z generátoru).
+
 ## [VERSIONING] - 2026-12-21
 
 Skokový bump po vícenásobných nezávislých iteracích: **Bridge `0.4.0`**

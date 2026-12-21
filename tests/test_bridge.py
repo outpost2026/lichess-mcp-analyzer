@@ -20,6 +20,9 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from scripts import bridge as bridge_module  # noqa: E402
+from lichess_analyzer_mcp.services.narrative_v2 import (  # noqa: E402
+    narrative_contract_identity,
+)
 from scripts.bridge import (  # noqa: E402  (sys.path must be set first)
     BridgeServer,
     JobStore,
@@ -91,6 +94,7 @@ def _block(game_id, color, llm):
             "engine": {"depth": 14, "hash_mb": 64, "threads": 4},
             "timings": {"engine_timeouts": 0},
             "analysis": {
+                "run_id": "134de57d58c889ad",
                 "evaluation_errors": 0,
                 "phase_stats": {
                     "opening": {"acpl": 10.0, "move_count": 10, "flagged": 5},
@@ -793,7 +797,11 @@ def test_narrative_endpoint(bridge):
     name = "single_game_abcd1234_20261211_120000.json"
     doc = _payload("abcd1234", "white", True)
     doc["detailed"]["report"] = "[DATA] Test narrative"
-    doc["detailed"]["llm"] = {"status": "ok", "provider": "Pollinations"}
+    doc["detailed"]["llm"] = {
+        "status": "ok",
+        "provider": "Pollinations",
+        "narrative_identity": narrative_contract_identity(),
+    }
     with open(os.path.join(str(bridge["dir"]), name), "w", encoding="utf-8") as fh:
         json.dump(doc, fh)
 
@@ -889,7 +897,11 @@ def test_narrative_fallback_respects_color_and_depth(bridge, monkeypatch):
     name = "single_game_abcd1234_20261211_160000.json"
     white = _block("abcd1234", "white", True)
     white["detailed"]["report"] = "[DATA] White POV narrative"
-    white["detailed"]["llm"] = {"status": "ok", "provider": "Pollinations"}
+    white["detailed"]["llm"] = {
+        "status": "ok",
+        "provider": "Pollinations",
+        "narrative_identity": narrative_contract_identity(),
+    }
     black = _block("abcd1234", "black", False)
     black["detailed"]["report"] = "# deterministický souhrn"
     black["detailed"]["llm"] = {"status": "degraded", "provider": "deterministic"}
@@ -982,3 +994,193 @@ def test_depth_validation_and_job(bridge):
     )
     assert status == 202
     assert wait_done(bridge["base"], created["job_id"])["state"] == "done"
+
+
+def _cache_identity(directory, game_id, color="white", depth=14):
+    identity = bridge_module._expected_narrative_identity(directory, game_id, color, depth)
+    identity["engine_policy"] = "d14n150k_h64_live"
+    return identity
+
+
+def test_narrative_endpoint_rejects_stale_db_cache_and_regenerates(bridge, monkeypatch):
+    stale = _cache_identity(bridge["dir"], "abcd1234")
+    stale["prompt_version"] = "0.0-stale"
+    bridge_module.put_narrative(
+        os.path.join(bridge["dir"], "analytics.db"),
+        "abcd1234",
+        "white",
+        "## Stale cached narrative",
+        "Pollinations",
+        "old",
+        identity=stale,
+    )
+    calls: list[dict] = []
+
+    def fake_generate(reports_dir, db_path, game_id, color, *, force=False, depth=None):
+        calls.append({"color": color, "force": force, "depth": depth})
+        return {
+            "game_id": game_id,
+            "color": color,
+            "report": "## Co se stalo\nFresh narrative.",
+            "provider": "OpenCode Go",
+            "chars": 35,
+            "status": "ok",
+            "source": "generated",
+            "cache_hit": False,
+        }
+
+    monkeypatch.setattr(bridge_module, "generate_narrative", fake_generate)
+    status, body, _ = call(
+        bridge["base"], f"/games/abcd1234/narrative?color=white&depth=14&token={TOKEN}"
+    )
+    assert status == 200
+    assert body["source"] == "generated"
+    assert body["cache_hit"] is False
+    assert calls == [{"color": "white", "force": False, "depth": 14}]
+
+
+def test_narrative_endpoint_serves_current_db_cache_without_generator(bridge, monkeypatch):
+    identity = _cache_identity(bridge["dir"], "abcd1234")
+    bridge_module.put_narrative(
+        os.path.join(bridge["dir"], "analytics.db"),
+        "abcd1234",
+        "white",
+        "## Current cached narrative",
+        "OpenCode Go",
+        "glm-5.3-flash",
+        identity=identity,
+    )
+
+    def boom(*args, **kwargs):
+        raise AssertionError("current cache must not call the generator")
+
+    monkeypatch.setattr(bridge_module, "generate_narrative", boom)
+    status, body, _ = call(
+        bridge["base"], f"/games/abcd1234/narrative?color=white&depth=14&token={TOKEN}"
+    )
+    assert status == 200
+    assert body["source"] == "cache"
+    assert body["cache_hit"] is True
+    assert body["report"] == "## Current cached narrative"
+
+
+def test_narrative_fact_pack_variant_change_invalidates_cache(bridge, monkeypatch):
+    identity = _cache_identity(bridge["dir"], "abcd1234")
+    bridge_module.put_narrative(
+        os.path.join(bridge["dir"], "analytics.db"),
+        "abcd1234",
+        "white",
+        "## Base variant cache",
+        "OpenCode Go",
+        "glm-5.3-flash",
+        identity=identity,
+    )
+    monkeypatch.setenv("NARRATIVE_FACT_VARIANT", "rich")
+    calls: list[str] = []
+
+    def fake_generate(reports_dir, db_path, game_id, color, *, force=False, depth=None):
+        calls.append(color)
+        return {
+            "game_id": game_id,
+            "color": color,
+            "report": "## Co se stalo\nRich variant narrative.",
+            "provider": "OpenCode Go",
+            "chars": 36,
+            "status": "ok",
+            "source": "generated",
+            "cache_hit": False,
+        }
+
+    monkeypatch.setattr(bridge_module, "generate_narrative", fake_generate)
+    status, body, _ = call(
+        bridge["base"], f"/games/abcd1234/narrative?color=white&depth=14&token={TOKEN}"
+    )
+    assert status == 200
+    assert body["source"] == "generated"
+    assert calls == ["white"]
+
+
+def test_narrative_report_fallback_rejects_unversioned_stale_report(bridge, monkeypatch):
+    name = "single_game_abcd1234_20261211_170000.json"
+    doc = _payload("abcd1234", "white", True)
+    doc["detailed"]["report"] = "[DATA] Legacy unversioned narrative"
+    doc["detailed"]["llm"] = {"status": "ok", "provider": "Pollinations"}
+    with open(os.path.join(str(bridge["dir"]), name), "w", encoding="utf-8") as fh:
+        json.dump(doc, fh)
+
+    calls: list[str] = []
+
+    def fake_generate(reports_dir, db_path, game_id, color, *, force=False, depth=None):
+        calls.append(color)
+        return {
+            "game_id": game_id,
+            "color": color,
+            "report": "## Co se stalo\nCurrent narrative.",
+            "provider": "OpenCode Go",
+            "chars": 35,
+            "status": "ok",
+            "source": "generated",
+            "cache_hit": False,
+        }
+
+    monkeypatch.setattr(bridge_module, "generate_narrative", fake_generate)
+    status, body, _ = call(
+        bridge["base"], f"/games/abcd1234/narrative?color=white&depth=14&token={TOKEN}"
+    )
+    assert status == 200
+    assert body["source"] == "generated"
+    assert calls == ["white"]
+
+
+def test_generate_narrative_persists_identity_and_reuses_current_cache(tmp_path, monkeypatch):
+    contract = narrative_contract_identity()
+    doc = {
+        "schema_version": "1.2",
+        "game_id": "abcd1234",
+        "color": "white",
+        "depth": 14,
+        "engine": {"depth": 14},
+        "analysis": {
+            "run_id": "134de57d58c889ad",
+            "eval_provenance": {"eval_source": {"stockfish_d14_n150000_h128_live": 3}},
+        },
+        "llm": {
+            "status": "ok",
+            "provider": "OpenCode Go",
+            "format_valid": True,
+            "format_violations": [],
+            "attempts": [{"model": "glm-5.3-flash"}],
+            "narrative_identity": contract,
+        },
+        "report": "## Co se stalo\nObsah.",
+    }
+    counter = {"calls": 0}
+
+    class _Done:
+        returncode = 0
+        stderr = ""
+
+    def fake_run(cmd, **kwargs):
+        counter["calls"] += 1
+        out_path = cmd[cmd.index("--out") + 1]
+        with open(out_path, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh)
+        return _Done()
+
+    monkeypatch.setattr(bridge_module.subprocess, "run", fake_run)
+    db = str(tmp_path / "analytics.db")
+    reports = str(tmp_path / "reports")
+    os.makedirs(reports, exist_ok=True)
+    first = bridge_module.generate_narrative(reports, db, "abcd1234", "white", depth=14)
+    assert first["source"] == "generated"
+    assert first["analysis_run_id"] == "134de57d58c889ad"
+    assert first["engine_policy"] == "d14n150k_h128_live"
+    assert first["depth"] == 14
+    assert first["fact_pack_variant"] == contract["fact_pack_variant"]
+    assert first["prompt_version"] == contract["prompt_version"]
+    assert first["validator_version"] == contract["validator_version"]
+    assert first["cache_identity"]
+    second = bridge_module.generate_narrative(reports, db, "abcd1234", "white", depth=14)
+    assert second["source"] == "cache"
+    assert second["cache_hit"] is True
+    assert counter["calls"] == 1

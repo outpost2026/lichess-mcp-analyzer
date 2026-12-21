@@ -14,6 +14,7 @@ a 7-row catalog). Per-move evaluations, PVs and prompts stay in the JSON/cache.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -21,6 +22,7 @@ import sqlite3
 import statistics
 import sys
 import time
+from collections.abc import Mapping
 from glob import glob
 from typing import Any
 
@@ -111,9 +113,35 @@ CREATE TABLE IF NOT EXISTS narratives (
     model TEXT,
     chars INTEGER NOT NULL,
     ts INTEGER NOT NULL,
+    contract TEXT,
+    prompt_version TEXT,
+    prompt_hash TEXT,
+    fact_pack_version TEXT,
+    fact_pack_variant TEXT,
+    fact_pack_hash TEXT,
+    validator_version TEXT,
+    analysis_run_id TEXT,
+    engine_policy TEXT,
+    depth INTEGER,
+    cache_identity TEXT,
     PRIMARY KEY (game_id, color)
 );
 """
+
+# N1: the narrative cache is only reusable for the exact contract and analysis
+# policy that produced it. These columns are additive (ALTER TABLE on older DBs).
+NARRATIVE_IDENTITY_COLUMNS = (
+    "contract",
+    "prompt_version",
+    "prompt_hash",
+    "fact_pack_version",
+    "fact_pack_variant",
+    "fact_pack_hash",
+    "validator_version",
+    "analysis_run_id",
+    "engine_policy",
+    "depth",
+)
 
 
 def _ensure_columns(conn: sqlite3.Connection, table: str, columns: dict[str, str]) -> None:
@@ -147,6 +175,15 @@ def _connect(db_path: str) -> sqlite3.Connection:
         {"move": "TEXT", "best": "TEXT", "phase": "TEXT", "mate_role": "TEXT"},
     )
     _ensure_columns(conn, "patterns", {"freq": "INTEGER", "plies": "TEXT"})
+    _ensure_columns(
+        conn,
+        "narratives",
+        {
+            **{name: "TEXT" for name in NARRATIVE_IDENTITY_COLUMNS if name != "depth"},
+            "depth": "INTEGER",
+            "cache_identity": "TEXT",
+        },
+    )
     return conn
 
 
@@ -443,11 +480,36 @@ def recent_games(db_path: str, limit: int = 20) -> list[dict[str, Any]]:
         ]
 
 
+def narrative_identity_hash(identity: Mapping[str, Any]) -> str:
+    """Canonical fingerprint of the N1 narrative cache identity fields."""
+    fields = {name: identity.get(name) for name in NARRATIVE_IDENTITY_COLUMNS}
+    blob = json.dumps(fields, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
+
+
+def narrative_identity_matches(entry: Mapping[str, Any], expected: Mapping[str, Any]) -> bool:
+    """True only when a cached row was produced by the current contract/run.
+
+    Legacy rows (NULL identity columns) are stale by definition. `expected` may
+    omit `engine_policy` when no report file is available to derive it, but the
+    stored row must still carry a non-empty value and a matching fingerprint.
+    """
+    stored = {name: entry.get(name) for name in NARRATIVE_IDENTITY_COLUMNS}
+    if any(value is None or value == "" for value in stored.values()):
+        return False
+    for name in NARRATIVE_IDENTITY_COLUMNS:
+        if name in expected and expected[name] is not None:
+            if stored[name] != expected[name]:
+                return False
+    return entry.get("cache_identity") == narrative_identity_hash(stored)
+
+
 def get_narrative(db_path: str, game_id: str, color: str) -> dict[str, Any] | None:
     with _connect(db_path) as conn:
         row = conn.execute(
-            "SELECT game_id, color, report, provider, model, chars, ts "
-            "FROM narratives WHERE game_id=? AND color=?",
+            "SELECT game_id, color, report, provider, model, chars, ts, "
+            + ", ".join(NARRATIVE_IDENTITY_COLUMNS)
+            + ", cache_identity FROM narratives WHERE game_id=? AND color=?",
             (game_id, color),
         ).fetchone()
         return dict(row) if row else None
@@ -460,8 +522,22 @@ def put_narrative(
     report: str,
     provider: str | None,
     model: str | None = None,
+    *,
+    identity: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    entry = {
+    complete = bool(identity) and all(
+        (identity or {}).get(name) not in (None, "") for name in NARRATIVE_IDENTITY_COLUMNS
+    )
+    fields: dict[str, Any] = {name: None for name in NARRATIVE_IDENTITY_COLUMNS}
+    if complete and identity is not None:
+        fields = {name: identity.get(name) for name in NARRATIVE_IDENTITY_COLUMNS}
+        try:
+            fields["depth"] = int(fields["depth"])
+        except (TypeError, ValueError):
+            fields["depth"] = None
+            complete = False
+    cache_identity = narrative_identity_hash(fields) if complete else None
+    entry: dict[str, Any] = {
         "game_id": game_id,
         "color": color,
         "report": report,
@@ -469,23 +545,28 @@ def put_narrative(
         "model": model,
         "chars": len(report),
         "ts": int(time.time() * 1000),
+        **fields,
+        "cache_identity": cache_identity,
     }
+    columns = (
+        "game_id",
+        "color",
+        "report",
+        "provider",
+        "model",
+        "chars",
+        "ts",
+        *NARRATIVE_IDENTITY_COLUMNS,
+        "cache_identity",
+    )
+    updates = ", ".join(f"{column}=excluded.{column}" for column in columns[3:])
+    placeholders = ",".join("?" for _ in columns)
     with _connect(db_path) as conn:
         conn.execute(
-            """INSERT INTO narratives (game_id, color, report, provider, model, chars, ts)
-               VALUES (?,?,?,?,?,?,?)
-               ON CONFLICT(game_id, color) DO UPDATE SET
-                 report=excluded.report, provider=excluded.provider,
-                 model=excluded.model, chars=excluded.chars, ts=excluded.ts""",
-            (
-                game_id,
-                color,
-                report,
-                provider,
-                model,
-                entry["chars"],
-                entry["ts"],
-            ),
+            f"""INSERT INTO narratives ({", ".join(columns)})
+                VALUES ({placeholders})
+                ON CONFLICT(game_id, color) DO UPDATE SET {updates}""",
+            tuple(entry[column] for column in columns),
         )
     return entry
 
@@ -498,7 +579,7 @@ def game_detail(db_path: str, game_id: str, color: str) -> dict[str, Any] | None
         ).fetchone()
         if not row:
             return None
-        result = {"game": dict(row)}
+        result: dict[str, Any] = {"game": dict(row)}
         for key, table, order in (
             ("flags", "flags", "ply"),
             ("phases", "phases", "phase"),

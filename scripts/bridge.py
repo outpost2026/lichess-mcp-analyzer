@@ -47,6 +47,7 @@ from scripts.analytics_db import (  # noqa: E402  (ROOT must be on sys.path)
     game_detail,
     get_narrative,
     ingest_report,
+    narrative_identity_matches,
     opening_summary,
     phase_summary,
     put_narrative,
@@ -65,7 +66,7 @@ TOKEN_PATH = os.path.join(DATA_DIR, "bridge_token")
 COACH = os.path.join(ROOT, "scripts", "coach_single.py")
 COACH_FULL = os.path.join(ROOT, "scripts", "coach.py")
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 NARRATIVE_TIMEOUT_S = 28.0  # MV3 fetch ceiling is 30 s
 NARRATIVE_COLORS = ("white", "black")
 GAME_ID_RE = re.compile(r"^[A-Za-z0-9]{8}$")
@@ -263,13 +264,176 @@ def _doc_depth(doc: dict[str, Any]) -> int | None:
     return None
 
 
+def _policy_label_from_detailed(detailed: dict[str, Any]) -> str:
+    """Same compact label as compact_serializer._summary_src, from detailed JSON."""
+    analysis = detailed.get("analysis") or {}
+    sources = (analysis.get("eval_provenance") or {}).get("eval_source") or {}
+    key = next(iter(sources), "") if isinstance(sources, dict) else ""
+    if not key:
+        return ""
+    label = str(key).removeprefix("stockfish_").replace("n150000", "n150k")
+    label = re.sub(r"^(d\d+)_", r"\1", label)
+    return re.sub(r"_cache_run_[0-9a-f]+$", "_cache", label)
+
+
+def _doc_engine_policy(doc: dict[str, Any], color: str = "") -> str:
+    detailed, found = _detailed_block(doc, color)
+    block: dict[str, Any] = doc
+    if isinstance(doc.get("white"), dict) or isinstance(doc.get("black"), dict):
+        candidate = doc.get(found) if found else None
+        block = candidate if isinstance(candidate, dict) else {}
+    compact_raw = block.get("compact")
+    compact = compact_raw if isinstance(compact_raw, dict) else {}
+    policy = str(((compact.get("summary") or {}).get("src") or "")).strip()
+    if policy:
+        return policy
+    return _policy_label_from_detailed(detailed) if detailed else ""
+
+
+def _doc_analysis_run_id(doc: dict[str, Any], color: str = "") -> str:
+    detailed, _found = _detailed_block(doc, color)
+    if not detailed:
+        return ""
+    return str(((detailed.get("analysis") or {}).get("run_id") or "")).strip()
+
+
+def _expected_analysis_run_id(depth: int) -> str:
+    """Policy fingerprint for the `coach.py --mode fast --format detailed` run."""
+    from lichess_analyzer_mcp.config.depth import ENGINE_THREADS, NODE_CAPS
+    from lichess_analyzer_mcp.models.analysis import DETECTOR_VERSION
+    from lichess_analyzer_mcp.services.eval_provenance import run_id as policy_run_id
+
+    return policy_run_id(
+        depth=int(depth),
+        mode="fast",
+        nodes_cap=int(NODE_CAPS.get(int(depth)) or 0),
+        threads=ENGINE_THREADS,
+        detector_version=DETECTOR_VERSION,
+        schema_version="1.2",
+    )
+
+
+def _narrative_contract() -> dict[str, str]:
+    from lichess_analyzer_mcp.services.narrative_v2 import narrative_contract_identity
+
+    return narrative_contract_identity()
+
+
+def _report_engine_policy(reports_dir: str, game_id: str, color: str, depth: int) -> str:
+    if not os.path.isdir(reports_dir):
+        return ""
+    prefix = f"single_game_{game_id}_"
+    hits = [
+        os.path.join(reports_dir, name)
+        for name in os.listdir(reports_dir)
+        if name.startswith(prefix) and name.endswith(".json")
+    ]
+    for path in sorted(hits, key=os.path.getmtime, reverse=True):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(doc, dict) or _doc_depth(doc) != depth:
+            continue
+        detailed, found = _detailed_block(doc, color)
+        if not detailed:
+            continue
+        run_id = str(((detailed.get("analysis") or {}).get("run_id") or "")).strip()
+        if run_id and run_id != _expected_analysis_run_id(depth):
+            # Report from an older analysis policy: its engine_policy must not
+            # make the freshly generated narrative cache miss forever.
+            continue
+        policy = _doc_engine_policy(doc, found or color)
+        if policy:
+            return policy
+    return ""
+
+
+def _expected_narrative_identity(
+    reports_dir: str, game_id: str, color: str, depth: int
+) -> dict[str, Any]:
+    """Identity a cached narrative must have to be served for this request."""
+    identity: dict[str, Any] = dict(_narrative_contract())
+    identity["analysis_run_id"] = _expected_analysis_run_id(depth)
+    identity["depth"] = int(depth)
+    policy = _report_engine_policy(reports_dir, game_id, color, depth)
+    if policy:
+        identity["engine_policy"] = policy
+    return identity
+
+
+def _generated_narrative_identity(
+    doc: dict[str, Any], color: str, depth: int | None
+) -> dict[str, Any]:
+    """Identity of the narrative the subprocess just produced."""
+    base = _narrative_contract()
+    llm = doc.get("llm") or {}
+    produced = llm.get("narrative_identity") if isinstance(llm, dict) else None
+    identity: dict[str, Any] = dict(base)
+    if isinstance(produced, dict):
+        for key in base:
+            if produced.get(key) not in (None, ""):
+                identity[key] = produced[key]
+    doc_depth = _doc_depth(doc)
+    actual_depth = doc_depth if doc_depth is not None else (int(depth) if depth is not None else 14)
+    run_id = _doc_analysis_run_id(doc, color) or _expected_analysis_run_id(actual_depth)
+    policy = _doc_engine_policy(doc, color) or f"d{actual_depth}"
+    identity.update(
+        {
+            "analysis_run_id": run_id,
+            "engine_policy": policy,
+            "depth": int(actual_depth),
+        }
+    )
+    return identity
+
+
+def _report_narrative_identity(
+    doc: dict[str, Any], color: str, depth: int | None
+) -> dict[str, Any] | None:
+    """Identity embedded in a report file, or None for legacy/unversioned files."""
+    detailed, found = _detailed_block(doc, color)
+    if not detailed:
+        return None
+    llm = detailed.get("llm") or {}
+    produced = llm.get("narrative_identity") if isinstance(llm, dict) else None
+    if not isinstance(produced, dict):
+        return None
+    base = _narrative_contract()
+    if any(produced.get(key) != value for key, value in base.items()):
+        return None
+    doc_depth = _doc_depth(doc)
+    if doc_depth is None or (depth is not None and doc_depth != depth):
+        return None
+    run_id = _doc_analysis_run_id(doc, found or color)
+    policy = _doc_engine_policy(doc, found or color)
+    if not run_id or not policy:
+        return None
+    return {
+        **base,
+        "analysis_run_id": run_id,
+        "engine_policy": policy,
+        "depth": int(doc_depth),
+    }
+
+
+def _identity_matches_expected(candidate: dict[str, Any], expected: dict[str, Any]) -> bool:
+    for key, value in expected.items():
+        if key == "cache_identity":
+            continue
+        if candidate.get(key) != value:
+            return False
+    return True
+
+
 def find_narrative(
     reports_dir: str,
     game_id: str,
     color: str = "",
     depth: int | None = None,
 ) -> dict[str, Any] | None:
-    """Newest narrative report for the requested perspective and optional depth."""
+    """Newest current-contract narrative report for perspective and optional depth."""
     if not os.path.isdir(reports_dir):
         return None
     prefix = f"single_game_{game_id}_"
@@ -295,6 +459,13 @@ def find_narrative(
         if not text:
             continue
         llm = detailed.get("llm") or {}
+        report_depth = _doc_depth(doc)
+        if report_depth is None:
+            continue
+        expected = _expected_narrative_identity(reports_dir, game_id, color, report_depth)
+        candidate = _report_narrative_identity(doc, color, report_depth)
+        if candidate is None or not _identity_matches_expected(candidate, expected):
+            continue
         return {
             "file": os.path.basename(path),
             "report": text,
@@ -350,7 +521,10 @@ def generate_narrative(
     """
     if not force:
         cached = get_narrative(db_path, game_id, color)
-        if cached:
+        expected = _expected_narrative_identity(
+            reports_dir, game_id, color, int(depth) if depth is not None else 14
+        )
+        if cached and narrative_identity_matches(cached, expected):
             entry = dict(cached)
             entry["source"] = entry.get("source") or "cache"
             entry["cache_hit"] = True
@@ -417,7 +591,8 @@ def generate_narrative(
             if isinstance(item, dict) and item.get("model"):
                 model = str(item["model"])
                 break
-    entry = put_narrative(db_path, game_id, color, report, provider, model)
+    identity = _generated_narrative_identity(doc, color, depth)
+    entry = put_narrative(db_path, game_id, color, report, provider, model, identity=identity)
     entry["source"] = "generated"
     entry["cache_hit"] = False
     return entry
@@ -1061,9 +1236,13 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 if not refresh:
                     cached = get_narrative(self.server.analytics_path, game_id, chosen)
                     if cached:
-                        narrative = dict(cached)
-                        narrative["source"] = "cache"
-                        narrative["cache_hit"] = True
+                        expected_identity = _expected_narrative_identity(
+                            self.server.reports_dir, game_id, chosen, depth
+                        )
+                        if narrative_identity_matches(cached, expected_identity):
+                            narrative = dict(cached)
+                            narrative["source"] = "cache"
+                            narrative["cache_hit"] = True
                 if narrative is None and not refresh:
                     existing = find_narrative(self.server.reports_dir, game_id, chosen, depth=depth)
                     if existing and str(existing.get("provider") or "") not in (
