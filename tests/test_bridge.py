@@ -757,6 +757,20 @@ def test_analytics_endpoints(bridge):
     assert status == 200
     assert games["games"][0]["game_id"] == "abcd1234"
 
+    status, detail, _ = call(
+        bridge["base"], "/analytics/game?game=abcd1234&color=white", token=TOKEN
+    )
+    assert status == 200
+    assert detail["game"]["game_id"] == "abcd1234"
+    assert "flags" in detail and "phases" in detail and "patterns" in detail
+
+    status, phases, _ = call(bridge["base"], "/analytics/phases", token=TOKEN)
+    assert status == 200
+    assert isinstance(phases["phases"], list)
+
+    status, _, _ = call(bridge["base"], "/analytics/game?game=zzzzzzzz&color=white", token=TOKEN)
+    assert status == 404
+
 
 def test_narrative_endpoint(bridge):
     name = "single_game_abcd1234_20261211_120000.json"

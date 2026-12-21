@@ -4,15 +4,32 @@ D52/D53: this is a *derived projection* of existing report JSON files. It never
 changes compact/detailed/game_full schemas and is rebuildable from
 `data/reports/`. Only already-detected pattern IDs are recorded; no new
 pattern detector and no fabricated statistics.
+
+High-SNR projection only: the extra columns answer a concrete question that
+otherwise requires opening the JSON (sample size, mate-clean ACPL, played/best
+move, phase, mate role, pattern frequency/plies, phase profile, mitigation in
+a 7-row catalog). Per-move evaluations, PVs and prompts stay in the JSON/cache.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sqlite3
+import sys
 import time
+from glob import glob
 from typing import Any
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+from scripts.acpl_metrics import (  # noqa: E402
+    PHASE_KEYS,
+    clean_acpl,
+    clean_phases,
+)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS games (
@@ -32,6 +49,10 @@ CREATE TABLE IF NOT EXISTS games (
     detector TEXT,
     depth INTEGER,
     mate_flags INTEGER NOT NULL DEFAULT 0,
+    moves_analyzed INTEGER,
+    acpl_clean REAL,
+    acpl_clean_excluded INTEGER NOT NULL DEFAULT 0,
+    url TEXT,
     ts INTEGER NOT NULL,
     PRIMARY KEY (game_id, color)
 );
@@ -44,6 +65,10 @@ CREATE TABLE IF NOT EXISTS flags (
     game_impact TEXT,
     pattern_id TEXT,
     why TEXT,
+    move TEXT,
+    best TEXT,
+    phase TEXT,
+    mate_role TEXT,
     PRIMARY KEY (game_id, color, ply)
 );
 CREATE TABLE IF NOT EXISTS patterns (
@@ -54,10 +79,28 @@ CREATE TABLE IF NOT EXISTS patterns (
     conf REAL,
     sev TEXT,
     detector TEXT,
+    freq INTEGER,
+    plies TEXT,
     PRIMARY KEY (game_id, color, pattern_id)
 );
 CREATE INDEX IF NOT EXISTS idx_games_speed ON games(speed);
 CREATE INDEX IF NOT EXISTS idx_patterns_id ON patterns(pattern_id);
+CREATE TABLE IF NOT EXISTS phases (
+    game_id TEXT NOT NULL,
+    color TEXT NOT NULL,
+    phase TEXT NOT NULL,
+    acpl REAL,
+    move_count INTEGER,
+    flagged INTEGER,
+    acpl_clean REAL,
+    PRIMARY KEY (game_id, color, phase)
+);
+/* No secondary index on phases(phase): 1k rows, grouped scans are trivial. */
+CREATE TABLE IF NOT EXISTS pattern_catalog (
+    pattern_id TEXT PRIMARY KEY,
+    name TEXT,
+    mitigation TEXT
+);
 CREATE TABLE IF NOT EXISTS narratives (
     game_id TEXT NOT NULL,
     color TEXT NOT NULL,
@@ -71,12 +114,37 @@ CREATE TABLE IF NOT EXISTS narratives (
 """
 
 
+def _ensure_columns(conn: sqlite3.Connection, table: str, columns: dict[str, str]) -> None:
+    """Idempotent additive migration for DBs created by the older schema."""
+    existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+    for name, declaration in columns.items():
+        if name not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {declaration}")
+
+
 def _connect(db_path: str) -> sqlite3.Connection:
     parent = os.path.dirname(os.path.abspath(db_path))
     os.makedirs(parent, exist_ok=True)
     conn = sqlite3.connect(db_path, timeout=10)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    # CREATE TABLE IF NOT EXISTS cannot add columns to an existing table.
+    _ensure_columns(
+        conn,
+        "games",
+        {
+            "moves_analyzed": "INTEGER",
+            "acpl_clean": "REAL",
+            "acpl_clean_excluded": "INTEGER NOT NULL DEFAULT 0",
+            "url": "TEXT",
+        },
+    )
+    _ensure_columns(
+        conn,
+        "flags",
+        {"move": "TEXT", "best": "TEXT", "phase": "TEXT", "mate_role": "TEXT"},
+    )
+    _ensure_columns(conn, "patterns", {"freq": "INTEGER", "plies": "TEXT"})
     return conn
 
 
@@ -109,7 +177,7 @@ def _speed(tc: Any) -> str | None:
 
 
 def ingest_report(db_path: str, path: str) -> dict[str, int]:
-    """Upsert one report file. Returns inserted/updated counts."""
+    """Upsert one report file. Count keys stay unchanged for existing callers."""
     with open(path, encoding="utf-8") as fh:
         doc = json.load(fh)
     if not isinstance(doc, dict):
@@ -130,15 +198,32 @@ def ingest_report(db_path: str, path: str) -> dict[str, int]:
             summary = compact.get("summary") or {}
             patterns_meta = compact.get("patterns_meta") or {}
             game_meta = detailed.get("game") or {}
+            analysis = detailed.get("analysis") or {}
+            phase_stats = analysis.get("phase_stats") or {}
+            flags = compact.get("flags") or []
+            detailed_flags = detailed.get("flagged_moves") or []
             game_id = str(game.get("id") or "")
             if not game_id:
                 continue
+            phase_by_ply: dict[int, str] = {}
+            for item in detailed_flags:
+                try:
+                    ply = int(item["ply"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if item.get("phase"):
+                    phase_by_ply[ply] = str(item["phase"])
+            clean, excluded, _ = clean_acpl(summary, analysis, flags, phase_stats)
+            clean_by_phase = clean_phases(phase_stats, detailed_flags) if excluded else {}
+            moves_analyzed = analysis.get("moves_analyzed")
+            if isinstance(moves_analyzed, bool) or not isinstance(moves_analyzed, int):
+                moves_analyzed = None
             conn.execute(
                 """INSERT INTO games
                    (game_id, color, file, result, opening, eco, tc, speed, date,
                     acpl, accuracy, warning, engine_policy, detector, depth,
-                    mate_flags, ts)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    mate_flags, moves_analyzed, acpl_clean, acpl_clean_excluded, url, ts)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                    ON CONFLICT(game_id, color) DO UPDATE SET
                      file=excluded.file, result=excluded.result,
                      opening=excluded.opening, eco=excluded.eco,
@@ -146,7 +231,11 @@ def ingest_report(db_path: str, path: str) -> dict[str, int]:
                      acpl=excluded.acpl, accuracy=excluded.accuracy,
                      warning=excluded.warning, engine_policy=excluded.engine_policy,
                      detector=excluded.detector, depth=excluded.depth,
-                     mate_flags=excluded.mate_flags, ts=excluded.ts""",
+                     mate_flags=excluded.mate_flags,
+                     moves_analyzed=excluded.moves_analyzed,
+                     acpl_clean=excluded.acpl_clean,
+                     acpl_clean_excluded=excluded.acpl_clean_excluded,
+                     url=excluded.url, ts=excluded.ts""",
                 (
                     game_id,
                     color,
@@ -165,26 +254,50 @@ def ingest_report(db_path: str, path: str) -> dict[str, int]:
                     game.get("depth"),
                     sum(
                         1
-                        for flag in (compact.get("flags") or [])
+                        for flag in flags
                         if float(flag.get("cp") or 0) >= 9000
                         or flag.get("mate_after")
                         or flag.get("mate_in")
                         or flag.get("mate_via")
                     ),
+                    moves_analyzed,
+                    clean,
+                    int(excluded),
+                    game_meta.get("url"),
                     ts,
                 ),
             )
             counts["games"] += 1
-            for flag in compact.get("flags") or []:
+            for flag in flags:
                 patterns = flag.get("patterns") or []
+                role = next(
+                    (
+                        name
+                        for name, key in (
+                            ("missed", "mate_missed"),
+                            ("after", "mate_after"),
+                            ("in", "mate_in"),
+                            ("via", "mate_via"),
+                        )
+                        if flag.get(key)
+                    ),
+                    None,
+                )
+                try:
+                    ply_key = int(flag.get("ply"))
+                except (TypeError, ValueError):
+                    ply_key = None
                 conn.execute(
                     """INSERT INTO flags
-                       (game_id, color, ply, class, cp_loss, game_impact, pattern_id, why)
-                       VALUES (?,?,?,?,?,?,?,?)
+                       (game_id, color, ply, class, cp_loss, game_impact, pattern_id,
+                        why, move, best, phase, mate_role)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
                        ON CONFLICT(game_id, color, ply) DO UPDATE SET
                          class=excluded.class, cp_loss=excluded.cp_loss,
                          game_impact=excluded.game_impact,
-                         pattern_id=excluded.pattern_id, why=excluded.why""",
+                         pattern_id=excluded.pattern_id, why=excluded.why,
+                         move=excluded.move, best=excluded.best,
+                         phase=excluded.phase, mate_role=excluded.mate_role""",
                     (
                         game_id,
                         color,
@@ -194,17 +307,31 @@ def ingest_report(db_path: str, path: str) -> dict[str, int]:
                         flag.get("game_impact"),
                         patterns[0] if patterns else None,
                         flag.get("why"),
+                        flag.get("move"),
+                        flag.get("best"),
+                        phase_by_ply.get(ply_key) if ply_key is not None else None,
+                        role,
                     ),
                 )
                 counts["flags"] += 1
             for pattern in compact.get("patterns") or []:
+                freq = pattern.get("freq")
+                if isinstance(freq, bool) or not isinstance(freq, (int, float)):
+                    freq = None
+                else:
+                    freq = int(freq)
+                plies = pattern.get("plie")
+                plies_text = (
+                    json.dumps(plies, separators=(",", ":")) if isinstance(plies, list) else None
+                )
                 conn.execute(
                     """INSERT INTO patterns
-                       (game_id, color, pattern_id, name, conf, sev, detector)
-                       VALUES (?,?,?,?,?,?,?)
+                       (game_id, color, pattern_id, name, conf, sev, detector, freq, plies)
+                       VALUES (?,?,?,?,?,?,?,?,?)
                        ON CONFLICT(game_id, color, pattern_id) DO UPDATE SET
                          name=excluded.name, conf=excluded.conf,
-                         sev=excluded.sev, detector=excluded.detector""",
+                         sev=excluded.sev, detector=excluded.detector,
+                         freq=excluded.freq, plies=excluded.plies""",
                     (
                         game_id,
                         color,
@@ -213,9 +340,39 @@ def ingest_report(db_path: str, path: str) -> dict[str, int]:
                         pattern.get("conf"),
                         pattern.get("sev"),
                         patterns_meta.get("detector_version"),
+                        freq,
+                        plies_text,
                     ),
                 )
+                conn.execute(
+                    """INSERT INTO pattern_catalog (pattern_id, name, mitigation)
+                       VALUES (?,?,?)
+                       ON CONFLICT(pattern_id) DO UPDATE SET
+                         name=excluded.name, mitigation=excluded.mitigation""",
+                    (pattern.get("id"), pattern.get("nm"), pattern.get("mit")),
+                )
                 counts["patterns"] += 1
+            for key in PHASE_KEYS:
+                stats = phase_stats.get(key)
+                if not isinstance(stats, dict) or stats.get("acpl") is None:
+                    continue
+                conn.execute(
+                    """INSERT INTO phases
+                       (game_id, color, phase, acpl, move_count, flagged, acpl_clean)
+                       VALUES (?,?,?,?,?,?,?)
+                       ON CONFLICT(game_id, color, phase) DO UPDATE SET
+                         acpl=excluded.acpl, move_count=excluded.move_count,
+                         flagged=excluded.flagged, acpl_clean=excluded.acpl_clean""",
+                    (
+                        game_id,
+                        color,
+                        key,
+                        stats.get("acpl"),
+                        stats.get("move_count"),
+                        stats.get("flagged"),
+                        clean_by_phase.get(key, [stats.get("acpl")])[0],
+                    ),
+                )
     return counts
 
 
@@ -260,10 +417,12 @@ def top_patterns(db_path: str, limit: int = 20) -> list[dict[str, Any]]:
         return [
             dict(item)
             for item in conn.execute(
-                "SELECT pattern_id, name, COUNT(DISTINCT game_id) AS games, "
-                "GROUP_CONCAT(DISTINCT detector) AS detectors "
-                "FROM patterns GROUP BY pattern_id, name "
-                "ORDER BY games DESC, pattern_id LIMIT ?",
+                "SELECT p.pattern_id, p.name, COUNT(DISTINCT p.game_id) AS games, "
+                "GROUP_CONCAT(DISTINCT p.detector) AS detectors, "
+                "MAX(c.mitigation) AS mitigation "
+                "FROM patterns p LEFT JOIN pattern_catalog c ON c.pattern_id=p.pattern_id "
+                "GROUP BY p.pattern_id, p.name "
+                "ORDER BY games DESC, p.pattern_id LIMIT ?",
                 (max(1, min(limit, 100)),),
             ).fetchall()
         ]
@@ -274,7 +433,8 @@ def recent_games(db_path: str, limit: int = 20) -> list[dict[str, Any]]:
         return [
             dict(item)
             for item in conn.execute(
-                "SELECT game_id, color, result, speed, eco, acpl, date, engine_policy, ts "
+                "SELECT game_id, color, result, speed, eco, acpl, acpl_clean, "
+                "acpl_clean_excluded, moves_analyzed, date, engine_policy, url, ts "
                 "FROM games ORDER BY ts DESC LIMIT ?",
                 (max(1, min(limit, 100)),),
             ).fetchall()
@@ -326,3 +486,106 @@ def put_narrative(
             ),
         )
     return entry
+
+
+def game_detail(db_path: str, game_id: str, color: str) -> dict[str, Any] | None:
+    """Everything the DB knows about one perspective, for extension/coaching use."""
+    with _connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM games WHERE game_id=? AND color=?", (game_id, color)
+        ).fetchone()
+        if not row:
+            return None
+        result = {"game": dict(row)}
+        for key, table, order in (
+            ("flags", "flags", "ply"),
+            ("phases", "phases", "phase"),
+            ("patterns", "patterns", "conf DESC"),
+        ):
+            result[key] = [
+                dict(item)
+                for item in conn.execute(
+                    f"SELECT * FROM {table} WHERE game_id=? AND color=? ORDER BY {order}",
+                    (game_id, color),
+                ).fetchall()
+            ]
+    narrative = get_narrative(db_path, game_id, color)
+    if narrative:
+        result["narrative"] = narrative
+    return result
+
+
+def phase_summary(
+    db_path: str, speed: str | None = None, policy: str | None = None
+) -> list[dict[str, Any]]:
+    """Fázový profil přímo z DB (bez otevírání report JSON)."""
+    clauses, args = [], []
+    if speed:
+        clauses.append("g.speed=?")
+        args.append(speed)
+    if policy:
+        clauses.append("g.engine_policy=?")
+        args.append(policy)
+    where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    with _connect(db_path) as conn:
+        return [
+            dict(item)
+            for item in conn.execute(
+                "SELECT p.phase, COUNT(*) AS games, SUM(p.move_count) AS moves, "
+                "SUM(p.flagged) AS flags, ROUND(AVG(p.acpl), 1) AS mean_acpl, "
+                "ROUND(AVG(p.acpl_clean), 1) AS mean_acpl_clean "
+                "FROM phases p JOIN games g ON g.game_id=p.game_id AND g.color=p.color"
+                + where
+                + " GROUP BY p.phase ORDER BY p.phase",
+                tuple(args),
+            ).fetchall()
+        ]
+
+
+def rebuild(reports_dir: str, db_path: str | None = None) -> dict[str, int]:
+    """Idempotently upsert every single-game report into the projection.
+
+    Older detailed-only JSONs and non-game reports are skipped; nothing is
+    deleted. Newest report file wins (file names carry a timestamp).
+    """
+    db_path = db_path or default_db_path(reports_dir)
+    counts = {"games": 0, "flags": 0, "patterns": 0, "files": 0, "skipped": 0}
+    for path in sorted(glob(os.path.join(reports_dir, "single_game_*.json"))):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except (OSError, json.JSONDecodeError):
+            counts["skipped"] += 1
+            continue
+        if not isinstance(doc, dict) or (
+            "compact" not in doc
+            and not any(isinstance(doc.get(color), dict) for color in ("white", "black"))
+        ):
+            counts["skipped"] += 1
+            continue
+        added = ingest_report(db_path, path)
+        if not added["games"]:
+            counts["skipped"] += 1
+            continue
+        counts["files"] += 1
+        for key in ("games", "flags", "patterns"):
+            counts[key] += added[key]
+    return counts
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Lichess coach analytics DB (D52/D53)")
+    default_reports = os.path.join(ROOT, "data", "reports")
+    parser.add_argument("--reports", default=default_reports)
+    parser.add_argument("--db", default="", help="DB path (default: data/analytics.db)")
+    parser.add_argument(
+        "--rebuild", action="store_true", help="upsert all data/reports/single_game_*.json"
+    )
+    args = parser.parse_args(argv)
+    db_path = args.db or default_db_path(args.reports)
+    payload: dict[str, Any] = rebuild(args.reports, db_path) if args.rebuild else summary(db_path)
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()

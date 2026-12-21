@@ -44,12 +44,18 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 from scripts.analytics_db import (  # noqa: E402  (ROOT must be on sys.path)
     default_db_path,
+    game_detail,
     get_narrative,
     ingest_report,
+    phase_summary,
     put_narrative,
     recent_games,
     summary as analytics_summary,
     top_patterns,
+)
+from scripts.acpl_metrics import (  # noqa: E402  (ROOT must be on sys.path)
+    clean_acpl as _acpl_without_mate_outliers,
+    clean_phases as _phases_without_mate_outliers,
 )
 
 DATA_DIR = os.path.join(ROOT, "data")
@@ -356,128 +362,6 @@ def _speed_from_tc(tc: Any) -> str | None:
     if seconds < 21600:
         return "classical"
     return "correspondence"
-
-
-# A cp loss above this value is a mate-level sentinel, not a pawn loss
-# (_accuracy_warning treats the same threshold as a mate outlier).
-MATE_OUTLIER_CP = 5000.0
-
-
-def _flag_loss(flag: dict[str, Any]) -> float | None:
-    """cp_loss of a compact flag (`cp`) or a detailed flag (`cp_loss`)."""
-    raw = flag.get("cp")
-    if raw is None:
-        raw = flag.get("cp_loss")
-    if isinstance(raw, bool) or raw is None:
-        return None
-    try:
-        return float(raw)
-    except (TypeError, ValueError):
-        return None
-
-
-def _is_mate_outlier(flag: dict[str, Any]) -> bool:
-    loss = _flag_loss(flag)
-    if loss is not None and loss > MATE_OUTLIER_CP:
-        return True
-    return bool(
-        flag.get("mate_after")
-        or flag.get("mate_in")
-        or flag.get("mate_via")
-        or flag.get("mate_missed")
-    )
-
-
-def _measured_moves(analysis: dict[str, Any], phase_stats: dict[str, Any]) -> int | None:
-    for key in ("moves_analyzed", "player_moves_total", "moves_total"):
-        value = analysis.get(key)
-        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
-            return int(value)
-    total = 0
-    for stats in phase_stats.values():
-        if isinstance(stats, dict):
-            count = stats.get("move_count")
-            if isinstance(count, (int, float)) and not isinstance(count, bool):
-                total += int(count)
-    return total or None
-
-
-def _acpl_without_mate_outliers(
-    summary: dict[str, Any],
-    analysis: dict[str, Any],
-    flags: list[dict[str, Any]],
-    phase_stats: dict[str, Any],
-) -> tuple[Any, int, int | None]:
-    """ACPL with mate-sentinel move losses removed from the mean.
-
-    A mate score is encoded near 10000 cp, so one mate blunder adds ~9600 cp
-    to the sum and swamps the average (e.g. 864 ACPL instead of 63). The raw
-    ACPL stays untouched in `summary`; the card shows the cleaned value only
-    when every outlier has a known loss and the remaining denominator is valid.
-    """
-    raw = summary.get("acpl")
-    measured = _measured_moves(analysis, phase_stats)
-    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
-        return None, 0, measured
-    outliers = [flag for flag in flags if _is_mate_outlier(flag)]
-    if not outliers:
-        return raw, 0, measured
-    losses = [_flag_loss(flag) for flag in outliers]
-    if (
-        not measured
-        or len(outliers) >= measured
-        or any(loss is None or loss <= 0 for loss in losses)
-    ):
-        return None, 0, measured
-    remaining = float(raw) * measured - sum(loss for loss in losses if loss is not None)
-    if remaining < 0:
-        return None, 0, measured
-    clean = round(remaining / (measured - len(outliers)), 1)
-    return clean, len(outliers), measured - len(outliers)
-
-
-def _phases_without_mate_outliers(
-    phase_stats: dict[str, Any],
-    detailed_flags: list[dict[str, Any]],
-) -> dict[str, list[Any]]:
-    """Per-phase ACPL with mate-sentinel moves removed (same shapes as compact phases)."""
-    if not phase_stats or not detailed_flags:
-        return {}
-    cleaned: dict[str, list[Any]] = {}
-    for key in PHASE_KEYS:
-        stats = phase_stats.get(key)
-        if not isinstance(stats, dict):
-            continue
-        acpl = stats.get("acpl")
-        moves = stats.get("move_count")
-        if (
-            isinstance(acpl, bool)
-            or not isinstance(acpl, (int, float))
-            or isinstance(moves, bool)
-            or not isinstance(moves, (int, float))
-            or moves <= 0
-        ):
-            continue
-        outliers = [
-            flag
-            for flag in detailed_flags
-            if str(flag.get("phase") or "") == key and _is_mate_outlier(flag)
-        ]
-        if not outliers:
-            cleaned[key] = [acpl, stats.get("flagged")]
-            continue
-        losses = [_flag_loss(flag) for flag in outliers]
-        if len(outliers) >= moves or any(loss is None or loss <= 0 for loss in losses):
-            continue
-        remaining = float(acpl) * float(moves) - sum(loss for loss in losses if loss is not None)
-        if remaining < 0:
-            # Inconsistent phase stats: leave this phase out rather than inventing a value.
-            continue
-        cleaned[key] = [
-            round(remaining / (moves - len(outliers)), 1),
-            stats.get("flagged"),
-        ]
-    return cleaned
 
 
 def _card_from_compact(
@@ -1148,6 +1032,30 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 except ValueError:
                     limit = 20
                 self._json(200, {"games": recent_games(self.server.analytics_path, limit)})
+                return
+            if path == "/analytics/phases":
+                self._json(
+                    200,
+                    {
+                        "phases": phase_summary(
+                            self.server.analytics_path,
+                            (query.get("speed") or [None])[0],
+                            (query.get("policy") or [None])[0],
+                        )
+                    },
+                )
+                return
+            if path == "/analytics/game":
+                game_id = (query.get("game") or [""])[0]
+                color = (query.get("color") or [""])[0]
+                if not GAME_ID_RE.match(game_id) or color not in COLORS:
+                    self._json(400, {"error": "invalid_game_or_color"})
+                    return
+                detail = game_detail(self.server.analytics_path, game_id, color)
+                if not detail:
+                    self._json(404, {"error": "game_not_found"})
+                    return
+                self._json(200, detail)
                 return
             self._json(404, {"error": "not_found"})
             return
