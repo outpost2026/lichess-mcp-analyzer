@@ -639,6 +639,19 @@ Status před kartou, `aria-live`, fronta/timeout, modrá šipka, NOTICE.
 
 **Deployment:** reload extension `0.2.11`.
 
+### 13.14 v0.4.0 — skokový versioning bump (2026-12-21)
+
+Extension manifest **`0.4.0`** (předtím `0.3.0`) a bridge **`0.4.0`** (předtím
+`0.3.4`), protože od `1abbac2` přibyly feature commity bez bumpu: UI report
+flow/HUD/grafy (`82158df`, `0f99012`, `1faa29d`), klikací tahy v narativu a ECO
+z DB (`60f598b`), `piece_reads` chip `(PV)` bez overlaye na statické desce
+(`0cea379`, `9c7f38d`), depth plumbing timeline/narace (`9c7f38d`), analytické
+endpointy a force refresh bridge. Minor bump bez změny schémat.
+
+**Gate:** `scripts/verify_bridge_version.py --base origin/main` — každá změna
+`scripts/bridge.py` nebo `extension/**` musí bumpnout odpovídající verzi a uvést
+ji v `CHANGELOG.md`; bez `--base` kontroluje necommitnuté změny proti `HEAD`.
+
 ## 14. Zdroje
 
 - Chrome native messaging — registr, per-OS cesty, 1MB limit, `allowed_origins`:

@@ -8,6 +8,30 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [VERSIONING] - 2026-12-21
+
+Skokový bump po vícenásobných nezávislých iteracích: **Bridge `0.4.0`**
+(předtím `0.3.4`) a **Extension `0.4.0`** (předtím `0.3.0`). Oba byly naposledy
+bumpnuty v `1abbac2`; od té doby přibyly feature commity bez verzování. Jde o
+minor bump (aditivní API/UI feature a behaviorální opravy), ne o schema bump:
+compact 2.9, detailed 1.2, cross-game 1.4 a `game_full` 1.0 beze změny.
+
+- **Bridge `0.3.4` -> `0.4.0`:** analytické endpointy a DB pole (`ed714e5`,
+  `0f99012`, `60f598b`), force refresh a color/depth sémantika narací, validace
+  `depth`/`llm`/`force` (`9c7f38d`), card/policy změny (`d36f288`, `82158df`).
+- **Extension `0.3.0` -> `0.4.0`:** report flow/HUD/grafy/quick-nav (`82158df`,
+  `0f99012`, `1faa29d`), klikací tahy v narativu a ECO z DB (`60f598b`),
+  `piece_reads` chip `(PV)` bez kreslení na statickou desku (`0cea379`,
+  `9c7f38d`), depth plumbing do timeline/narace (`9c7f38d`).
+- **Nový gate `scripts/verify_bridge_version.py`:** každá změna
+  `scripts/bridge.py` vyžaduje bump `VERSION`, každá změna `extension/**`
+  vyžaduje bump verze v `extension/manifest.json`; obě musí být uvedeny na
+  začátku `CHANGELOG.md`. Příkaz před commitem:
+  `python -X utf8 scripts/verify_bridge_version.py --base origin/main`
+  (bez `--base` kontroluje necommitnuté změny proti `HEAD`). Testy v
+  `tests/test_verify_bridge_version.py`. Pravidlo a příkaz jsou v
+  `docs/SESSION_HANDOFF_2026-12-21.md` §6 a `docs/00_DOCS_CONTRACT.md` §3.
+
 ## [DOCS-LLM-NARRATIVE-AUDIT] - 2026-12-21
 
 Hloubkový audit a uzavření session k LLM narativnímu coachingu (bez změny

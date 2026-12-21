@@ -57,6 +57,7 @@
 - **P84–P89 — gate.** Žádné mazání bez echo-back (cesta + počet + souhlas); soft-delete přes `git mv`; po operaci integrity snapshot (count + bytes); selhání/lock = STOP bez nové autorizace.
 - **ASCII názvy** `[A-Za-z0-9._-]` (GT-080); obsah UTF-8, bez emoji; `python -X utf8`, `$env:PYTHONIOENCODING='utf-8'`.
 - **Verze v názvu souboru/seksi musí sedět s obsahem.** Zjištěné drift opraveny ve W1 (2.3→2.7, 2.1→2.7, D35 2.7→2.2, `eval_before_mover_cp` 2.7→2.6, U/V).
+- **Verzování bridge/extension:** každá změna `scripts/bridge.py` vyžaduje bump `VERSION`, každá změna `extension/**` bump `version` v `extension/manifest.json`, obě s uvedením v `CHANGELOG.md`; gate `scripts/verify_bridge_version.py --base origin/main` (návod v `docs/SESSION_HANDOFF_2026-12-21.md` §6).
 
 ---
 

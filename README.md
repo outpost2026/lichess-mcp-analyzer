@@ -8,7 +8,7 @@
 
 > **Standing goal (dev notes 2026-12-21):** vytvořit custom originální coaching a analytický nástroj pro zlepšení a pochopení šachové hry. Každá iterace zvyšuje SNR (deterministický fakt → narativ → board), ne objem dat.
 
-Verze: `0.1.0` | Stav (2026-12-21, audit HEAD `0cea379` + necommitnuté P0/P1 opravy): **single-game pipeline [2.9]** (compact 2.9 default, detailed 1.2) + LLM narativní coaching na OpenCode Go (`glm-5.3-flash`) | Testy: **684 passed / 18 deselected** (real-engine) | mypy: **PASS** | Nástrojů: **18** | Schémata: compact 2.9 / detailed 1.2 / cross-game 1.4 / game_full 1.0
+Verze: `0.1.0` (balíček) | Bridge **`0.4.0`** | Extension **`0.4.0`** | Stav (2026-12-21, po P0/P1 opravách a verzovacím bumpu): **single-game pipeline [2.9]** (compact 2.9 default, detailed 1.2) + LLM narativní coaching na OpenCode Go (`glm-5.3-flash`) | Testy: **691 passed / 18 deselected** (real-engine) | mypy: **PASS** | Nástrojů: **18** | Schémata: compact 2.9 / detailed 1.2 / cross-game 1.4 / game_full 1.0
 
 
 ## Proč?
@@ -213,7 +213,7 @@ engine lines, `[DATA]`/`[IM]` a bez opakování čísel z HTML dashboardu. Limit
 1 100 znaků pro Pollinations, 1 600 pro ostatní; `validate_narrative_format`
 kontroluje kontrakt a při porušení následuje jeden krátší retry.
 
-Od verze 0.3.0 (bridge 0.3.4) je výchozí **narativ v2** (`NARRATIVE_V2=1` v
+Od verze 0.3.0 (bridge 0.3.4; nyní bridge 0.4.0 a extension 0.4.0) je výchozí **narativ v2** (`NARRATIVE_V2=1` v
 `scripts/coach.py`): fact pack obsahuje zlomové tahy řazené podle poklesu šance
 na výhru, mechanismus, motiv, `played_rank` a přehlédnutý mat; výstup musí
 citovat 2–4 tahy z faktů a obsahovat jeden návyk „Když …, tak …“. Limit se pro
@@ -226,6 +226,12 @@ Extension si narativ vyžádá přes `GET /games/{id}/narrative?color=<pov>`; po
 není v `data/analytics.db` ani v uloženém reportu, bridge jednorázově spustí
 `coach.py` s LLM na existující cache (bez nové analýzy) a výsledek uloží.
 Deterministický souhrn z `--no-llm` zůstává v JSON, ale HTML zobrazuje LLM narativ.
+
+**Verzování bridge a extension:** každá změna `scripts/bridge.py` musí zvýšit
+`VERSION` v bridge a každá změna `extension/**` musí zvýšit `version` v
+`extension/manifest.json`; obě verze musí být uvedené na začátku `CHANGELOG.md`.
+Kontrola před commitem: `python -X utf8 scripts/verify_bridge_version.py --base origin/main`
+(bez `--base` kontroluje necommitnuté změny proti `HEAD`).
 
 ### API klíče (volitelné)
 

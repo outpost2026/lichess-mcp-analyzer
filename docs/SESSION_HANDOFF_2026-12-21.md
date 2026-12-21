@@ -4,6 +4,8 @@ status: CURRENT STATE / PŘEDÁVACÍ ARTIFACT
 repo: outpost2026/lichess-mcp-analyzer
 branch: main
 contracts: compact 2.9 | detailed 1.2 | cross-game 1.4 | game_full 1.0
+bridge_version: 0.4.0
+extension_version: 0.4.0
 detector: DBCL-20261117-dev
 last_audited_head: 0cea379
 last_docs_audit: 2026-12-21
@@ -30,14 +32,17 @@ git log --oneline -6
 .\.venv\Scripts\python.exe -X utf8 -m pytest -q
 .\.venv\Scripts\python.exe -X utf8 -m ruff check src/ tests/
 .\.venv\Scripts\python.exe -X utf8 scripts\verify_docs_trimming.py
+.\.venv\Scripts\python.exe -X utf8 scripts\verify_bridge_version.py --base origin/main
 ```
 
-Aktuální ověření po necommitnutých P0/P1 opravách (2026-12-21): pytest **684 passed / 18 deselected**,
-Ruff PASS, mypy PASS (76 souborů), `verify_docs_trimming.py` PASS. Engine testy (`-m real_engine`),
-živý browser a živý LLM provider nebyly spuštěny. Historie auditu HEAD `0cea379` (679 passed,
-mypy FAIL na `narrative_v2.py:354`) je v datovaném ledgeru v `_ARCHIVE/`.
+Aktuální ověření po P0/P1 opravách a verzovacím bumpu (2026-12-21, bridge **0.4.0**,
+extension **0.4.0**): pytest **691 passed / 18 deselected**, Ruff PASS, mypy PASS
+(76 souborů), `verify_docs_trimming.py` PASS, `verify_bridge_version.py` PASS. Engine
+testy (`-m real_engine`), živý browser a živý LLM provider nebyly spuštěny. Historie
+auditu HEAD `0cea379` (679 passed, mypy FAIL na `narrative_v2.py:354`) je v datovaném
+ledgeru v `_ARCHIVE/`.
 
-**Implementováno v této iteraci (necommitnuto):**
+**Implementováno v P0/P1 iteraci (commit `9c7f38d`):**
 - `narrative_v2.py`: PV popis `Motorová varianta z pozice před … (větev PV, ne odehraná pozice)`;
   oprava mypy chyby (`pattern_label`).
 - `extension/report.js`: odstraněn kroužek z `piece_reads` na statické desce `fen_before`;
@@ -50,6 +55,9 @@ mypy FAIL na `narrative_v2.py:354`) je v datovaném ledgeru v `_ARCHIVE/`.
   i narace, takže obě používají stejný depth.
 - Testy: `tests/test_bridge.py` (force refresh, refresh failure, color/depth fallback,
   depth cache, strict bool), `tests/test_narrative_v2.py` (PV formulace).
+- Verzovací bump (necommitnuto): bridge `0.3.4` -> `0.4.0`, extension `0.3.0` -> `0.4.0`,
+  nový gate `scripts/verify_bridge_version.py` + testy `tests/test_verify_bridge_version.py`
+  a pravidlo v §6 (každá změna bridge/extension = bump verze + CHANGELOG).
 
 ## 1. Co je nového od 2026-11-19 (LLM narativní coaching)
 
@@ -166,6 +174,12 @@ Detail a acceptance kritéria jsou v `docs/05_LLM_NARRATIVE_COACHING.md` §7:
   HTTP 200 neznamená použitelný `content` (kontroluj `finish_reason`, prázdný obsah, reasoning).
 - Nový fakt o LLM narrativu patří do `docs/05_LLM_NARRATIVE_COACHING.md`, ne do nového
   jednorázového dokumentu; historické snapshoty se značí bannerem SUPERSEDED.
+- Při každé změně `scripts/bridge.py` bumpni `VERSION` v bridge; při každé změně
+  `extension/**` bumpni `version` v `extension/manifest.json`; novou verzi uveď na
+  začátku `CHANGELOG.md`. Před commitem spusť
+  `.\.venv\Scripts\python.exe -X utf8 scripts\verify_bridge_version.py --base origin/main`
+  (bez `--base` kontroluje necommitnuté změny proti `HEAD`). Bridge a extension mají
+  nezávislé semver řady; feature změna = minor, oprava = patch. Gate musí být zelený.
 - Změna aktivní sady docs vyžaduje aktualizaci `docs/00_DOCS_CONTRACT.md`,
   tohoto handoffu (§3) a `scripts/verify_docs_trimming.py`; po úpravě spusť gate.
 - Destruktivní git operace a mazání jen podle `_github/AGENTS.md` (P84–P89); commit po zelených
