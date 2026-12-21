@@ -8,6 +8,42 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [DOCS-LLM-NARRATIVE-AUDIT] - 2026-12-21
+
+Hloubkový audit a uzavření session k LLM narativnímu coachingu (bez změny
+runtime kódu; kódové commity `6e044bb` a `d36f288` jsou před tímto auditem).
+
+- Nový aktivní kánon **`docs/05_LLM_NARRATIVE_COACHING.md`**: architektura a tok
+  dat, co bylo dosaženo (OpenCode Go, fact pack v2, validace, měření), katalog
+  chyb/omylů **E01–E16** (mj. `cp` konflikt, falešný `ungrounded_move`, retry
+  přes 28 s bridge limit, inverze výsledku `FtWMkUWV`, chybějící model v DB,
+  retry, cache bez verze, chybějící soupeřova data, mylné předpoklady
+  o modelech, stale kontext, mypy regrese) a deep-dive veřejných zdrojů (Lichess blog,
+  Chess.com, Dan Heisman, Hattie & Timperley, data-to-text NLG, FActScore,
+  Lost in the Middle, CoVe, Re3/DOC, Anthropic/Google prompting, plain
+  language) s mapováním na pipeline. Obsahuje i výsledky variant A/B/C a
+  otevřené úkoly **N1–N9** (priorita: verzování/invalidace cache narací,
+  latence/5xx, soupeřovy chyby, sémantická validace).
+- Nový current-state handoff **`docs/SESSION_HANDOFF_2026-12-21.md`**; starý
+  `docs/SESSION_HANDOFF_2026-11-17.md` označen bannerem SUPERSEDED a ponechán
+  jako historický snapshot. Aktualizován `docs/00_DOCS_CONTRACT.md` (read
+  order, autorita) a `README.md` (aktuální stav 672 fast testů, odkazy).
+- `scripts/verify_docs_trimming.py`: aktivní sada rozšířena na 13 souborů
+  (nový kánon + nový handoff); dokumentační rozpočet zvýšen z 250 kB na
+  320 kB s odůvodněním (trvalý kánon + rešerše zdrojů; skutečná velikost
+  ~301 kB). Gate PASS.
+- Audit odhalil mypy regresi z `rich` varianty: `narrative_v2.py` `best_pv` bez
+  anotace (1 error / 76 souborů) → opraveno `best_pv: list[Any]`, commit
+  `[TYPING]` `db89373`; mypy green 76 souborů, pytest 672 passed / 18 deselected,
+  ruff clean, `verify_docs_trimming.py` PASS.
+- Kontextové artefakty: aktualizován lokální ignored `.ai_state.json`
+  (session 2026-12-21, aktuální HEAD, testy 672/18, narrative sekce, docs
+  odkazy, open issues včetně N1–N9 a bezpečnostní poznámky k ignored indexu),
+  přidán `.session/2026-12-21_context.md`, starý `.session/2026-09-05_context.md`
+  označen jako historický snapshot. Poznámka: `.ai_state.json` a generovaný
+  `index_lichess-analyzer-mcp.md` jsou v `.gitignore`; index je stale (2026-11-08)
+  a obsahuje starý API klíč — doporučena rotace a odstranění, necommitovat.
+
 ## [NARRATIVE-FIX + VARIANTS] - 2026-12-20
 
 - **BUG FtWMkUWV (0-1 za černého = výhra, narace tvrdila prohru):**

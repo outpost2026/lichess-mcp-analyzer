@@ -4,9 +4,9 @@
 
 **MCP server pro analýzu šachových partií, detekci vzorových chyb (pattern library jako kompresní model dle T. Mikolova) a spaced repetition trénink (SM-2-like; FSRS zatím neimplementován).**
 
-> **Nová session:** začni v `docs/SESSION_HANDOFF_2026-11-17.md` (current stav, příkazy, otevřené položky).
+> **Nová session:** začni v `docs/SESSION_HANDOFF_2026-12-21.md` (current stav, příkazy, otevřené položky). LLM narativní coaching (prompt, fact pack, validace, postmortem chyb a zdroje): `docs/05_LLM_NARRATIVE_COACHING.md`.
 
-Verze: `0.1.0` | Stav (2026-11-18): **single-game pipeline [2.15]** (compact 2.9 default, detailed 1.2) | Testy: **556 fast** (bez `test_engine_client.py`) / 18 real-engine (pinnutý Stockfish 18) | Nástrojů: **18** | Schémata: compact 2.9 / detailed 1.2 / cross-game 1.4 / game_full 1.0
+Verze: `0.1.0` | Stav (2026-12-21): **single-game pipeline [2.9]** (compact 2.9 default, detailed 1.2) + LLM narativní coaching na OpenCode Go (`glm-5.3-flash`) | Testy: **672 fast** (bez `test_engine_client.py`) / 18 real-engine (pinnutý Stockfish 18) | Nástrojů: **18** | Schémata: compact 2.9 / detailed 1.2 / cross-game 1.4 / game_full 1.0
 
 
 ## Proč?

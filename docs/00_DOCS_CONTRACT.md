@@ -1,6 +1,6 @@
 # 00 Docs Contract — navigace a autorita dokumentace
 
-**Datum:** 2026-11-18 | **Autor:** LLM agent (opencode), W3 trimmingu | **Status:** AKTIVNÍ
+**Datum:** 2026-12-21 | **Autor:** LLM agent (opencode), W3 trimmingu; aktualizace 2026-12-21 (LLM narrative audit) | **Status:** AKTIVNÍ
 **Účel:** Jediný vstupní bod pro orientaci v dokumentaci. Definuje, který soubor je pro co zdroj pravdy, v jakém pořadí číst a co považovat za historii.
 
 ---
@@ -8,17 +8,20 @@
 ## 1. Read order (nová session)
 
 1. `README.md` (root) — rychlý přehled, proč a jak, 18 toolů, CLI příklady.
-2. `docs/SESSION_HANDOFF_2026-11-17.md` — **current state**: kontrakty, příkazy, validační vzorek, otevřené položky, pravidla pro agenta.
-3. `docs/03_ASPIRATIONAL_ROADMAP.md` — **forward-looking**: aspirační záměry, komparace původních roadmap, hranice a decisiony D42-D53. Číst před jakýmkoliv novým záměrem.
-4. `docs/COMPACT_JSON_FOR_LLM.md` — **runtime kontrakt** compact 2.9 + Appendix A (`game_full` 1.0). Číst vždy před prací s payloadem.
-5. `docs/CLI_USAGE.md` — konkrétní volání 18 MCP toolů, PowerShell quoting, exit codes.
-6. `docs/AUDIT_INTEGRATION_2026-11-13.md` — **závazná rozhodnutí D1–D48** (§16 = D42-D45, §16.1 = D46, §16.2 = D47-D48, §16.3 = D49-D51, §16.4 = D52-D53; při rozhodování o změně kontraktu nebo plánu).
-7. `docs/PATTERN_DISCOVERY_METHODOLOGY.md` — **závazná metodologie v1.7** (při práci s patterny).
-8. `docs/01_EVIDENCE_DIGEST.md` — historická evidence, root causes a decision provenance. **Číst jen pro pochopení, proč věci jsou jak jsou** — nikdy jako aktuální kontrakt.
-9. `docs/02_COACHING_EXEMPLARS.md` — reprezentativní výstupy a katalog nálezů.
-10. `docs/04_BROWSER_ADDON_PLAN.md` — **specifikace rozhraní**: bridge + MV3 extension, fáze 0–2, ověření a rešerše. Číst před prací na browser add-onu.
+2. `docs/SESSION_HANDOFF_2026-12-21.md` — **current state**: kontrakty, příkazy, poslední ověření, otevřené položky, pravidla pro agenta.
+3. `docs/05_LLM_NARRATIVE_COACHING.md` — **kánon LLM narativního coachingu**: achievementy, katalog chyb/omylů E01–E16, deep-dive veřejných zdrojů, varianty a otevřené úkoly N1–N9. Číst před prací na promptu, fact packu, validátoru nebo providerovi.
+4. `docs/03_ASPIRATIONAL_ROADMAP.md` — **forward-looking**: aspirační záměry, komparace původních roadmap, hranice a decisiony D42-D53. Číst před jakýmkoliv novým záměrem.
+5. `docs/COMPACT_JSON_FOR_LLM.md` — **runtime kontrakt** compact 2.9 + Appendix A (`game_full` 1.0). Číst vždy před prací s payloadem.
+6. `docs/CLI_USAGE.md` — konkrétní volání 18 MCP toolů, PowerShell quoting, exit codes.
+7. `docs/AUDIT_INTEGRATION_2026-11-13.md` — **závazná rozhodnutí D1–D48** (§16 = D42-D45, §16.1 = D46, §16.2 = D47-D48, §16.3 = D49-D51, §16.4 = D52-D53; při rozhodování o změně kontraktu nebo plánu).
+8. `docs/PATTERN_DISCOVERY_METHODOLOGY.md` — **závazná metodologie v1.7** (při práci s patterny).
+9. `docs/01_EVIDENCE_DIGEST.md` — historická evidence, root causes a decision provenance. **Číst jen pro pochopení, proč věci jsou jak jsou** — nikdy jako aktuální kontrakt.
+10. `docs/02_COACHING_EXEMPLARS.md` — reprezentativní výstupy a katalog nálezů.
+11. `docs/04_BROWSER_ADDON_PLAN.md` — **specifikace rozhraní**: bridge + MV3 extension, fáze 0–2, ověření a rešerše. Číst před prací na browser add-onu.
+12. `docs/HALUCINACE_ROOT_CAUSE_ANALYSIS.md` — historická antifabrikační root-cause analýza (kontext k DATA-FABRICATION-001).
+13. `docs/SESSION_HANDOFF_2026-11-17.md` — **historický snapshot** (SUPERSEDED 2026-12-21); needitovat jako current.
 
-`CHANGELOG.md` (root) = autoritativní historie releasů [2.1]–[2.16].
+`CHANGELOG.md` (root) = autoritativní historie releasů a rozhodnutí; `docs/SESSION_HANDOFF_2026-12-21.md` je jediný CURRENT STATE artefakt.
 
 ---
 
@@ -26,7 +29,8 @@
 
 | Oblast | Kanonický zdroj | Poznámka |
 |---|---|---|
-| Current stav projektu | `SESSION_HANDOFF_2026-11-17.md` | Jediný „CURRENT STATE" artefakt |
+| Current stav projektu | `SESSION_HANDOFF_2026-12-21.md` | Jediný „CURRENT STATE" artefakt (2026-12-21); starší handoff je historický snapshot |
+| LLM narativní coaching (prompt, fact pack, validace, provider, chyby) | `05_LLM_NARRATIVE_COACHING.md` | Kánon včetně katalogu chyb E01–E16, zdrojového deep-dive a variant; runtime kontrakty nemění |
 | Aspirační roadmapa / plánovací decisiony D42-D53 | `03_ASPIRATIONAL_ROADMAP.md` + `AUDIT_INTEGRATION` §16 / §16.1 / §16.2 / §16.3 | Forward-looking záměry, komparace roadmap, hranice; žádné runtime tvrzení |
 | Browser add-on (bridge + extension) | `04_BROWSER_ADDON_PLAN.md` | Specifikace rozhraní; nemění runtime kontrakt ani schéma |
 | Kontrakt compact 2.9 / game_full 1.0 | `COMPACT_JSON_FOR_LLM.md` + `schemas/` | `schemas/single_game_v2_compact_2.9.json`, `game_full_v1.0.json` |

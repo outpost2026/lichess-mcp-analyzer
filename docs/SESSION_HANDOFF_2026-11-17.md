@@ -11,6 +11,8 @@ last_calibration: 2026-12-04
 aspirations: docs/03_ASPIRATIONAL_ROADMAP.md (decisions D42-D53 v AUDIT §16 / §16.1 / §16.2 / §16.3)
 ---
 
+> **SUPERSEDED (2026-12-21):** Tento soubor je historický datovaný snapshot 2026-11-17 (s pozdějšími dodatky). Aktuální stav projektu je v `docs/SESSION_HANDOFF_2026-12-21.md`; LLM narrativní coaching a katalog chyb v `docs/05_LLM_NARRATIVE_COACHING.md`. Needitovat jako current.
+
 # Session handoff — aktuální stav pipeline
 
 Tento dokument je **vstupní bod pro novou session**. Niže jsou ověřená fakta,

@@ -1,5 +1,7 @@
 """Verify docs trimming (81 -> 9 active files 2026-11-18; +1 aspirational doc 2026-11-20;
-+1 browser add-on plan 2026-12-03 = 11).
++1 browser add-on plan 2026-12-03 = 11; + LLM narrative canon 2026-12-21 + new dated handoff
++2026-12-21 = 13; old handoff kept as superseded historical snapshot). Budget 320 kB since
++2026-12-21 to cover the durable LLM narrative canon (and its public-source deep-dive).
 
 Mirror of B2B-Knowledge-Base/TEMP_TRIMMING/gt_v2_parts/assemble_verify.py:
 print [OK]/[FAIL] per assertion, exit 1 if any fails.
@@ -29,6 +31,8 @@ ACTIVE = {
     "SESSION_HANDOFF_2026-11-17.md",
     "03_ASPIRATIONAL_ROADMAP.md",
     "04_BROWSER_ADDON_PLAN.md",
+    "05_LLM_NARRATIVE_COACHING.md",
+    "SESSION_HANDOFF_2026-12-21.md",
 }
 # Digests and the contract may legitimately cite archived files as historical
 # provenance; operational docs may not.
@@ -65,8 +69,8 @@ docs_files = sorted(f for f in os.listdir(DOCS) if os.path.isfile(os.path.join(D
 
 # 1. active doc count
 chk(
-    "active docs count == 11",
-    len(docs_files) == 11 and set(docs_files) == ACTIVE,
+    "active docs count == 13",
+    len(docs_files) == 13 and set(docs_files) == ACTIVE,
     "= %d" % len(docs_files),
 )
 
@@ -169,7 +173,7 @@ def stat(d):
 dn, db = stat(DOCS)
 an, ab = stat(ARCHIVE)
 print("     docs: %d files / %d B | _ARCHIVE: %d files / %d B" % (dn, db, an, ab))
-chk("docs byte budget < 250 KB", db < 250_000, "= %d B" % db)
+chk("docs byte budget < 320 KB", db < 320_000, "= %d B" % db)
 
 # 10. gates presence (actual gate commands are run separately)
 chk(
