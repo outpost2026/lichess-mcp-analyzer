@@ -59,6 +59,7 @@ from lichess_analyzer_mcp.services.pattern_detector import (
     scan_single_game,
     unclassified_reason_from_flag,
 )
+from lichess_analyzer_mcp.services.piece_reads import reads_for_flag
 from lichess_analyzer_mcp.services.narrative_validator import validate_narrative_format
 from lichess_analyzer_mcp.services.prompt_builder import (
     build_narrative_fact_pack,
@@ -728,6 +729,19 @@ async def build_response(
         return build_prompt(1, {**prompt_data, "char_limit": limit, "retry_note": note})
 
     if use_v2:
+        # 2.9/Wave 2: qualitative PV board facts and honest pattern coverage.
+        # Both are derived from the same deterministic flags the card uses.
+        piece_signal: dict[str, list[dict]] = {}
+        for move in flagged:
+            reads = reads_for_flag(move)
+            if reads:
+                piece_signal[str(int(move["ply"]))] = reads
+        pattern_coverage = {
+            "flagged": len(flagged),
+            "matched": sum(
+                1 for move in flagged if move.get("pattern_status") == PATTERN_STATUS_MATCHED
+            ),
+        }
         # v2 (docs/AUDIT_NARRATIVE_V2.md): grounded move references + if-then habit.
         # `flagged` holds the player's moves only; opponent errors need a follow-up.
         v2_pack = build_fact_pack_v2(
@@ -749,6 +763,8 @@ async def build_response(
                     if isinstance(p, dict)
                 ],
                 "clock_note": clock_text if clock_text != "clock_data_unavailable" else "",
+                "piece_reads": piece_signal,
+                "pattern_coverage": pattern_coverage,
             },
             flagged,
             include_pv=os.environ.get("NARRATIVE_FACT_VARIANT", "").strip().lower()

@@ -597,6 +597,31 @@
             "th": {
               "type": "string",
               "minLength": 1
+            },
+            "side": {
+              "type": "string",
+              "enum": ["white", "black"],
+              "description": "Side of the piece on sq; compare with the analysed player."
+            },
+            "target": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 3,
+              "description": "Destination square of the forcing move."
+            },
+            "victim": {
+              "type": ["string", "null"],
+              "maxLength": 1,
+              "description": "Captured piece symbol, null for non-captures/en passant."
+            },
+            "kind": {
+              "type": "string",
+              "enum": ["capture", "check", "mate"]
+            },
+            "semantic": {
+              "type": "string",
+              "enum": ["threat", "recapture", "check"],
+              "description": "Recapture is a reply, not a threat to the player."
             }
           }
         }

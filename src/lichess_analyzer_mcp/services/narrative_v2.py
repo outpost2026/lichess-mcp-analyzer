@@ -43,6 +43,20 @@ OUTCOME_DETAIL_CS = {
     "draw": "partie skončila remízou",
     "unknown": "výsledek není známý",
 }
+_DECISIVE_IMPACTS = {
+    "winning_to_losing",
+    "equal_to_losing",
+    "equal_to_mate",
+    "winning_to_mate",
+    "losing_to_mate",
+}
+_IMPACT_CS = {
+    "winning_to_losing": "z výhry do prohry",
+    "equal_to_losing": "z vyrovnané do horší",
+    "equal_to_mate": "z vyrovnané do matu",
+    "winning_to_mate": "z výhry do matu",
+    "losing_to_mate": "do matu",
+}
 # Only four patterns are emitted by the single-game detector; the table is
 # intentionally conservative: unknown English names are skipped instead of
 # leaking detector jargon into the coaching text.
@@ -257,6 +271,38 @@ def build_fact_pack_v2(
                     line += ". " + ". ".join(extras)
             out.append(line)
 
+    # 1b) decisive impact that the swing filter may have dropped (2.8/2.9).
+    # A 60 cp move can be the only one that left "equal"; it belongs in the
+    # story even when its rounded win-probability swing is below 10 points.
+    decisive = [m for m in moves if m.get("game_impact") in _DECISIVE_IMPACTS]
+    turning_plies = {int(m["ply"]) for m in turning}
+    for m in [x for x in decisive if int(x["ply"]) not in turning_plies][:2]:
+        impact = _IMPACT_CS.get(str(m.get("game_impact")), "změna průběhu")
+        parts = [move_label(m["ply"], m.get("san")), impact]
+        if m.get("best_move_san"):
+            parts.append(f"správně bylo {m['best_move_san']}")
+        out.append("- Rozhodující tah: " + ", ".join(parts))
+
+    # 1c) qualitative PV board facts (2.9 piece_reads). Neutral wording: the
+    # engine line showed a forcing move; it is not claimed to be the game move.
+    reads = meta.get("piece_reads")
+    if isinstance(reads, dict):
+        by_ply = {int(m["ply"]): m.get("san") for m in moves if m.get("ply") is not None}
+        for key in sorted(reads, key=lambda k: int(k) if str(k).isdigit() else 0)[:2]:
+            items = reads[key]
+            if not isinstance(items, list) or not by_ply.get(int(key)):
+                continue
+            threat = next((r for r in items if r.get("semantic") == "threat"), None)
+            if not isinstance(threat, dict) or not threat.get("th"):
+                continue
+            label = move_label(int(key), by_ply[int(key)])
+            detail = f"z pole {threat['sq']}" if threat.get("sq") else ""
+            out.append(
+                f"- Motorová varianta po {label} ukazuje {threat['th']}"
+                + (f" {detail}" if detail else "")
+                + "."
+            )
+
     # 2) opponent errors the player did not punish
     missed = []
     by_ply = {int(m["ply"]): m for m in moves}
@@ -310,6 +356,12 @@ def build_fact_pack_v2(
                 czech.append(label)
         if czech:
             out.append("Možné vzorce (hypotézy, ne potvrzené návyky): " + "; ".join(czech) + ".")
+    coverage = meta.get("pattern_coverage")
+    if isinstance(coverage, dict) and coverage.get("flagged") and "matched" in coverage:
+        out.append(
+            f"Patterny jsou hypotézy z jedné partie: {coverage['matched']} z "
+            f"{coverage['flagged']} flagovaných tahů mělo pojmenovaný vzorec."
+        )
     if meta.get("what_worked"):
         out.append(f"Nejpevnější fáze: {PHASE_CS.get(meta['what_worked'], meta['what_worked'])}.")
     if meta.get("clock_note"):

@@ -90,7 +90,17 @@ def _black():
     )
 
 
-def test_merge_publishes_every_ply_once():
+def test_piece_reads_are_additive_and_measured():
+    white = _white()
+    move = white.moves[0]
+    move.fen = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
+    move.engine_lines = [{"rank": 1, "san": "Nxe5", "eval_cp": 30, "pv": ["Nxe5", "Nxe5"]}]
+    payload = build_full_game(white, _black())
+    validate_game_full(payload)
+    reads = payload["plies"][0]["piece_reads"]
+    assert reads[0]["th"] == "Nxe5" and reads[0]["semantic"] == "threat"
+    assert reads[1]["semantic"] == "recapture"
+    assert "piece_reads" not in payload["plies"][1]
     payload = build_full_game(_white(), _black())
     assert [p["ply"] for p in payload["plies"]] == [1, 2, 3, 4]
     assert payload["status"] == "complete"

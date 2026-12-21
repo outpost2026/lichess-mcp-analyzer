@@ -283,6 +283,34 @@ function renderBoard(fen, ply, target) {
     22,
     `Modrá šipka: odehraný tah ${ply?.san || ""}`
   );
+  // Orange ring = forcing move from the engine's PV, not the played move.
+  if (main && Array.isArray(ply?.piece_reads)) {
+    const threat = ply.piece_reads.find((read) => read?.semantic === "threat");
+    if (threat?.target) {
+      const to = squareXY(threat.target, flipped);
+      const ring = el("svg", {
+        class: "board-arrow board-arrow--threat",
+        viewBox: "0 0 800 800",
+        "aria-hidden": "true",
+      });
+      const tip = el("title");
+      tip.textContent = `Z varianty motoru: ${threat.th} na ${threat.target}`;
+      ring.append(
+        tip,
+        el("circle", {
+          cx: to.x,
+          cy: to.y,
+          r: 17,
+          fill: "none",
+          stroke: "#e6b45f",
+          "stroke-width": 5,
+          "stroke-dasharray": "9 7",
+          opacity: 0.9,
+        })
+      );
+      box.append(ring);
+    }
+  }
 }
 
 function updateEvalBar(ply) {
@@ -1548,6 +1576,24 @@ function select(ply, opts = {}) {
     choice.textContent = ply.best;
     best.append(label, choice);
     root.append(best);
+  }
+
+  // Qualitative PV board signal: forcing move the engine actually published.
+  const reads = Array.isArray(ply.piece_reads) ? ply.piece_reads : [];
+  if (reads.length) {
+    const strip = document.createElement("div");
+    strip.className = "hud-piece";
+    for (const read of reads.slice(0, 2)) {
+      const kind = read.semantic === "recapture" ? "odpověď" : read.semantic === "check" ? "šach" : "hrozba";
+      const chip = document.createElement("span");
+      chip.className = "hud-piece-chip " + (read.semantic || "threat");
+      chip.textContent = `${kind} ${read.th} · ${read.sq}→${read.target}`;
+      chip.title =
+        `Tah z varianty motoru: ${read.th} z pole ${read.sq} na ${read.target}` +
+        (read.victim ? `, bere ${read.victim}` : "");
+      strip.append(chip);
+    }
+    root.append(strip);
   }
 
   // Walk flagged moves in game order without going back to the list.

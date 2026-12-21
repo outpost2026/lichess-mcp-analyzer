@@ -187,7 +187,29 @@
         "fen_before": { "type": "string" },
         "best": { "type": "string", "description": "Engine's preferred SAN at this ply; empty when unmeasured." },
         "rank": { "type": ["integer", "null"], "minimum": 1 },
-        "analyzed": { "type": "boolean" }
+        "analyzed": { "type": "boolean" },
+        "piece_reads": {
+          "type": "array",
+          "description": "Additive 1.0: up to two forcing pieces published in the measured PV of this ply. Same shape as compact 2.9 piece_reads.",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": {
+            "type": "object",
+            "required": ["sq", "pc", "role", "th"],
+            "additionalProperties": false,
+            "properties": {
+              "sq": { "type": "string", "minLength": 2 },
+              "pc": { "type": "string", "minLength": 1, "maxLength": 1 },
+              "role": { "const": "monster" },
+              "th": { "type": "string", "minLength": 1 },
+              "side": { "enum": ["white", "black"] },
+              "target": { "type": "string", "minLength": 2, "maxLength": 3 },
+              "victim": { "type": ["string", "null"], "maxLength": 1 },
+              "kind": { "enum": ["capture", "check", "mate"] },
+              "semantic": { "enum": ["threat", "recapture", "check"] }
+            }
+          }
+        }
       }
     }
   }

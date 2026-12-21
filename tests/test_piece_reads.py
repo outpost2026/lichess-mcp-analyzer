@@ -21,6 +21,29 @@ def test_forcing_pv_move_becomes_a_monster_read():
     assert reads[0]["sq"] == "f3"
     assert reads[0]["pc"] == "N"
     assert reads[0]["role"] == "monster"
+    assert reads[0]["side"] == "white"
+    assert reads[0]["target"] == "e5"
+    assert reads[0]["victim"] == "p"
+    assert reads[0]["kind"] == "capture"
+    assert reads[0]["semantic"] == "threat"
+
+
+def test_recapture_is_not_labelled_as_a_threat():
+    reads = reads_for_flag(_flag(["Nxe5", "Nxe5"]))
+    assert len(reads) == 2
+    assert reads[1]["sq"] == "c6"
+    assert reads[1]["side"] == "black"
+    assert reads[1]["victim"] == "N"
+    assert reads[1]["semantic"] == "recapture"
+    assert reads[1]["role"] == "monster"  # frozen alias stays intact
+
+
+def test_check_pv_move_is_typed_as_check():
+    start = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR w KQkq - 2 3"
+    reads = reads_for_flag(_flag(["Qh5", "Nf6", "Qxf7+"], start))
+    assert any(
+        r["th"] == "Qxf7+" and r["kind"] == "check" and r["semantic"] == "check" for r in reads
+    )
 
 
 def test_quiet_pv_yields_no_read_instead_of_an_inferred_threat():

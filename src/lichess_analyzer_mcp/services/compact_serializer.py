@@ -678,10 +678,8 @@ def to_compact_v2(
         if reads and isinstance(flag["cp"], (int, float)) and flag["cp"] > FEN_CP_THRESHOLD:
             piece_candidates.append((float(flag["cp"]), ply_key, reads))
 
-    # 2.7/Wave 1: one highest-cp piece read to protect the size budget.
-    # Every published read comes from a measured PV (no inference).
     piece_reads: dict[str, list[dict]] = {}
-    for _cp_value, ply_key, reads in sorted(piece_candidates, reverse=True)[:1]:
+    for _cp_value, ply_key, reads in sorted(piece_candidates, reverse=True)[:3]:
         piece_reads[ply_key] = reads
 
     coverage = {
@@ -1238,10 +1236,31 @@ def validate_compact(data: dict) -> None:
             if not isinstance(reads, list) or not 1 <= len(reads) <= 2:
                 _fail(f"$.piece_reads[{key!r}]", "must list 1..2 piece reads")
             for read in reads:
-                if not isinstance(read, dict) or set(read) != {"sq", "pc", "role", "th"}:
+                if not isinstance(read, dict):
+                    _fail(f"$.piece_reads[{key!r}]", "unexpected piece-read shape")
+                keys = set(read)
+                required = {"sq", "pc", "role", "th"}
+                additive = {"side", "target", "victim", "kind", "semantic"}
+                if not required <= keys or not keys <= required | additive:
                     _fail(f"$.piece_reads[{key!r}]", "unexpected piece-read shape")
                 if read["role"] != "monster":
                     _fail(f"$.piece_reads[{key!r}]", "role must be monster")
+                if keys & additive:
+                    if read.get("side") not in ("white", "black"):
+                        _fail(f"$.piece_reads[{key!r}]", "side must be white or black")
+                    target = read.get("target")
+                    if not isinstance(target, str) or not 2 <= len(target) <= 3:
+                        _fail(f"$.piece_reads[{key!r}]", "target must be a square name")
+                    victim = read.get("victim")
+                    if victim is not None and (not isinstance(victim, str) or len(victim) != 1):
+                        _fail(f"$.piece_reads[{key!r}]", "victim must be a piece symbol or null")
+                    if read.get("kind") not in ("capture", "check", "mate"):
+                        _fail(f"$.piece_reads[{key!r}]", "kind must be capture/check/mate")
+                    if read.get("semantic") not in ("threat", "recapture", "check"):
+                        _fail(
+                            f"$.piece_reads[{key!r}]",
+                            "semantic must be threat/recapture/check",
+                        )
 
     clusters = data.get("clusters")
     if clusters is not None:

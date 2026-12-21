@@ -97,6 +97,47 @@ def test_fact_pack_has_no_cp_and_full_best_move_label():
     assert validate_specificity(text, pack) == []
 
 
+def test_fact_pack_adds_decisive_move_piece_signal_and_pattern_caveat():
+    quiet_decisive = {
+        "ply": 33,
+        "san": "Rc1",
+        "classification": "inaccuracy",
+        "cp_loss": 60,
+        "phase": "middlegame",
+        "win_prob_before": 0.42,
+        "win_prob_after": 0.38,
+        "best_move_san": "a4",
+        "game_impact": "equal_to_losing",
+    }
+    meta = dict(
+        META,
+        piece_reads={
+            "45": [
+                {
+                    "sq": "b7",
+                    "pc": "q",
+                    "role": "monster",
+                    "th": "Qxb7",
+                    "side": "black",
+                    "target": "c6",
+                    "victim": None,
+                    "kind": "capture",
+                    "semantic": "threat",
+                }
+            ]
+        },
+        pattern_coverage={"flagged": 3, "matched": 1},
+    )
+    pack = build_fact_pack_v2(meta, [*MOVES, quiet_decisive])
+    assert "Rozhodující tah: 17. Rc1, z vyrovnané do horší, správně bylo a4" in pack
+    assert "Motorová varianta po 23. Qxb7 ukazuje Qxb7 z pole b7." in pack
+    assert (
+        "Patterny jsou hypotézy z jedné partie: 1 z 3 flagovaných tahů mělo pojmenovaný vzorec."
+        in pack
+    )
+    assert validate_specificity(GOOD, pack) == []
+
+
 def test_generic_text_fails_and_specific_passes():
     pack = build_fact_pack_v2(META, MOVES, OPP)
     generic = (

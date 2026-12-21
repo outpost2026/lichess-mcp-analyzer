@@ -27,6 +27,7 @@ from __future__ import annotations
 from typing import Iterable, NoReturn
 
 from lichess_analyzer_mcp.models.game import GameAnalysis, MoveAnalysis
+from lichess_analyzer_mcp.services.piece_reads import reads_for_flag
 
 SCHEMA_NAME = "game_full"
 SCHEMA_V = "1.0"
@@ -55,6 +56,9 @@ _PLY_REQUIRED = {
     "rank",
     "analyzed",
 }
+# Additive over 1.0: old readers ignore it, new UI can highlight the forcing
+# piece that the engine actually published in the PV.
+_PLY_OPTIONAL = {"piece_reads"}
 
 
 class TimelineMismatchError(ValueError):
@@ -86,7 +90,7 @@ def _to_white_prob(value: float | None, color: str) -> float | None:
 
 def _ply_entry(move: MoveAnalysis, color: str) -> dict:
     measured = bool(move.analyzed)
-    return {
+    entry = {
         "ply": int(move.ply),
         "mover_color": color,
         "san": move.move_san,
@@ -105,6 +109,10 @@ def _ply_entry(move: MoveAnalysis, color: str) -> dict:
         "rank": int(move.played_rank) if measured and move.played_rank >= 1 else None,
         "analyzed": measured,
     }
+    reads = reads_for_flag({"fen_before": move.fen, "engine_lines": move.engine_lines})
+    if reads:
+        entry["piece_reads"] = reads
+    return entry
 
 
 def _game_block(analyses: dict[str, GameAnalysis]) -> dict:
@@ -262,7 +270,7 @@ def validate_game_full(data: dict) -> None:
         missing = _PLY_REQUIRED - entry.keys()
         if missing:
             _fail(path, f"is missing {sorted(missing)}")
-        extra = entry.keys() - _PLY_REQUIRED
+        extra = entry.keys() - _PLY_REQUIRED - _PLY_OPTIONAL
         if extra:
             _fail(path, f"has unexpected keys {sorted(extra)}")
 
@@ -282,6 +290,26 @@ def validate_game_full(data: dict) -> None:
         analyzed = entry["analyzed"]
         if not isinstance(analyzed, bool):
             _fail(f"{path}.analyzed", "must be a boolean")
+
+        if "piece_reads" in entry:
+            reads = entry["piece_reads"]
+            if not isinstance(reads, list) or not 1 <= len(reads) <= 2:
+                _fail(f"{path}.piece_reads", "must list 1..2 piece reads")
+            for read in reads:
+                keys = set(read) if isinstance(read, dict) else set()
+                required = {"sq", "pc", "role", "th"}
+                additive = {"side", "target", "victim", "kind", "semantic"}
+                if not required <= keys or not keys <= required | additive:
+                    _fail(f"{path}.piece_reads", "unexpected piece-read shape")
+                if read["role"] != "monster":
+                    _fail(f"{path}.piece_reads", "role must be monster")
+                if keys & additive:
+                    if read.get("side") not in ("white", "black"):
+                        _fail(f"{path}.piece_reads", "side must be white or black")
+                    if read.get("kind") not in ("capture", "check", "mate"):
+                        _fail(f"{path}.piece_reads", "kind must be capture/check/mate")
+                    if read.get("semantic") not in ("threat", "recapture", "check"):
+                        _fail(f"{path}.piece_reads", "semantic must be threat/recapture/check")
 
         cp_loss = entry["cp_loss"]
         if analyzed:

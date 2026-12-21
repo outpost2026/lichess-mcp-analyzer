@@ -837,6 +837,9 @@
       .board-arrow--played {
         z-index: 2;
       }
+      .board-arrow--threat {
+        z-index: 3;
+      }
       .board-resize {
         width: 10px;
         height: var(--board-size, 320px);
@@ -1144,6 +1147,30 @@
       .hud-best b {
         color: var(--green);
         font: 700 16px/1.3 ui-monospace, Consolas, monospace;
+      }
+      .hud-piece {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 8px;
+      }
+      .hud-piece-chip {
+        padding: 3px 8px;
+        border: 1px dashed rgba(230, 180, 95, 0.5);
+        border-radius: 999px;
+        background: rgba(230, 180, 95, 0.09);
+        color: #e6c48a;
+        font: 600 11px/1.5 ui-monospace, Consolas, monospace;
+      }
+      .hud-piece-chip.recapture {
+        border-color: rgba(143, 184, 216, 0.45);
+        background: rgba(143, 184, 216, 0.08);
+        color: #a8c8e6;
+      }
+      .hud-piece-chip.check {
+        border-color: rgba(240, 166, 60, 0.5);
+        background: rgba(240, 166, 60, 0.1);
+        color: #f0b66e;
       }
       .hud-best[hidden] {
         display: none;
@@ -1533,7 +1560,7 @@
                 ></div>
               </div>
               <div id="board-status" class="board-status">
-                modrá šipka = odehraný tah · zelená = nejlepší tah enginu · hodnocení White POV
+                modrá = odehraný tah · zelená = nejlepší tah enginu · oranžový kroužek = tah z varianty motoru
               </div>
             </div>
             <div class="chart-col">
