@@ -1,23 +1,23 @@
 # LLM narativní coaching — kánon, postmortem a výzkumný deep-dive
 
 **Datum:** 2026-12-21 | **Status:** AKTIVNÍ (canon pro LLM narrativní coaching) | **Autor:** LLM agent (opencode), auditní session 2026-12-21
-**Rozsah:** single-game LLM narativ v extension/bridge; nemění compact 2.9 / detailed 1.2 schémata. Pro runtime kontrakt je stále kanon `docs/COMPACT_JSON_FOR_LLM.md`, pro stav projektu `docs/SESSION_HANDOFF_2026-12-21.md`.
+**Rozsah:** single-game LLM narativ v extension/bridge; nemění compact 2.9 / detailed 1.2 schémata. Pro runtime kontrakt je stále kanon `docs/COMPACT_JSON_FOR_LLM.md`, pro stav projektu `docs/SESSION_HANDOFF_2026-12-21.md`. Zdrojový audit na HEAD `0cea379` a provenanční matice jsou v datovaném ledgeru v `_ARCHIVE/`.
 
 ---
 
 ## 1. Executive summary
 
-LLM narativ je dnes **funkční, měřitelný a validovaný** produktový řetězec: extension si přes lokální bridge vyžádá narativ k partii, bridge spustí `scripts/coach.py` nad cache, ten sestaví deterministický fact pack v2 a zavolá OpenCode Go provider s modelem **`glm-5.3-flash`** (výchozí; `deepseek-v4.1-flash` je opt-in). Výstup projde formátovou validací, grounding validací na tahy/čísla a kontrolou výsledku; bridge uloží jen text bez tvrdého porušení kontraktu.
+LLM narativ je **funkční řetězec s částečnou deterministickou validací**, nikoli důkaz sémantické pravdivosti. Extension si přes lokální bridge vyžádá narativ, bridge spustí `scripts/coach.py` nad cache a ten sestaví fact pack v2. Aktuální výchozí provider/model a jejich historická měření jsou níže; výstup kontrolují formátové, tahové/číselné a výsledekové guardy, které však nezavírají časovou atribuci PV, kauzalitu ani všechna tvrzení.
 
-Co je ověřené (2026-12-20/21):
+Historická provozní evidence (2026-12-20/21; není znovu změřena v auditu HEAD `0cea379`):
 
 - OpenCode Go endpoint `https://opencode.ai/inference/go/openai/v1/chat/completions` funguje s `OPENCODE_API_KEY`; autentizace, `usage.opencode.billing_source=go` a allowance jsou logované.
 - Výchozí model je `glm-5.3-flash` (13,8–18,5 s v reálných bězích, validní výstup); `deepseek-v4.1-flash` je dostupný, ale v 2/3 běhů spálil celý `max_tokens` na reasoning (72–74 s, prázdný obsah) a je jen opt-in.
 - Fact pack v2 je bez zakázaného `cp`, obsahuje explicitní **`Výsledek pro hráče`**, profil fází, `Chyby podle fází`, české pattern hypotézy (B/C/T/U), celkový počet flagovaných tahů a volitelné PV pokračování (`NARRATIVE_FACT_VARIANT=rich`).
 - Kontrola výsledku `validate_outcome_claim()` odhalila a zablokovala inverzi výsledku na partii `FtWMkUWV` (`0-1` za černého = výhra); vadná uložená narace byla v `data/analytics.db` nahrazena opravenou (1 290 znaků, 18,5 s, `provider=OpenCode Go`, `model=glm-5.3-flash`).
-- Poslední ověřené gates: pytest **672 passed / 18 deselected** (fast) + ruff clean; dokumentační gate `scripts/verify_docs_trimming.py` PASS po této auditní aktualizaci.
+- Aktuální statické/unit gates na HEAD `0cea379` (2026-12-21): pytest **679 passed / 18 deselected**, Ruff PASS a `verify_docs_trimming.py` PASS; mypy **FAIL**, jedna chyba v `narrative_v2.py:354` (`str | None` přiřazeno do `str`). Nebyl spuštěn živý browser, LLM provider ani 18 real-engine testů.
 
-Co ještě není vyřešené (otevřené, viz §7): verzování/invalidace uložených narací v DB (cache může po fixu vracet starý text), chybějící analýza soupeřových tahů (nevyužité chyby soupeře), omezená sémantická validace (validátor nepozná každé tvrzení), latence/retry budget a lidské hodnocení `rich` varianty.
+Co ještě není vyřešené (otevřené, viz §7): nesoulad PV před tahem vs popis „po tahu“ a jeho vykreslení na statické desce, nefunkční force-refresh kontrakt, verze/invalidace narativní cache, chybějící analýza soupeřových tahů, omezená sémantická validace, latence/retry budget a lidské hodnocení `rich` varianty.
 
 ---
 
@@ -88,7 +88,8 @@ Měřené hodnoty, na které se lze odvolávat (všechny jsou dated evidence pro
 | Varianta A base GLM (3 partie) | OpenCode Go / `glm-5.3-flash` | 13,8–16,9 s | 3/3 validní |
 | Varianta B rich GLM (3 partie) | OpenCode Go / `glm-5.3-flash` | 15,9–17,9 s | 3/3 validní; SNR 0,85 vs 0,75 na `Wx4YWqTx`, ale 0,46 vs 0,75 na `8YrryOy0` |
 | Varianta C base DeepSeek (3 partie) | OpenCode Go / `deepseek-v4.1-flash` | 14,4 s / 74,5 s / 72,5 s | 1/3 validní; 2× `finish=length`, 0 znaků, 12 tisíc reasoning znaků |
-| Testy před auditní dokumentací | fast pytest | 10,2 s | 672 passed, 18 deselected (real-engine), ruff clean |
+| Historický test run před auditní dokumentací | fast pytest | 10,2 s | 672 passed, 18 deselected (real-engine), ruff clean; nejde o stav HEAD `0cea379` |
+| Po P0/P1 opravách (necommitnuto) | všechny gates | 21,9 s pytest | pytest 684 passed / 18 deselected; ruff PASS; mypy PASS (76 souborů); docs gate PASS |
 
 ---
 
@@ -115,7 +116,7 @@ Tato sekce je záměrně nejdelší část dokumentu. Většina defektů nebyla 
 | E13 | Střední | Fact pack má „Soupeřovy chyby, které hráč nevyužil“, ale v produkci je vždy prázdné | `analysis.moves` obsahuje jen tahy hráče (perspektiva), `opponent_moves` v `build_fact_pack_v2` je jen volitelný parametr, který `coaching_single_game` nepředává; „podpora v kódu“ ≠ data v pipeline | Zatím jen dokumentováno jako známé omezení (nepředstírat, že soupeř chyboval); budoucí rozšíření analyzátoru je v §7 | Testovat skutečný payload, ne jen existenci parametru; odlišit „nepřítomné“ od „nula“ |
 | E14 | Střední (rozhodovací) | Varianta `rich` s PV vypadá konkrétněji, ale SNR na `8YrryOy0` kleslo 0,75 → 0,46 a text je delší; místy model popisuje variantu, ne hru | Předpoklad „více faktů = lepší coaching“; PV zvyšuje počet kotev a může svádět k engine worship; SNR je jen orientační | `rich` je opt-in (`NARRATIVE_FACT_VARIANT=rich`), výchozí zůstává `base`; rozhodnutí až po lidském hodnocení | A/B s pevným rubrikou a více hrami; sledovat jak grounded přesnost, tak čitelnost a délku |
 | E15 | Střední (proces) | Kontextové artefakty byly stale: `.ai_state.json` (HEAD `fa23898`, pytest 571, odkazy na staré kontrakty), `SESSION_HANDOFF` z 17. 11. bez narrative update, docs budget 249 976/250 000 B; lokální ignored `index_lichess-analyzer-mcp.md` (2026-11-08) je stale a obsahuje starý API klíč | „Dokumentace se udržuje sama“ / historické snapshoty se nepřeznačily; trimming budget se naplnil starými artefakty; generovaný index se nedetekuje v `.gitignore` | Tento audit: nový kánon + nový datovaný handoff + banner na starém + aktualizovaný contract/verify/.ai_state; budget navýšen na 320 kB s odůvodněním v CHANGELOG; doporučena rotace klíče a odstranění ignored indexu | Při každém uzavření session ověřit `verify_docs_trimming.py`, `git ls-files`, `.ai_state.json`, `.session`; nikdy nedávat tajné klíče do generovaných indexů |
-| E16 | Nízká (proces) | mypy gate selhal na `narrative_v2.py`: `Need type annotation for "best_pv"` (1 error / 76 souborů) po přidání `rich` varianty | Předchozí session ověřila pytest a ruff, ale mypy ne; předpoklad „zelené testy = zelené gates“ | `best_pv: list[Any] = []` (commit `[TYPING]`), mypy green 76 souborů | Před tvrzením hotovo pouštět všechny gates: pytest + ruff + mypy + `verify_docs_trimming.py` |
+| E16 | Nízká (proces) | Historická chyba mypy `Need type annotation for "best_pv"` (1 error / 76 souborů) po přidání `rich` varianty | Předpoklad „zelené testy = zelené gates“ | `best_pv: list[Any] = []` (commit `[TYPING]`) odstranilo tuto tehdejší chybu; na HEAD `0cea379` byla jiná chyba na `narrative_v2.py:354`, opravená přejmenováním na `pattern_label` (mypy PASS 76 souborů). | Před tvrzením hotovo pouštět všechny gates: pytest + ruff + mypy + `verify_docs_trimming.py` |
 
 ### 4.2 Kritické případové studie
 
@@ -221,12 +222,15 @@ Reprodukce: skript variantního běhu nebyl committed (dočasný nástroj); jeho
 
 | ID | Oblast | Riziko / nález | Návrh | Priorita |
 |---|---|---|---|---|
-| N1 | Cache narací (E12) | `narratives` nemá verzi promptu/fact packu/validátoru; po opravě kódu se vrací starý špatný text; bridge při čtení jen vrací DB řádek | Přidat `prompt_version` / `fact_pack_variant` / hash do tabulky nebo DB klíče; při čtení revalidovat nebo invalidovat při deployi; `refresh=1` v API už je, ale není vynucené | P0 |
+| N0 | PV temporal/coordinate semantics | `engine_lines[0].pv` vzniká z `fen_before`; PV se posouvá sekvenčně, zatímco report zobrazuje `fen_before`. **Částečně opraveno:** fact pack uvádí „Motorová varianta z pozice před … (větev PV, ne odehraná pozice)“ a report nekreslí kroužek na statickou desku, jen text `(PV)`. | Zbývá: explicitní provenance `best_pv_before_move` vs `played_pv_after_move`; případný replay PV větve před overlayem. Testovat pozici i text. | P0 |
+| N1 | Cache narací a force refresh | Tabulka `narratives` nemá verzi promptu/fact packu/validátoru. **Force refresh opraveno:** `refresh=1` obchází DB cache, report fallback i `generate_narrative` cache, vrací `source=generated, cache_hit=false`; chyba refresh = 503 bez stale fallbacku. | Zbývá: ukládat identity analysis runu, prompt/fact-pack/validator a stale hit odmítnout nebo znovu validovat. | P0 |
+| N1a | Perspektiva a hloubka | **Částečně opraveno:** report-file fallback filtruje barvu i depth; bridge timeline/narace přijímají `depth`, timeline cache je klíčovaná `(game_id, depth)` a extension předává depth z uložené historie. | Zbývá: sdílený `analysis_run_id` mezi exportem a reportem nebo viditelné označení rozdílných runů (export vs timeline). | P1 |
+| N1b | Opt-in narace | Otevření reportu vždy volá narrative endpoint; cache miss může spustit externí LLM, i když checkbox řídil jen exportní job. | Rozdělit načtení cached narace od generování a před novým provider voláním vyžádat explicitní akci/opt-in. | P1 |
 | N2 | Chybějící fakta o soupeři (E13) | Nevyužité chyby soupeře nejdou koučovat; `opponent_moves` je jen prázdný default | Rozšířit analýzu/flagování o soupeřovy tahy v rámci budgetu nebo druhý odlehčený průchod; teprve pak přidat do fact packu a promptu | P1 |
 | N3 | Sémantická validace | Validátor chytí tokeny/čísla/tahy/výsledek, ne fázovou záměnu, kauzalitu, „engine worship“; issue `FtWMkUWV` měl i chybu „všechny v zahájení“ | Atomický fact audit (inspirace FActScore/CoVe): extrahovat tvrzení a porovnat s packem; případně strukturovaný JSON draft → render; lidská rubrika na vzorku | P1 |
-| N4 | Latence / dostupnost | GLM 13,8–18,5 s je blízko 25s budgetu při retry; DeepSeek 13–74 s; pozorován přechodný 503; bridge má jen 28 s | Měřit p50/p95, přidat retry/backoff pro 5xx, zvážit levný fallback model nebo asynchronní job/SSE architekturu pro delší reasoning; držet tvrdé/soft pravidla | P1 |
+| N4 | Latence / dostupnost | Historická měření GLM 13,8–18,5 s jsou blízko 25s budgetu při retry; DeepSeek 13–74 s; pozorován přechodný 503; bridge má 28s limit. | Znovu měřit p50/p95 v produkčním promptu, přidat krátký retry/backoff pro 5xx až po budget analýze; asynchronní job/SSE posuzovat zvlášť. Historická čísla nejsou aktuální benchmark. | P1 |
 | N5 | Patterny v packu | `PATTERN_CS` mapuje jen B/C/T/U; per-move J/R/S/V (Impulsive check block, Endgame relaxation, Capture aversion under check, Wrong check response) se v packu tiše vynechají | Doplnit české mapování a testy; vždy fallback místo tichého vynechání | P2 |
-| N6 | Hodnocení kvality | Chybí zlatá sada, fixní rubrika, lidské skóre a verzované prompty; SNR je jen orientační | Budoucí eval skript (návrh `eval_narratives.py`), 5–10 her, rubric (pravdivost, konkrétnost, didaktická hodnota, čitelnost, délka), A/B base vs rich, few-shot experiment | P2 |
+| N6 | Hodnocení kvality | Chybí zlatá sada, fixní rubrika, lidské skóre a verzované prompty; `specificity_score` je sentence-level orientační skóre, ne claim-level SNR. | Golden set 10–20 anonymizovaných/bezpečných fixtures, atomic-claim support audit, kritické chyby jako stop-faktory; A/B base vs rich až po stejném runu a rubrice. Viz datovaný ledger v `_ARCHIVE/`. | P1 |
 | N7 | Kontextová hygiena | Lokální ignored `index_lichess-analyzer-mcp.md` je stale (2026-11-08) a obsahuje starý API klíč; starý `.session` snapshot je historický | Rotovat/odstranit starý klíč, index negenerovat do trackovaných cest; při uzavření session aktualizovat `.ai_state.json`, handoff, `verify_docs_trimming.py` | P1 (security) |
 | N8 | Telemetrie | `usage.opencode` a model se logují, ale není agregace úspěšnosti, latence, validit, allowance per model/partii | Lehký JSONL log nebo rozšíření `analytics.db` o `narrative_runs` (model, latency, valid, violations, allowance) | P2 |
 | N9 | Dokumentační budget | Aktivní docs rostly na 249 976 B a limit 250 kB blokoval hluboký kánon; starý handoff zůstal v docs jako historický snapshot | Po auditu zvýšen limit na 320 kB (`scripts/verify_docs_trimming.py`), nový datovaný handoff + tento kánon; při dalším růstu archivovat skutečně jen procesní artefakty | P3 |
@@ -235,9 +239,11 @@ Reprodukce: skript variantního běhu nebyl committed (dočasný nástroj); jeho
 
 ## 8. Rozhodnutí pro autora a uzavření session
 
-1. **Varianta narativu:** ponechat výchozí `base` (stručnější, stabilnější), nebo přepnout na `rich` (konkrétnější mechanismy z PV, delší, smíšené SNR)? Doporučení: nejdřív lidská rubrika na 5–10 hrách; do rozhodnutí zůstává `base` výchozí a `rich` je opt-in.
-2. **DeepSeek:** ponechat jen opt-in (`OPENCODE_GO_MODEL=deepseek-v4.1-flash`), nebo investovat do asynchronního generování / delšího budgetu? Doporučení: pro 28s bridge zůstat u GLM.
-3. **Priorita další session:** N1 (verzování/invalidace cache narací) a N4 (krátký 5xx retry + měření) jsou nejrychlejší zpevnění; N2 (soupeřovy chyby) a N3 (atomická validace) jsou největší kvalitativní skok pro „zkušeného kouče“.
-4. **Kontext:** tento soubor je kanon pro LLM narrativní coaching; aktuální stav projektu je v `docs/SESSION_HANDOFF_2026-12-21.md`; dnešní uzavření zahrnuje opravy `6e044bb` a `d36f288`, regeneraci `FtWMkUWV` v DB a aktualizaci `.ai_state.json` + `.session` kontextu.
+1. **Varianta narativu:** na dosavadních třech hrách není validní důkaz převahy `rich`; `specificity_score` není claim-level SNR. `base` zůstává provizorní default a `rich` opt-in, dokud nebude verifikovaný golden set a lidská rubrika. `behavioral_confidence` nekalibrovat z pouhé asociace s výsledkem partie.
+2. **DeepSeek:** ponechat jen opt-in (`OPENCODE_GO_MODEL=deepseek-v4.1-flash`); historický vzorek nestačí na nové rozhodnutí o modelu ani budgetu.
+3. **Priorita další session:** N1 cache identity (prompt/fact-pack/validator/run provenance);
+   N1b explicitní LLM opt-in při cache miss; N3 atomická validace a N6 eval set následují před
+   rozšiřováním obsahu. N0 formulační/overlay část a N1 force refresh jsou hotové.
+4. **Kontext:** tento soubor je kanon pro LLM narativní coaching; aktuální stav je v `docs/SESSION_HANDOFF_2026-12-21.md`. Aktuální auditní snapshot je HEAD `0cea379`; přesný ledger a acceptance gates jsou v datovaném archivu `_ARCHIVE/`.
 
-**Datum auditu:** 2026-12-21. **Příští review trigger:** před změnou promptu/fact packu/validátoru nebo při první nové hře, která znovu ukáže sémantickou chybu, kterou validátor nezachytil.
+**Datum auditu:** 2026-12-21. **Příští review trigger:** před změnou promptu/fact packu/validátoru, před přijetím rich jako defaultu, nebo při první nové hře, která ukáže sémantickou chybu, kterou validátor nezachytil.

@@ -124,11 +124,15 @@ async function recordGame(file, cards, side) {
   await chrome.storage.local.set({ games: games.slice(0, 200) });
 }
 
-async function timeline({ gameId, refresh }) {
+async function timeline({ gameId, refresh, depth }) {
   if (!/^[A-Za-z0-9]{8}$/.test(gameId || "")) {
     throw new Error("Neplatné ID hry.");
   }
-  return api(`/games/${gameId}/timeline${refresh ? "?refresh=1" : ""}`);
+  const query = [];
+  if (refresh) query.push("refresh=1");
+  const chosen = Number(depth);
+  if (DEPTH_CHOICES.includes(chosen)) query.push(`depth=${chosen}`);
+  return api(`/games/${gameId}/timeline${query.length ? "?" + query.join("&") : ""}`);
 }
 
 async function openReport({ gameId, pov }) {
@@ -211,16 +215,19 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     jobs: () => jobs(),
     games: () => games(),
     timeline: () => timeline(message),
-    narrative: () =>
-      api(
+    narrative: () => {
+      const chosen = Number(message.depth);
+      return api(
         `/games/${encodeURIComponent(message.gameId || "")}/narrative?` +
           [
             message.color ? `color=${encodeURIComponent(message.color)}` : "",
+            DEPTH_CHOICES.includes(chosen) ? `depth=${chosen}` : "",
             message.refresh ? "refresh=1" : "",
           ]
             .filter(Boolean)
             .join("&")
-      ),
+      );
+    },
     analyticsOpenings: () =>
       api(
         "/analytics/openings?" +

@@ -129,7 +129,7 @@ def _fake_runner(game_id, color, llm, out_path, depth=14):
     }
 
 
-def _fake_timeline(game_id):
+def _fake_timeline(game_id, depth=14):
     return {
         "schema": "game_full",
         "v": "1.0",
@@ -142,11 +142,11 @@ def _fake_timeline(game_id):
 
 @pytest.fixture
 def bridge(tmp_path):
-    calls: list[str] = []
+    calls: list[tuple[str, int]] = []
 
-    def timeline_runner(game_id):
-        calls.append(game_id)
-        return _fake_timeline(game_id)
+    def timeline_runner(game_id, depth=14):
+        calls.append((game_id, int(depth)))
+        return _fake_timeline(game_id, depth)
 
     server = BridgeServer(
         ("127.0.0.1", 0),
@@ -629,25 +629,37 @@ def test_timeline_returns_payload_and_caches(bridge):
 
     status, payload, _ = call(bridge["base"], url)
     assert status == 200
-    assert bridge["timeline_calls"] == ["abcd1234"], "second call must hit the cache"
+    assert bridge["timeline_calls"] == [("abcd1234", 14)], "second call must hit the cache"
 
 
 def test_timeline_refresh_bypasses_cache(bridge):
     url = f"/games/abcd1234/timeline?token={TOKEN}"
     call(bridge["base"], url)
     call(bridge["base"], url + "&refresh=1")
-    assert bridge["timeline_calls"] == ["abcd1234", "abcd1234"]
+    assert bridge["timeline_calls"] == [("abcd1234", 14), ("abcd1234", 14)]
+
+
+def test_timeline_depth_is_validated_and_cached_per_depth(bridge):
+    base_url = f"/games/abcd1234/timeline?token={TOKEN}"
+    status, _, _ = call(bridge["base"], base_url + "&depth=15")
+    assert status == 400
+    status, _, _ = call(bridge["base"], base_url + "&depth=abc")
+    assert status == 400
+    call(bridge["base"], base_url + "&depth=14")
+    call(bridge["base"], base_url + "&depth=16")
+    call(bridge["base"], base_url + "&depth=16")
+    assert bridge["timeline_calls"] == [("abcd1234", 14), ("abcd1234", 16)]
 
 
 def test_timeline_cold_runs_are_serialised(tmp_path):
     calls: list[float] = []
     lock = threading.Lock()
 
-    def slow_runner(game_id):
+    def slow_runner(game_id, depth=14):
         with lock:
             calls.append(time.time())
         time.sleep(0.2)
-        return _fake_timeline(game_id)
+        return _fake_timeline(game_id, depth)
 
     server = BridgeServer(
         ("127.0.0.1", 0),
@@ -805,7 +817,7 @@ def test_narrative_endpoint_generates_when_only_deterministic(bridge, monkeypatc
     monkeypatch.setattr(
         bridge_module,
         "generate_narrative",
-        lambda reports_dir, db_path, game_id, color: {
+        lambda reports_dir, db_path, game_id, color, **kwargs: {
             "game_id": game_id,
             "color": color,
             "report": "## Co se stalo\nVygenerovaný narativ.",
@@ -813,12 +825,124 @@ def test_narrative_endpoint_generates_when_only_deterministic(bridge, monkeypatc
             "chars": 33,
             "status": "ok",
             "source": "generated",
+            "cache_hit": False,
         },
     )
     status, body, _ = call(bridge["base"], "/games/abcd1234/narrative?color=black", token=TOKEN)
     assert status == 200
     assert body["provider"] == "Pollinations"
     assert body["source"] == "generated"
+
+
+def test_narrative_refresh_forces_generation_and_skips_stale_report(bridge, monkeypatch):
+    name = "single_game_abcd1234_20261211_140000.json"
+    doc = _payload("abcd1234", "white", True)
+    doc["detailed"]["report"] = "[DATA] Stale report narrative"
+    doc["detailed"]["llm"] = {"status": "ok", "provider": "Pollinations"}
+    with open(os.path.join(str(bridge["dir"]), name), "w", encoding="utf-8") as fh:
+        json.dump(doc, fh)
+
+    calls: list[dict] = []
+
+    def fake_generate(reports_dir, db_path, game_id, color, *, force=False, depth=None):
+        calls.append({"color": color, "force": force, "depth": depth})
+        return {
+            "game_id": game_id,
+            "color": color,
+            "report": "## Co se stalo\nNový narativ.",
+            "provider": "Pollinations",
+            "chars": 32,
+            "status": "ok",
+            "source": "generated",
+            "cache_hit": False,
+        }
+
+    monkeypatch.setattr(bridge_module, "generate_narrative", fake_generate)
+    url = f"/games/abcd1234/narrative?refresh=1&token={TOKEN}"
+    status, first, _ = call(bridge["base"], url)
+    status2, second, _ = call(bridge["base"], url)
+    assert status == 200 and status2 == 200
+    assert first["source"] == "generated" and first["cache_hit"] is False
+    assert second["source"] == "generated"
+    assert len(calls) == 2, "every refresh must bypass report fallback and regenerate"
+    assert all(item["force"] is True and item["depth"] == 14 for item in calls)
+
+
+def test_narrative_refresh_failure_does_not_return_stale_report(bridge, monkeypatch):
+    name = "single_game_abcd1234_20261211_150000.json"
+    doc = _payload("abcd1234", "white", True)
+    doc["detailed"]["report"] = "[DATA] Stale report narrative"
+    doc["detailed"]["llm"] = {"status": "ok", "provider": "Pollinations"}
+    with open(os.path.join(str(bridge["dir"]), name), "w", encoding="utf-8") as fh:
+        json.dump(doc, fh)
+
+    def failing_generate(reports_dir, db_path, game_id, color, **kwargs):
+        raise RuntimeError("provider down")
+
+    monkeypatch.setattr(bridge_module, "generate_narrative", failing_generate)
+    status, body, _ = call(bridge["base"], f"/games/abcd1234/narrative?refresh=1&token={TOKEN}")
+    assert status == 503
+    assert body["error"] == "narrative_unavailable"
+
+
+def test_narrative_fallback_respects_color_and_depth(bridge, monkeypatch):
+    name = "single_game_abcd1234_20261211_160000.json"
+    white = _block("abcd1234", "white", True)
+    white["detailed"]["report"] = "[DATA] White POV narrative"
+    white["detailed"]["llm"] = {"status": "ok", "provider": "Pollinations"}
+    black = _block("abcd1234", "black", False)
+    black["detailed"]["report"] = "# deterministický souhrn"
+    black["detailed"]["llm"] = {"status": "degraded", "provider": "deterministic"}
+    doc = {"white": white, "black": black}
+    with open(os.path.join(str(bridge["dir"]), name), "w", encoding="utf-8") as fh:
+        json.dump(doc, fh)
+
+    seen: list[dict] = []
+
+    def fake_generate(reports_dir, db_path, game_id, color, *, force=False, depth=None):
+        seen.append({"color": color, "depth": depth})
+        return {
+            "game_id": game_id,
+            "color": color,
+            "report": "## Co se stalo\nČerný narativ.",
+            "provider": "Pollinations",
+            "chars": 27,
+            "status": "ok",
+            "source": "generated",
+            "cache_hit": False,
+        }
+
+    monkeypatch.setattr(bridge_module, "generate_narrative", fake_generate)
+    status, white_body, _ = call(
+        bridge["base"], f"/games/abcd1234/narrative?color=white&depth=14&token={TOKEN}"
+    )
+    assert status == 200
+    assert white_body["report"] == "[DATA] White POV narrative"
+    assert seen == []
+
+    status, black_body, _ = call(
+        bridge["base"], f"/games/abcd1234/narrative?color=black&depth=14&token={TOKEN}"
+    )
+    assert status == 200
+    assert black_body["report"] == "## Co se stalo\nČerný narativ."
+    assert seen == [{"color": "black", "depth": 14}]
+
+    status, _, _ = call(
+        bridge["base"], f"/games/abcd1234/narrative?color=white&depth=16&token={TOKEN}"
+    )
+    assert status == 200
+    assert seen[-1] == {"color": "white", "depth": 16}
+
+
+def test_jobs_reject_non_boolean_flags(bridge):
+    for body in (
+        {"game_id": "abcd1234", "llm": "false"},
+        {"game_id": "abcd1234", "force": "yes"},
+        {"game_id": "abcd1234", "depth": True},
+    ):
+        status, payload, _ = call(bridge["base"], "/jobs", method="POST", body=body, token=TOKEN)
+        assert status == 400
+        assert payload["error"] in ("invalid_boolean", "invalid_depth")
 
 
 def test_download_ticket_is_one_shot(bridge):

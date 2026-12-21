@@ -42,6 +42,7 @@ let LAST_ACPL = null;
 let CURRENT_PLY = null;
 let CHART_GUIDE = null;
 let LAST_TIMELINE = null;
+let GAME_DEPTH = null;
 const CHART_X = new Map();
 
 function el(name, attrs = {}) {
@@ -283,34 +284,9 @@ function renderBoard(fen, ply, target) {
     22,
     `Modrá šipka: odehraný tah ${ply?.san || ""}`
   );
-  // Orange ring = forcing move from the engine's PV, not the played move.
-  if (main && Array.isArray(ply?.piece_reads)) {
-    const threat = ply.piece_reads.find((read) => read?.semantic === "threat");
-    if (threat?.target) {
-      const to = squareXY(threat.target, flipped);
-      const ring = el("svg", {
-        class: "board-arrow board-arrow--threat",
-        viewBox: "0 0 800 800",
-        "aria-hidden": "true",
-      });
-      const tip = el("title");
-      tip.textContent = `Z varianty motoru: ${threat.th} na ${threat.target}`;
-      ring.append(
-        tip,
-        el("circle", {
-          cx: to.x,
-          cy: to.y,
-          r: 17,
-          fill: "none",
-          stroke: "#e6b45f",
-          "stroke-width": 5,
-          "stroke-dasharray": "9 7",
-          opacity: 0.9,
-        })
-      );
-      box.append(ring);
-    }
-  }
+  // piece_reads coordinates belong to the sequential PV branch, not to the
+  // static fen_before board shown here. They are listed as text in the detail
+  // HUD instead of drawing a ring on a square that may hold a different piece.
 }
 
 function updateEvalBar(ply) {
@@ -1587,10 +1563,11 @@ function select(ply, opts = {}) {
       const kind = read.semantic === "recapture" ? "odpověď" : read.semantic === "check" ? "šach" : "hrozba";
       const chip = document.createElement("span");
       chip.className = "hud-piece-chip " + (read.semantic || "threat");
-      chip.textContent = `${kind} ${read.th} · ${read.sq}→${read.target}`;
+      chip.textContent = `${kind} ${read.th} · ${read.sq}→${read.target} (PV)`;
       chip.title =
-        `Tah z varianty motoru: ${read.th} z pole ${read.sq} na ${read.target}` +
-        (read.victim ? `, bere ${read.victim}` : "");
+        `Tah z větve motorové varianty: ${read.th} z pole ${read.sq} na ${read.target}` +
+        (read.victim ? `, bere ${read.victim}` : "") +
+        ". Souřadnice platí ve větvi PV, ne na zobrazené desce před tahem.";
       strip.append(chip);
     }
     root.append(strip);
@@ -1904,6 +1881,19 @@ async function load(refresh) {
     return;
   }
   $("gid").textContent = gameId;
+  // Use the depth of the stored analysis so timeline and narrative share one
+  // engine run; fall back to the bridge default (14) when history has none.
+  let depth = null;
+  try {
+    const stored = await chrome.storage.local.get({ games: [] });
+    const hit = (stored.games || []).find((item) => item.id === gameId);
+    if (hit && [8, 10, 12, 14, 16, 18, 20].includes(Number(hit.depth))) {
+      depth = Number(hit.depth);
+    }
+  } catch (error) {
+    // Storage unavailable: timeline uses the bridge default depth.
+  }
+  GAME_DEPTH = depth;
   setState("Počítám timeline… studená cache znamená analýzu obou barev (až ~30 s).");
   const slow = setTimeout(() => {
     setState("Pořád počítám — bridge dopočítává druhou perspektivu…");
@@ -1915,6 +1905,7 @@ async function load(refresh) {
       type: "timeline",
       gameId,
       refresh: Boolean(refresh),
+      depth: GAME_DEPTH || undefined,
     });
   } catch (error) {
     response = { ok: false, error: String(error.message || error) };
@@ -2080,6 +2071,7 @@ async function loadNarrative(id, refresh = false) {
       type: "narrative",
       gameId: id,
       color: POV,
+      depth: GAME_DEPTH || undefined,
       refresh: refresh || undefined,
     });
     if (!response?.ok || !response.data?.report) {

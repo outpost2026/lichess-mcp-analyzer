@@ -8,7 +8,7 @@
 
 > **Standing goal (dev notes 2026-12-21):** vytvořit custom originální coaching a analytický nástroj pro zlepšení a pochopení šachové hry. Každá iterace zvyšuje SNR (deterministický fakt → narativ → board), ne objem dat.
 
-Verze: `0.1.0` | Stav (2026-12-21): **single-game pipeline [2.9]** (compact 2.9 default, detailed 1.2) + LLM narativní coaching na OpenCode Go (`glm-5.3-flash`) | Testy: **672 fast** (bez `test_engine_client.py`) / 18 real-engine (pinnutý Stockfish 18) | Nástrojů: **18** | Schémata: compact 2.9 / detailed 1.2 / cross-game 1.4 / game_full 1.0
+Verze: `0.1.0` | Stav (2026-12-21, audit HEAD `0cea379` + necommitnuté P0/P1 opravy): **single-game pipeline [2.9]** (compact 2.9 default, detailed 1.2) + LLM narativní coaching na OpenCode Go (`glm-5.3-flash`) | Testy: **684 passed / 18 deselected** (real-engine) | mypy: **PASS** | Nástrojů: **18** | Schémata: compact 2.9 / detailed 1.2 / cross-game 1.4 / game_full 1.0
 
 
 ## Proč?

@@ -71,6 +71,7 @@ NARRATIVE_COLORS = ("white", "black")
 GAME_ID_RE = re.compile(r"^[A-Za-z0-9]{8}$")
 FILE_RE = re.compile(r"^[A-Za-z0-9._-]+\.json$")
 COLORS = ("white", "black", "both")
+DEPTHS = (8, 10, 12, 14, 16, 18, 20)
 ALLOWED_ORIGINS = ("https://lichess.org", "https://www.lichess.org")
 EXTENSION_ORIGIN_PREFIX = "chrome-extension://"
 MAX_QUEUE = 20
@@ -195,8 +196,80 @@ def find_existing(
     return max(hits, key=os.path.getmtime)
 
 
-def find_narrative(reports_dir: str, game_id: str) -> dict[str, Any] | None:
-    """Newest narrative report for a game, or None."""
+def _detailed_block(doc: dict[str, Any], color: str = "") -> tuple[dict[str, Any], str]:
+    """Return `(detailed, color)` for one report, or `({}, "")` if it does not fit.
+
+    A dual-perspective report keeps `white`/`black` blocks; asking for black
+    must never return the white block. Legacy single-block payloads without a
+    colour are accepted as before.
+    """
+    wanted = color if color in NARRATIVE_COLORS else ""
+    if isinstance(doc.get("white"), dict) or isinstance(doc.get("black"), dict):
+        candidates = [wanted] if wanted else list(NARRATIVE_COLORS)
+        for candidate in candidates:
+            block = doc.get(candidate)
+            if not isinstance(block, dict):
+                continue
+            detailed = block.get("detailed")
+            if isinstance(detailed, dict):
+                return detailed, candidate
+        return {}, ""
+    detailed = doc.get("detailed")
+    if isinstance(detailed, dict):
+        found = str(((doc.get("compact") or {}).get("game") or {}).get("color") or "")
+        if not found:
+            found = str(detailed.get("color") or "")
+        if wanted and found and found != wanted:
+            return {}, found
+        return detailed, found
+    if "compact" in doc:
+        found = str(((doc.get("compact") or {}).get("game") or {}).get("color") or "")
+        if wanted and found and found != wanted:
+            return {}, found
+        return doc, found
+    found = str(doc.get("color") or "")
+    if wanted and found and found != wanted:
+        return {}, found
+    return doc, found
+
+
+def _doc_depth(doc: dict[str, Any]) -> int | None:
+    """Engine depth recorded in a report document, if available."""
+    if isinstance(doc.get("white"), dict) or isinstance(doc.get("black"), dict):
+        blocks: list[Any] = [
+            doc.get(color) for color in NARRATIVE_COLORS if isinstance(doc.get(color), dict)
+        ]
+    else:
+        blocks = [doc]
+    for block in blocks:
+        if not isinstance(block, dict):
+            continue
+        compact_depth = ((block.get("compact") or {}).get("game") or {}).get("depth")
+        candidates = [
+            compact_depth,
+            block.get("depth"),
+            (block.get("engine") or {}).get("depth"),
+        ]
+        detailed = block.get("detailed")
+        if isinstance(detailed, dict):
+            candidates.append(detailed.get("depth"))
+            candidates.append((detailed.get("engine") or {}).get("depth"))
+        for value in candidates:
+            if value is not None:
+                try:
+                    return int(value)
+                except (TypeError, ValueError):
+                    continue
+    return None
+
+
+def find_narrative(
+    reports_dir: str,
+    game_id: str,
+    color: str = "",
+    depth: int | None = None,
+) -> dict[str, Any] | None:
+    """Newest narrative report for the requested perspective and optional depth."""
     if not os.path.isdir(reports_dir):
         return None
     prefix = f"single_game_{game_id}_"
@@ -213,12 +286,11 @@ def find_narrative(reports_dir: str, game_id: str) -> dict[str, Any] | None:
             continue
         if not isinstance(doc, dict):
             continue
-        if "detailed" in doc:
-            detailed = doc["detailed"]
-        elif "white" in doc and isinstance(doc["white"], dict):
-            detailed = doc["white"].get("detailed") or {}
-        else:
-            detailed = doc
+        if depth is not None and _doc_depth(doc) != depth:
+            continue
+        detailed, _found_color = _detailed_block(doc, color)
+        if not detailed:
+            continue
         text = (detailed.get("report") or "").strip()
         if not text:
             continue
@@ -230,6 +302,7 @@ def find_narrative(reports_dir: str, game_id: str) -> dict[str, Any] | None:
             "provider": llm.get("provider"),
             "status": llm.get("status"),
             "source": "report",
+            "cache_hit": True,
         }
     return None
 
@@ -261,11 +334,27 @@ def narrative_color(reports_dir: str, game_id: str, preferred: str = "") -> str:
     return "white"
 
 
-def generate_narrative(reports_dir: str, db_path: str, game_id: str, color: str) -> dict[str, Any]:
-    """Run the LLM narrative on cached analysis; persist it for reuse."""
-    cached = get_narrative(db_path, game_id, color)
-    if cached:
-        return cached
+def generate_narrative(
+    reports_dir: str,
+    db_path: str,
+    game_id: str,
+    color: str,
+    *,
+    force: bool = False,
+    depth: int | None = None,
+) -> dict[str, Any]:
+    """Run the LLM narrative on cached analysis; persist it for reuse.
+
+    `force=True` bypasses the narrative DB cache so a refresh always calls the
+    generator. The underlying chess analysis cache is still reused.
+    """
+    if not force:
+        cached = get_narrative(db_path, game_id, color)
+        if cached:
+            entry = dict(cached)
+            entry["source"] = entry.get("source") or "cache"
+            entry["cache_hit"] = True
+            return entry
 
     with tempfile.TemporaryDirectory(prefix="lcb_narrative_") as tmp:
         out_path = os.path.join(tmp, f"narrative_{game_id}_{color}.json")
@@ -286,6 +375,8 @@ def generate_narrative(reports_dir: str, db_path: str, game_id: str, color: str)
             out_path,
             "--quiet",
         ]
+        if depth is not None:
+            cmd.extend(["--depth", str(depth)])
         proc = subprocess.run(
             cmd,
             cwd=ROOT,
@@ -328,6 +419,7 @@ def generate_narrative(reports_dir: str, db_path: str, game_id: str, color: str)
                 break
     entry = put_narrative(db_path, game_id, color, report, provider, model)
     entry["source"] = "generated"
+    entry["cache_hit"] = False
     return entry
 
 
@@ -549,7 +641,7 @@ def _llm_disabled(doc: dict[str, Any]) -> bool:
 
 
 def report_depth(path: str) -> int | None:
-    """Depth recorded in a report compact block, if available."""
+    """Depth recorded in a report, if available."""
     try:
         with open(path, encoding="utf-8") as fh:
             doc = json.load(fh)
@@ -557,17 +649,7 @@ def report_depth(path: str) -> int | None:
         return None
     if not isinstance(doc, dict):
         return None
-    blocks = [doc] if "compact" in doc else [doc.get(c) for c in ("white", "black")]
-    for block in blocks:
-        if not isinstance(block, dict):
-            continue
-        depth = ((block.get("compact") or {}).get("game") or {}).get("depth")
-        if depth is not None:
-            try:
-                return int(depth)
-            except (TypeError, ValueError):
-                return None
-    return None
+    return _doc_depth(doc)
 
 
 def covers_request(path: str, color: str, llm: bool, depth: int | None = None) -> bool:
@@ -650,7 +732,9 @@ def run_pipeline(
     }
 
 
-def run_timeline(game_id: str, timeout_s: int = TIMELINE_TIMEOUT_S) -> dict[str, Any]:
+def run_timeline(
+    game_id: str, depth: int = 14, timeout_s: int = TIMELINE_TIMEOUT_S
+) -> dict[str, Any]:
     """Build `game_full` 1.0 from the cache and return it.
 
     A cache hit costs ~1 s because no engine runs; a cold game pays the normal
@@ -667,6 +751,8 @@ def run_timeline(game_id: str, timeout_s: int = TIMELINE_TIMEOUT_S) -> dict[str,
         game_id,
         "--format",
         "game-full",
+        "--depth",
+        str(depth),
         "--quiet",
         "--out",
         out_path,
@@ -763,7 +849,7 @@ class BridgeServer(ThreadingHTTPServer):
         token: str,
         reports_dir: str = REPORTS_DIR,
         runner: Callable[..., dict[str, Any]] = run_pipeline,
-        timeline_runner: Callable[[str], dict[str, Any]] = run_timeline,
+        timeline_runner: Callable[..., dict[str, Any]] = run_timeline,
         max_queue: int = MAX_QUEUE,
         verbose: bool = False,
         analytics_path: str | None = None,
@@ -779,7 +865,7 @@ class BridgeServer(ThreadingHTTPServer):
         self.started = time.time()
         self._timeline_lock = threading.Lock()
         self._timeline_run_lock = threading.Lock()
-        self._timeline_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._timeline_cache: dict[tuple[str, int], tuple[float, dict[str, Any]]] = {}
         self._file_tickets: dict[str, tuple[str, float]] = {}
         self._narrative_lock = threading.Lock()
         self._worker = threading.Thread(
@@ -806,28 +892,31 @@ class BridgeServer(ThreadingHTTPServer):
             self._file_tickets.pop(key, None)
         return ticket
 
-    def get_timeline(self, game_id: str, refresh: bool = False) -> dict[str, Any]:
+    def get_timeline(self, game_id: str, refresh: bool = False, depth: int = 14) -> dict[str, Any]:
         """Cached `game_full` payload; a cache hit is free.
 
-        Runs outside the job queue, so one lock serialises cold merges:
-        double-clicking "curve" must not start two analyses.
+        The cache is keyed by `(game_id, depth)`: a timeline built at depth 14
+        must never answer a depth 18 request. Runs outside the job queue, so
+        one lock serialises cold merges: double-clicking must not start two
+        analyses.
         """
+        key = (game_id, int(depth))
         now = time.time()
         if not refresh:
             with self._timeline_lock:
-                hit = self._timeline_cache.get(game_id)
+                hit = self._timeline_cache.get(key)
             if hit and now - hit[0] < TIMELINE_TTL_S:
                 return hit[1]
         with self._timeline_run_lock:
             # Another request may have finished while this one waited.
             if not refresh:
                 with self._timeline_lock:
-                    hit = self._timeline_cache.get(game_id)
+                    hit = self._timeline_cache.get(key)
                 if hit and time.time() - hit[0] < TIMELINE_TTL_S:
                     return hit[1]
-            payload = self.timeline_runner(game_id)
+            payload = self.timeline_runner(game_id, depth=int(depth))
             with self._timeline_lock:
-                self._timeline_cache[game_id] = (time.time(), payload)
+                self._timeline_cache[key] = (time.time(), payload)
             return payload
 
 
@@ -959,12 +1048,24 @@ class BridgeHandler(BaseHTTPRequestHandler):
             preferred = str(color).lower()
             chosen = narrative_color(self.server.reports_dir, game_id, preferred)
             refresh = (query.get("refresh") or ["0"])[0] in ("1", "true", "True")
+            depth_raw = (query.get("depth") or ["14"])[0]
+            try:
+                depth = int(depth_raw)
+            except (TypeError, ValueError):
+                depth = -1
+            if depth not in DEPTHS:
+                self._json(400, {"error": "invalid_depth", "allowed": list(DEPTHS)})
+                return
             with self.server._narrative_lock:
-                narrative = (
-                    None if refresh else get_narrative(self.server.analytics_path, game_id, chosen)
-                )
-                if narrative is None:
-                    existing = find_narrative(self.server.reports_dir, game_id)
+                narrative: dict[str, Any] | None = None
+                if not refresh:
+                    cached = get_narrative(self.server.analytics_path, game_id, chosen)
+                    if cached:
+                        narrative = dict(cached)
+                        narrative["source"] = "cache"
+                        narrative["cache_hit"] = True
+                if narrative is None and not refresh:
+                    existing = find_narrative(self.server.reports_dir, game_id, chosen, depth=depth)
                     if existing and str(existing.get("provider") or "") not in (
                         "deterministic",
                         "data_dump",
@@ -972,15 +1073,21 @@ class BridgeHandler(BaseHTTPRequestHandler):
                         "",
                     ):
                         narrative = existing
-                    else:
-                        try:
-                            narrative = generate_narrative(
-                                self.server.reports_dir,
-                                self.server.analytics_path,
-                                game_id,
-                                chosen,
+                if narrative is None:
+                    try:
+                        narrative = generate_narrative(
+                            self.server.reports_dir,
+                            self.server.analytics_path,
+                            game_id,
+                            chosen,
+                            force=refresh,
+                            depth=depth,
+                        )
+                    except Exception as exc:  # noqa: BLE001 - report-only fallback
+                        if not refresh:
+                            existing = find_narrative(
+                                self.server.reports_dir, game_id, chosen, depth=depth
                             )
-                        except Exception as exc:  # noqa: BLE001 - report-only fallback
                             log_narrative = None
                             if existing:
                                 log_narrative = dict(existing)
@@ -992,6 +1099,11 @@ class BridgeHandler(BaseHTTPRequestHandler):
                                 or {"error": "narrative_unavailable", "detail": str(exc)},
                             )
                             return
+                        self._json(
+                            503,
+                            {"error": "narrative_unavailable", "detail": str(exc)},
+                        )
+                        return
             self._json(200, narrative)
             return
 
@@ -1004,8 +1116,16 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 self._json(400, {"error": "invalid_game_id", "detail": "expected 8 alphanumerics"})
                 return
             refresh = (query.get("refresh") or ["0"])[0] not in ("0", "", "false", "False")
+            depth_raw = (query.get("depth") or ["14"])[0]
             try:
-                payload = self.server.get_timeline(game_id, refresh=refresh)
+                depth = int(depth_raw)
+            except (TypeError, ValueError):
+                depth = -1
+            if depth not in DEPTHS:
+                self._json(400, {"error": "invalid_depth", "allowed": list(DEPTHS)})
+                return
+            try:
+                payload = self.server.get_timeline(game_id, refresh=refresh, depth=depth)
             except PipelineError as exc:
                 self._json(502, {"error": exc.code, "detail": str(exc)})
                 return
@@ -1152,14 +1272,26 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
         game_id = str(body.get("game_id") or "").strip()
         color = str(body.get("color") or "white").strip().lower()
-        llm = bool(body.get("llm", False))
-        force = bool(body.get("force", False))
-        try:
-            depth = int(body.get("depth", 14))
-        except (TypeError, ValueError):
-            depth = 14
-        if depth not in (8, 10, 12, 14, 16, 18, 20):
-            self._json(400, {"error": "invalid_depth", "allowed": [8, 10, 12, 14, 16, 18, 20]})
+        llm_raw = body.get("llm", False)
+        force_raw = body.get("force", False)
+        if not isinstance(llm_raw, bool) or not isinstance(force_raw, bool):
+            self._json(
+                400,
+                {"error": "invalid_boolean", "detail": "llm and force must be JSON booleans"},
+            )
+            return
+        llm = llm_raw
+        force = force_raw
+        depth_raw = body.get("depth", 14)
+        if isinstance(depth_raw, bool):
+            depth = -1
+        else:
+            try:
+                depth = int(depth_raw)
+            except (TypeError, ValueError):
+                depth = -1
+        if depth not in DEPTHS:
+            self._json(400, {"error": "invalid_depth", "allowed": list(DEPTHS)})
             return
 
         if not GAME_ID_RE.match(game_id):

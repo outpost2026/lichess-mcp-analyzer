@@ -4,7 +4,7 @@ status: AKTIVNI (living document, ne jednorazovy plan)
 repo: outpost2026/lichess-mcp-analyzer
 contracts: compact 2.9 | detailed 1.2 | cross-game 1.4 | game_full 1.0
 decisions: D42-D53 (autorita v AUDIT_INTEGRATION §16 / §16.1 / §16.2 / §16.3 / §16.4)
-last_calibration: 2026-12-05
+last_calibration: 2026-12-21
 ---
 
 # Aspirační roadmapa - kalibrační vlákno 2026-11-20
@@ -16,7 +16,7 @@ vzešlé z kalibračního vlákna (Tutor, Insights, hloubkový rozbor pipeline).
 Každý má gate a měřítko přijetí.
 
 **Hranice (P1 - jeden zdroj pravdy).** Tento soubor nekopíruje:
-- current state -> `SESSION_HANDOFF_2026-11-17.md`,
+- current state -> `SESSION_HANDOFF_2026-12-21.md`,
 - runtime kontrakt -> `COMPACT_JSON_FOR_LLM.md` + `schemas/`,
 - závazná rozhodnutí D1-D41 -> `AUDIT_INTEGRATION_2026-11-13.md`,
 - cross-game discovery track -> `PATTERN_DISCOVERY_METHODOLOGY.md` §12.
@@ -229,3 +229,48 @@ ne z A/B testu.
   bridge 46/46, 7 harness variant; žádný schema/detector bump.
 - 2026-12-05: E11/E12/E13 z průzkumu outprep implementovány (0.2.6), D52/D53 pro
   bridge SQLite a studijní pattern vektor.
+
+## 8. Narativní kalibrace a datové guardraily (2026-12-21)
+
+Tato aktualizace je plánovací rozhodnutí, ne tvrzení o nové implementaci. Zdrojový
+ledger s kódovou provenancí, aktuálními gates, limity externích zdrojů a
+testovatelnými acceptance kritérii je uložen v `_ARCHIVE/`; kanon narace zůstává
+`docs/05_LLM_NARRATIVE_COACHING.md`.
+
+1. **Pořadí práce:** nejprve opravit časovou/pozicovou sémantiku PV a
+   `piece_reads`, potom uzavřít force-refresh a cache identity, pak sjednotit
+   perspektivu a analysis-run/depth provenance. Teprve poté rozšiřovat naraci
+   nebo kalibrovat varianty.
+2. **PV kontrakt:** PV je sekvenční větev z konkrétní `fen_before`; `sq` i
+   `target` jsou souřadnice v pozici po předchozích PV tazích, ne nutně ve
+   statické pozici partie. Žádné „po zahraném tahu“ z PV před tahem. UI musí
+   pozici přehrát, nebo jasně označit větev bez kreslení zavádějícího overlaye.
+3. **Run srovnatelnost:** timeline, narace a export musí odkazovat na stejnou
+   depth/engine policy, nebo explicitně zobrazit rozdílné runy. Kódový audit
+   potvrzuje dnešní rozdílné call paths; GT-072/P57 zdůrazňuje, že různá depth
+   nejsou bez K0 korekce srovnatelná.
+4. **Narativní varianta:** `base` zůstává provizorní default, `rich` opt-in.
+   Historické A/B je N=3 a `specificity_score` není claim-level support rate.
+   `behavioral_confidence` zůstává nekalibrovaná; výsledek partie není validní
+   náhradní label pro osobní návyk.
+5. **Acceptance před kalibrací:** verzovaný golden set 10–20 bezpečných her,
+   explicitní POV/run/depth, očekávaná atomická fakta a lidské hodnocení
+   správnosti, atribuce, kauzality, didaktiky a čitelnosti. Kritická chyba
+   (výsledek, strana, tah, PV čas, příčina nebo nepodložené číslo) blokuje
+   přijetí bez ohledu na průměrné skóre.
+6. **Schema:** dokumentační oprava piece_reads odpovídá aktuálnímu serializeru:
+   compact vybírá až tři vhodné flagy s nejvyšším `cp`, každý s až dvěma reads;
+   `game_full` publikuje volitelné reads u ply. Žádný schema bump není součástí
+   této auditní změny.
+7. **Stav implementace 2026-12-21 (necommitnuto):** Gate 0 formulační část
+   (PV „z pozice před …“, bez kroužku na statické desce, čipy `(PV)`) a Gate 1
+   body 1 a 3–4 (force refresh, color/depth filtr fallbacku, depth v timeline/naraci,
+   strict JSON booly) jsou hotové a testované. Otevřené zůstávají cache identita
+   (Gate 1 bod 2), opt-in LLM bez akce uživatele (Gate 1 bod 5), sémantické
+   acceptance gates (Gate 2) a browser/bridge Gate 3 (E2E, přesný extension origin).
+
+**Evidence status:** zdrojový audit a unit/static gates jsou datovány
+2026-12-21; LLM latence a A/B tabulky v narativním kánonu jsou historická
+měření, nikoli nově reprodukované výsledky. Pro externí principy viz §5
+narativního kánonu; tyto zdroje nepodporují produktové metriky ani kódové
+verdikty.

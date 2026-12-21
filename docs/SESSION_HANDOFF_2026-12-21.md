@@ -5,7 +5,7 @@ repo: outpost2026/lichess-mcp-analyzer
 branch: main
 contracts: compact 2.9 | detailed 1.2 | cross-game 1.4 | game_full 1.0
 detector: DBCL-20261117-dev
-last_code_commit_before_docs_audit: d36f288
+last_audited_head: 0cea379
 last_docs_audit: 2026-12-21
 narrative_canon: docs/05_LLM_NARRATIVE_COACHING.md
 ---
@@ -13,8 +13,9 @@ narrative_canon: docs/05_LLM_NARRATIVE_COACHING.md
 # Session handoff — aktuální stav (2026-12-21)
 
 Tento dokument je **vstupní bod pro novou session**. Nahrazuje `docs/SESSION_HANDOFF_2026-11-17.md`,
-který zůstává jako historický datovaný snapshot (s bannerem SUPERSEDED). Ověřená fakta níže jsou
-stav po commitech `6e044bb` a `d36f288` + auditní dokumentaci 2026-12-21.
+který zůstává jako historický datovaný snapshot (s bannerem SUPERSEDED). Stav kódu byl znovu
+ověřen na HEAD `0cea379` dne 2026-12-21; níže uvedená providerová měření zůstávají historická
+data z 2026-12-20, pokud není výslovně řečeno jinak.
 
 ## 0. Rychlý start
 
@@ -31,10 +32,24 @@ git log --oneline -6
 .\.venv\Scripts\python.exe -X utf8 scripts\verify_docs_trimming.py
 ```
 
-Poslední ověření (2026-12-21): pytest **672 passed / 18 deselected** (fast), ruff clean,
-mypy green (0 errors / 76 souborů), `verify_docs_trimming.py` PASS (aktivní docs 13 souborů,
-rozpočet navýšen na 320 kB). Engine testy (`-m real_engine`) nebyly v této auditní session
-spouštěny.
+Aktuální ověření po necommitnutých P0/P1 opravách (2026-12-21): pytest **684 passed / 18 deselected**,
+Ruff PASS, mypy PASS (76 souborů), `verify_docs_trimming.py` PASS. Engine testy (`-m real_engine`),
+živý browser a živý LLM provider nebyly spuštěny. Historie auditu HEAD `0cea379` (679 passed,
+mypy FAIL na `narrative_v2.py:354`) je v datovaném ledgeru v `_ARCHIVE/`.
+
+**Implementováno v této iteraci (necommitnuto):**
+- `narrative_v2.py`: PV popis `Motorová varianta z pozice před … (větev PV, ne odehraná pozice)`;
+  oprava mypy chyby (`pattern_label`).
+- `extension/report.js`: odstraněn kroužek z `piece_reads` na statické desce `fen_before`;
+  čipy nesou označení `(PV)` a vysvětlení souřadnic větve.
+- `scripts/bridge.py`: `refresh=1` obchází DB cache, report fallback i `generate_narrative`
+  cache a vrací `source=generated, cache_hit=false` (chyba refresh = 503 bez stale fallbacku);
+  `find_narrative` filtruje barvu i depth; timeline i narace přijímají `depth` (default 14)
+  a timeline cache je klíčovaná `(game_id, depth)`; `llm`/`force`/`depth` strict JSON typy.
+- `extension/background.js` + `report.js`: předávají depth z uložené historie do timeline
+  i narace, takže obě používají stejný depth.
+- Testy: `tests/test_bridge.py` (force refresh, refresh failure, color/depth fallback,
+  depth cache, strict bool), `tests/test_narrative_v2.py` (PV formulace).
 
 ## 1. Co je nového od 2026-11-19 (LLM narativní coaching)
 
@@ -62,9 +77,9 @@ Plný kánon, postmortem chyb a rešerše: **`docs/05_LLM_NARRATIVE_COACHING.md`
   a chyby dávala všechny do zahájení. Opraveno explicitním outcome v packu, prompt pravidlem 0,
   guardem `validate_outcome_claim()` a fázovou distribucí; uložená narace v `data/analytics.db`
   byla přepsána správnou verzí (1 290 znaků, `OpenCode Go / glm-5.3-flash`).
-- **Varianty (3 partie, 2026-12-20):** A base GLM 3/3 validní (13,8–16,9 s); B rich GLM 3/3
+- **Varianty (historická měření, 3 partie, 2026-12-20):** `base` zůstává provizorní default a `rich` opt-in; A base GLM 3/3 validní (13,8–16,9 s); B rich GLM 3/3
   validní (15,9–17,9 s, SNR 0,85 vs 0,75 na `Wx4YWqTx`, ale 0,46 vs 0,75 na `8YrryOy0`);
-  C base DeepSeek 1/3 (dvě 72–74 s prázdné). Rozhodnutí base vs rich čeká na autora.
+  C base DeepSeek 1/3 (dvě 72–74 s prázdné). Tato SNR čísla nejsou claim-level evidence.
 
 ## 2. Stále platné kontrakty
 
@@ -106,9 +121,11 @@ Testy: `tests/test_narrative_v2.py`, `tests/test_llm_pipeline_fix.py`, `tests/te
 
 Detail a acceptance kritéria jsou v `docs/05_LLM_NARRATIVE_COACHING.md` §7:
 
-1. **N1 (P0) Cache narací:** `narratives` nemá verzi promptu/fact packu/validátoru; po fixu se
-   může vracet starý text. Zavést `prompt_version` / `fact_pack_variant` / hash a invalidaci či
-   revalidaci při čtení; ověřit refresh endpointem.
+1. **P0 PV semantics + N1 cache (částečně hotovo):** formulace PV a overlay `piece_reads`
+   jsou opravené; `refresh=1` je skutečný force refresh s testem. Zbývá: narrative cache
+   identita/verze (prompt/fact-pack/validator/analysis run), plné oddělení
+   `best_pv_before_move` vs `played_pv_after_move` v provenanci a případný replay PV větve.
+   Detail a acceptance gates jsou v datovaném auditním ledgeru v `_ARCHIVE/`.
 2. **N4 (P1) Latence a 5xx:** GLM 13,8–18,5 s je těsně pod 25s budgetem při retry; DeepSeek
    13–74 s; pozorován přechodný HTTP 503. Měřit p50/p95, přidat krátký backoff pro 5xx, zvážit
    asynchronní job/SSE pro delší reasoning.
@@ -116,14 +133,29 @@ Detail a acceptance kritéria jsou v `docs/05_LLM_NARRATIVE_COACHING.md` §7:
    jen tahy hráče → nevyužité chyby soupeře chybí. Rozšířit analyzer a pak fact pack.
 4. **N3 (P1) Sémantická validace:** validátor chytí tokeny/čísla/tahy/výsledek, ne fázovou
    záměnu či kauzalitu; inspirace FActScore/CoVe (atomická tvrzení, cílená oprava).
-5. **Autor rozhodne:** výchozí varianta `base` vs `rich` (`NARRATIVE_FACT_VARIANT=rich`),
-   a zda DeepSeek zůstane jen opt-in.
+5. **Kalibrace:** `base` zůstává provizorní default a `rich` opt-in: dosavadní N=3 a
+   `specificity_score` neprokazují claim-level převahu. `behavioral_confidence` nekalibrovat
+   z asociace s výsledkem partie.
 6. **N5 (P2):** doplnit české mapování patternů J/R/S/V (nyní jen B/C/T/U).
 7. **N6 (P2):** zlatá sada her + lidská rubrika + verzované prompty + few-shot/teplota experiment.
 8. **N7 (P1 security):** lokální ignored `index_lichess-analyzer-mcp.md` (2026-11-08) je stale
    a obsahuje starý API klíč — rotovat/odstranit; negenerovat klíče do indexů.
 
-## 5. Pravidla pro dalšího agenta
+## 5. Aktuální auditní závěr (2026-12-21)
+
+- Audit HEAD `0cea379` potvrdil: fallback narace nefiltruje barvu; export depth se nepřenáší
+  do timeline/narrative CLI; otevření reportu může spustit LLM; narrative cache postrádá
+  verzi/provenance; validátor kontroluje formát/tahy/čísla/výsledek jen částečně.
+- Po implementaci: filtr barvy/depth a předávání depth jsou opraveny včetně testů; force
+  refresh je uzavřený; otevření reportu stále může na cache miss zavolat LLM (N1b open);
+  cache identity (N1) a sémantická validace (N3) zůstávají otevřené.
+- `piece_reads` dokumentace byla chybná: compact serializer vybírá až tři eligible flagy,
+  každý s až dvěma reads; game_full pole je aditivní. Viz opravený runtime guide.
+- Master `_github` working tree obsahuje mimo tento subrepo nesouvisející změny. Nedotýkat se
+  jich, nestageovat je a necommitovat z master repa. V subrepo neprovádět commit, dokud
+  nebude vyžádán/odsouhlasen další krok.
+
+## 6. Pravidla pro dalšího agenta
 
 - UTF-8 obsah, ASCII názvy souborů, `$env:PYTHONIOENCODING='utf-8'` a `python -X utf8`.
 - `data/` je gitignored — nikdy nestageovat. `.env` nečíst/necommitovat (obsahuje klíče).

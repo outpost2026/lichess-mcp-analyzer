@@ -283,8 +283,9 @@ def build_fact_pack_v2(
             parts.append(f"správně bylo {m['best_move_san']}")
         out.append("- Rozhodující tah: " + ", ".join(parts))
 
-    # 1c) qualitative PV board facts (2.9 piece_reads). Neutral wording: the
-    # engine line showed a forcing move; it is not claimed to be the game move.
+    # 1c) qualitative PV board facts (2.9 piece_reads). The PV starts at
+    # fen_before and replaces the played move; its coordinates belong to that
+    # sequential branch, never to the static board before the move.
     reads = meta.get("piece_reads")
     if isinstance(reads, dict):
         by_ply = {int(m["ply"]): m.get("san") for m in moves if m.get("ply") is not None}
@@ -296,11 +297,11 @@ def build_fact_pack_v2(
             if not isinstance(threat, dict) or not threat.get("th"):
                 continue
             label = move_label(int(key), by_ply[int(key)])
-            detail = f"z pole {threat['sq']}" if threat.get("sq") else ""
+            detail = f" z pole {threat['sq']}" if threat.get("sq") else ""
             out.append(
-                f"- Motorová varianta po {label} ukazuje {threat['th']}"
-                + (f" {detail}" if detail else "")
-                + "."
+                f"- Motorová varianta z pozice před {label} ukazuje {threat['th']}"
+                + detail
+                + " (větev PV, ne odehraná pozice)."
             )
 
     # 2) opponent errors the player did not punish
@@ -351,9 +352,9 @@ def build_fact_pack_v2(
         for item in hypotheses[:2]:
             if not isinstance(item, dict):
                 continue
-            label = PATTERN_CS.get(str(item.get("pattern_id") or ""))
-            if label and label not in czech:
-                czech.append(label)
+            pattern_label = PATTERN_CS.get(str(item.get("pattern_id") or ""))
+            if pattern_label and pattern_label not in czech:
+                czech.append(pattern_label)
         if czech:
             out.append("Možné vzorce (hypotézy, ne potvrzené návyky): " + "; ".join(czech) + ".")
     coverage = meta.get("pattern_coverage")
@@ -392,7 +393,9 @@ Tvrdá pravidla:
    „motiv“ nebo „Okolnosti“ z faktů, pokud existuje. Pokud je u tahu uvedeno
    „Pokračování nejlepšího tahu“ nebo „Po zahrání“, použij je k vysvětlení
    mechanismu, cituj je přesně s čísly tahů z faktů a nikdy je nevydávej za
-   skutečný průběh partie. Pokud mechanismus ve faktech není, přiznej to jednou
+   skutečný průběh partie. „Motorová varianta z pozice před …“ je hypotetická
+   linie začínající před odehraným tahem; její pole jsou souřadnice větve PV,
+   ne zobrazené desky před tahem. Pokud mechanismus ve faktech není, přiznej to jednou
    větou a nedovozuj detaily o postavení (např. kde stojí král nebo konkrétní
    pole jako f8), které ve faktech nejsou.
 4. Fáze a počty: rozložení chyb ber výhradně z řádku „Chyby podle fází“.

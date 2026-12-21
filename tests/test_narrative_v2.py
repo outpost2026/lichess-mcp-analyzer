@@ -130,7 +130,11 @@ def test_fact_pack_adds_decisive_move_piece_signal_and_pattern_caveat():
     )
     pack = build_fact_pack_v2(meta, [*MOVES, quiet_decisive])
     assert "Rozhodující tah: 17. Rc1, z vyrovnané do horší, správně bylo a4" in pack
-    assert "Motorová varianta po 23. Qxb7 ukazuje Qxb7 z pole b7." in pack
+    assert (
+        "Motorová varianta z pozice před 23. Qxb7 ukazuje Qxb7 z pole b7"
+        " (větev PV, ne odehraná pozice)." in pack
+    )
+    assert "Motorová varianta po 23. Qxb7" not in pack
     assert (
         "Patterny jsou hypotézy z jedné partie: 1 z 3 flagovaných tahů mělo pojmenovaný vzorec."
         in pack
