@@ -1292,3 +1292,159 @@ def test_narrative_db_cache_rejects_changed_fact_hash_from_current_report(bridge
     assert status == 200
     assert body["status"] == "not_generated"
     assert body["source"] == "none"
+
+def test_llm_config_redacts_key_and_stores_selection(bridge, monkeypatch):
+    for var in (
+        "OPENROUTER_API_KEY",
+        "OPENCODE_API_KEY",
+        "GROQ_API_KEY",
+        "GEMINI_API_KEY",
+        "DEEPSEEK_API_KEY",
+    ):
+        monkeypatch.delenv(var, raising=False)
+    status, data, _ = call(bridge["base"], "/llm/status", token=TOKEN)
+    assert status == 200
+    ids = {item["id"] for item in data["profiles"]}
+    assert {"default", "luna", "glm", "custom"} <= ids
+    assert data["selected"]["depth"] == "compact"
+
+    status, data, _ = call(
+        bridge["base"],
+        "/llm/config",
+        method="POST",
+        token=TOKEN,
+        body={"depth": "deep", "profile": "luna", "editor_profile": "glm"},
+    )
+    assert status == 200
+    assert data["selected"]["depth"] == "deep"
+    assert data["selected"]["profile"] == "luna"
+    assert data["selected"]["editor_profile"] == "glm"
+
+    secret = "sk-test-secret-123456"
+    status, data, _ = call(
+        bridge["base"],
+        "/llm/config",
+        method="POST",
+        token=TOKEN,
+        body={"key_provider": "OpenRouter", "api_key": secret},
+    )
+    assert status == 200
+    assert secret not in json.dumps(data)
+    provider = next(p for p in data["providers"] if p["provider"] == "OpenRouter")
+    assert provider["key_set"] is True
+    assert provider["source"] == "bridge"
+    assert bridge["server"].environment_overrides()["OPENROUTER_API_KEY"] == secret
+
+    status, data, _ = call(
+        bridge["base"],
+        "/llm/config",
+        method="POST",
+        token=TOKEN,
+        body={"key_provider": "OpenRouter", "clear_key": True},
+    )
+    assert status == 200
+    provider = next(p for p in data["providers"] if p["provider"] == "OpenRouter")
+    assert provider["key_set"] is False
+    assert "OPENROUTER_API_KEY" not in bridge["server"].environment_overrides()
+
+
+def test_llm_config_rejects_unknown_profile_and_invalid_key(bridge):
+    status, data, _ = call(
+        bridge["base"], "/llm/config", method="POST", token=TOKEN, body={"profile": "nope"}
+    )
+    assert status == 400
+    assert data["error"] == "unknown_narrative_profile"
+    status, data, _ = call(
+        bridge["base"],
+        "/llm/config",
+        method="POST",
+        token=TOKEN,
+        body={"key_provider": "OpenRouter", "api_key": "short"},
+    )
+    assert status == 400
+    assert data["error"] == "invalid_api_key"
+    status, data, _ = call(
+        bridge["base"],
+        "/llm/config",
+        method="POST",
+        token=TOKEN,
+        body={"profile": "custom", "provider": "OpenRouter", "model": "openai/gpt-6-luna"},
+    )
+    assert status == 200
+    assert data["selected"]["profile"] == "custom"
+    assert data["selected"]["model"] == "openai/gpt-6-luna"
+
+
+def test_deep_narrative_job_uses_selected_profile_and_bridge_key(bridge, monkeypatch):
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.delenv("OPENCODE_API_KEY", raising=False)
+    seen: dict = {}
+
+    def fake_generate(reports_dir, db_path, game_id, color, **kwargs):
+        seen.update(kwargs)
+        seen["game_id"] = game_id
+        seen["color"] = color
+        return {
+            "game_id": game_id,
+            "color": color,
+            "report": "## Co se stalo\nHotovo.",
+            "provider": "OpenRouter",
+            "chars": 24,
+            "source": "generated",
+            "cache_hit": False,
+        }
+
+    monkeypatch.setattr(bridge_module, "generate_narrative", fake_generate)
+    call(
+        bridge["base"],
+        "/llm/config",
+        method="POST",
+        token=TOKEN,
+        body={"depth": "deep", "profile": "luna", "editor_profile": "glm"},
+    )
+    call(
+        bridge["base"],
+        "/llm/config",
+        method="POST",
+        token=TOKEN,
+        body={"key_provider": "OpenRouter", "api_key": "sk-test-secret-123456"},
+    )
+    status, created, _ = call(
+        bridge["base"],
+        "/jobs",
+        method="POST",
+        token=TOKEN,
+        body={
+            "kind": "narrative",
+            "game_id": "abcd1234",
+            "color": "white",
+            "depth": 14,
+            "force": True,
+        },
+    )
+    assert status == 202
+    assert created["kind"] == "narrative"
+    done = wait_done(bridge["base"], created["job_id"])
+    assert done["state"] == "done"
+    assert done["result"]["report"].startswith("## Co se stalo")
+    assert seen["narrative_depth"] == "deep"
+    assert seen["draft_selection"]["provider"] == "OpenRouter"
+    assert seen["draft_selection"]["model"] == "openai/gpt-6-luna"
+    assert seen["editor_selection"]["provider"] == "OpenCode Go"
+    assert seen["editor_selection"]["model"] == "glm-5.3-flash"
+    assert seen["env_extra"]["OPENROUTER_API_KEY"] == "sk-test-secret-123456"
+
+
+def test_deep_narrative_get_generation_asks_for_job(bridge):
+    call(
+        bridge["base"],
+        "/llm/config",
+        method="POST",
+        token=TOKEN,
+        body={"depth": "deep", "profile": "luna"},
+    )
+    status, data, _ = call(
+        bridge["base"], "/games/zzzzzzzz/narrative?generate=1", token=TOKEN
+    )
+    assert status == 409
+    assert data["error"] == "narrative_depth_requires_job"

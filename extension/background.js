@@ -9,6 +9,7 @@ const DEFAULTS = {
   defaultLlm: false,
   autoAnalyze: false,
   defaultDepth: 14,
+  narrativeDepth: "compact",
   jsonDir: LcbDownloads.DEFAULT_DIR,
   mdDir: LcbDownloads.DEFAULT_DIR,
 };
@@ -215,6 +216,53 @@ async function jobs() {
   return Object.values(activeJobs).sort((a, b) => a.started - b.started);
 }
 
+async function narrativeJob(message) {
+  if (!/^[A-Za-z0-9]{8}$/.test(message.gameId || "")) {
+    throw new Error("Neplatné ID hry.");
+  }
+  const chosenDepth = Number(message.depth);
+  const payload = {
+    kind: "narrative",
+    game_id: message.gameId,
+    color: message.color === "black" ? "black" : "white",
+    depth: DEPTH_CHOICES.includes(chosenDepth) ? chosenDepth : 14,
+    force: Boolean(message.refresh),
+  };
+  const created = await api("/jobs", { method: "POST", body: JSON.stringify(payload) });
+  if (created.state === "done" && created.result) return created.result;
+  const jobId = created.job_id;
+  const deadline = Date.now() + 180000;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const job = await api(`/jobs/${encodeURIComponent(jobId)}`);
+    if (job.state === "done") return job.result;
+    if (job.state === "error") {
+      throw new Error(job.error?.message || "Generování hlubokého rozboru selhalo.");
+    }
+  }
+  throw new Error("Generování hlubokého rozboru překročilo 180 s.");
+}
+
+async function narrative(message) {
+  const chosen = Number(message.depth);
+  const { narrativeDepth } = await settings();
+  const wantsGeneration = Boolean(message.generate || message.refresh);
+  if (wantsGeneration && narrativeDepth === "deep") {
+    return narrativeJob(message);
+  }
+  return api(
+    `/games/${encodeURIComponent(message.gameId || "")}/narrative?` +
+      [
+        message.color ? `color=${encodeURIComponent(message.color)}` : "",
+        DEPTH_CHOICES.includes(chosen) ? `depth=${chosen}` : "",
+        message.generate ? "generate=1" : "",
+        message.refresh ? "refresh=1" : "",
+      ]
+        .filter(Boolean)
+        .join("&")
+  );
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   const handlers = {
     health: () => api("/health"),
@@ -223,20 +271,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     jobs: () => jobs(),
     games: () => games(),
     timeline: () => timeline(message),
-    narrative: () => {
-      const chosen = Number(message.depth);
-      return api(
-        `/games/${encodeURIComponent(message.gameId || "")}/narrative?` +
-          [
-            message.color ? `color=${encodeURIComponent(message.color)}` : "",
-            DEPTH_CHOICES.includes(chosen) ? `depth=${chosen}` : "",
-            message.generate ? "generate=1" : "",
-            message.refresh ? "refresh=1" : "",
-          ]
-            .filter(Boolean)
-            .join("&")
-      );
-    },
+    narrative: () => narrative(message),
+    llmStatus: () => api("/llm/status"),
+    llmConfig: () =>
+      api("/llm/config", { method: "POST", body: JSON.stringify(message.config || {}) }),
     analyticsOpenings: () =>
       api(
         "/analytics/openings?" +
@@ -257,6 +295,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         defaultLlm: stored.defaultLlm,
         autoAnalyze: stored.autoAnalyze,
         defaultDepth: stored.defaultDepth,
+        narrativeDepth: stored.narrativeDepth,
       };
     },
   };

@@ -55,6 +55,7 @@ from lichess_analyzer_mcp.services.narrative_v2 import (
 )
 from lichess_analyzer_mcp.services.narrative_pipeline import (
     DEFAULT_NARRATIVE_DEPTH,
+    narrative_identity_signature,
     normalize_narrative_depth,
     resolve_narrative_selection,
     run_narrative_pipeline,
@@ -817,7 +818,14 @@ async def build_response(
             "gaps": len(narrative_vector["gaps"]),
         }
         narrative_system = NARRATIVE_SYSTEM_PROMPT_V2
-    narrative_identity = {**narrative_identity, "input_facts_hash": input_facts_hash}
+    narrative_identity = {
+        **narrative_identity,
+        "input_facts_hash": input_facts_hash,
+        "narrative_depth": narrative_depth,
+        "narrative_profile": narrative_identity_signature(
+            narrative_depth, draft_selection, editor_selection
+        ),
+    }
     prompt = _make_prompt(char_limit)
 
     elapsed = time.perf_counter() - call_started

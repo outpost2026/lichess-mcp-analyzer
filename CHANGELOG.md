@@ -8,6 +8,37 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [LLM-BRIDGE-UI] - 2026-12-22
+
+Bridge 0.4.4, Extension 0.4.3: volba LLM modelu/hloubky a vložení klíče z options page.
+
+- **Bridge `0.4.4`:** nové autentizované endpointy `GET /llm/status` a
+  `POST /llm/config`; profily `default`/`luna`/`haiku`/`glm`/`custom`, hloubka
+  `compact`/`deep`, editor profil pro `deep`. Klíče providerů přijaté z UI se
+  ukládají jen do lokálního `data/llm_config.json` (práva 0600, nikdy se
+  nevracejí v odpovědi ani nelogují) a předávají se subprocessu pouze v env;
+  env klíče z `.env` mají přednost. Stav vrací jen `key_set` + `source`
+  (`env`/`bridge`/`none`).
+- **Async `deep`:** `POST /jobs` s `kind="narrative"` spustí v jednom workeru
+  `generate_narrative` s vybraným draft/editor profilem (timeout 120 s) a
+  `GET /jobs/{id}` vrací výsledný narrative záznam; synchronní GET při
+  `generate=1` s `deep` vrací `409 narrative_depth_requires_job`. Cache identita
+  `narratives` nově nese `narrative_depth` a `narrative_profile` (aditivní
+  migrace, staré řádky jsou stale) — přepnutí modelu/hloubky nevrátí starou
+  naraci.
+- **Extension `0.4.3`:** options page má volbu hloubky narace, profilu modelu,
+  editor profilu, vlastní provider/model a pole pro vložení/smazání API klíče;
+  klíč se neukládá do `chrome.storage.local`, jen se jednou pošle na lokální
+  bridge. Background pro `deep` používá narrative job + polling (180 s);
+  `compact` zůstává synchronní GET. `report.js` beze změny.
+- **Testy:** `tests/test_bridge.py` (redakce klíče, výběr profilu, validace,
+  async deep job s env klíčem, 409 sync deep), `tests/test_analytics_db.py`
+  (nové identity sloupce). Celkem **752 passed / 18 deselected**, mypy 80 PASS.
+- **Poznámka k reanalýze na vyšším depth:** engine cache je vázaná na
+  `(game_id,color,depth,nodes)` a `strict_depth=True`, takže bezpečný reuse
+  mezi depth není; nabízená cesta je nový async `/jobs` run na cílovém depth
+  (existující parametr `depth`) a případně později per-pozice deep-dive.
+
 ## [LLM-NARRATIVE-PIPELINE] - 2026-12-22
 
 Vícestupňová narativní pipeline (`compact`/`deep`) a explicitní volba providera/modelu.

@@ -66,8 +66,11 @@ TOKEN_PATH = os.path.join(DATA_DIR, "bridge_token")
 COACH = os.path.join(ROOT, "scripts", "coach_single.py")
 COACH_FULL = os.path.join(ROOT, "scripts", "coach.py")
 
-VERSION = "0.4.3"
+VERSION = "0.4.4"
 NARRATIVE_TIMEOUT_S = 28.0  # MV3 fetch ceiling is 30 s
+NARRATIVE_DEEP_TIMEOUT_S = 120.0  # deep is run as an async /jobs task
+DEFAULT_NARRATIVE_DEPTH = "compact"
+DEFAULT_NARRATIVE_PROFILE = "default"
 NARRATIVE_COLORS = ("white", "black")
 GAME_ID_RE = re.compile(r"^[A-Za-z0-9]{8}$")
 FILE_RE = re.compile(r"^[A-Za-z0-9._-]+\.json$")
@@ -400,12 +403,20 @@ def _report_engine_policy(reports_dir: str, game_id: str, color: str, depth: int
 
 
 def _expected_narrative_identity(
-    reports_dir: str, game_id: str, color: str, depth: int
+    reports_dir: str,
+    game_id: str,
+    color: str,
+    depth: int,
+    *,
+    narrative_depth: str = DEFAULT_NARRATIVE_DEPTH,
+    narrative_profile: str = DEFAULT_NARRATIVE_PROFILE,
 ) -> dict[str, Any]:
     """Identity a cached narrative must have to be served for this request."""
     identity: dict[str, Any] = dict(_narrative_contract())
     identity["analysis_run_id"] = _expected_analysis_run_id(depth)
     identity["depth"] = int(depth)
+    identity["narrative_depth"] = str(narrative_depth)
+    identity["narrative_profile"] = str(narrative_profile)
     policy = _report_engine_policy(reports_dir, game_id, color, depth)
     if policy:
         identity["engine_policy"] = policy
@@ -416,7 +427,12 @@ def _expected_narrative_identity(
 
 
 def _generated_narrative_identity(
-    doc: dict[str, Any], color: str, depth: int | None
+    doc: dict[str, Any],
+    color: str,
+    depth: int | None,
+    *,
+    narrative_depth: str = DEFAULT_NARRATIVE_DEPTH,
+    narrative_profile: str = DEFAULT_NARRATIVE_PROFILE,
 ) -> dict[str, Any]:
     """Identity of the narrative the subprocess just produced."""
     base = _narrative_contract()
@@ -427,6 +443,11 @@ def _generated_narrative_identity(
         for key in base:
             if produced.get(key) not in (None, ""):
                 identity[key] = produced[key]
+        identity["narrative_depth"] = str(produced.get("narrative_depth") or narrative_depth)
+        identity["narrative_profile"] = str(produced.get("narrative_profile") or narrative_profile)
+    else:
+        identity["narrative_depth"] = str(narrative_depth)
+        identity["narrative_profile"] = str(narrative_profile)
     doc_depth = _doc_depth(doc)
     actual_depth = doc_depth if doc_depth is not None else (int(depth) if depth is not None else 14)
     run_id = _doc_analysis_run_id(doc, color) or _expected_analysis_run_id(actual_depth)
@@ -472,6 +493,8 @@ def _report_narrative_identity(
         "engine_policy": policy,
         "depth": int(doc_depth),
         "input_facts_hash": facts_hash,
+        "narrative_depth": str(produced.get("narrative_depth") or DEFAULT_NARRATIVE_DEPTH),
+        "narrative_profile": str(produced.get("narrative_profile") or DEFAULT_NARRATIVE_PROFILE),
     }
 
 
@@ -489,6 +512,9 @@ def find_narrative(
     game_id: str,
     color: str = "",
     depth: int | None = None,
+    *,
+    narrative_depth: str = DEFAULT_NARRATIVE_DEPTH,
+    narrative_profile: str = DEFAULT_NARRATIVE_PROFILE,
 ) -> dict[str, Any] | None:
     """Newest current-contract narrative report for perspective and optional depth."""
     if not os.path.isdir(reports_dir):
@@ -519,7 +545,14 @@ def find_narrative(
         report_depth = _doc_depth(doc)
         if report_depth is None:
             continue
-        expected = _expected_narrative_identity(reports_dir, game_id, color, report_depth)
+        expected = _expected_narrative_identity(
+            reports_dir,
+            game_id,
+            color,
+            report_depth,
+            narrative_depth=narrative_depth,
+            narrative_profile=narrative_profile,
+        )
         candidate = _report_narrative_identity(doc, color, report_depth)
         if candidate is None or not _identity_matches_expected(candidate, expected):
             continue
@@ -570,16 +603,42 @@ def generate_narrative(
     *,
     force: bool = False,
     depth: int | None = None,
+    narrative_depth: str = DEFAULT_NARRATIVE_DEPTH,
+    draft_selection: dict[str, str] | None = None,
+    editor_selection: dict[str, str] | None = None,
+    env_extra: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Run the LLM narrative on cached analysis; persist it for reuse.
 
     `force=True` bypasses the narrative DB cache so a refresh always calls the
-    generator. The underlying chess analysis cache is still reused.
+    generator. The underlying chess analysis cache is still reused. Model
+    provider keys supplied by the extension live only in `env_extra` for this
+    subprocess (never in command-line args or persisted report files).
     """
+    from lichess_analyzer_mcp.services.narrative_pipeline import (
+        narrative_identity_signature,
+        normalize_narrative_depth,
+        resolve_narrative_selection,
+    )
+
+    nd = normalize_narrative_depth(narrative_depth)
+    draft = (
+        dict(draft_selection)
+        if draft_selection
+        else resolve_narrative_selection(DEFAULT_NARRATIVE_PROFILE)
+    )
+    editor = dict(editor_selection) if editor_selection else draft
+    profile_key = narrative_identity_signature(nd, draft, editor)
+
     if not force:
         cached = get_narrative(db_path, game_id, color)
         expected = _expected_narrative_identity(
-            reports_dir, game_id, color, int(depth) if depth is not None else 14
+            reports_dir,
+            game_id,
+            color,
+            int(depth) if depth is not None else 14,
+            narrative_depth=nd,
+            narrative_profile=profile_key,
         )
         if cached and narrative_identity_matches(cached, expected):
             entry = dict(cached)
@@ -608,6 +667,36 @@ def generate_narrative(
         ]
         if depth is not None:
             cmd.extend(["--depth", str(depth)])
+        if nd != DEFAULT_NARRATIVE_DEPTH:
+            cmd.extend(["--narrative-depth", nd])
+        if draft.get("provider"):
+            cmd.extend(
+                [
+                    "--narrative-provider",
+                    str(draft["provider"]),
+                    "--narrative-model",
+                    str(draft.get("model") or ""),
+                ]
+            )
+        if (
+            nd == "deep"
+            and editor.get("provider")
+            and (
+                editor.get("provider") != draft.get("provider")
+                or editor.get("model") != draft.get("model")
+            )
+        ):
+            cmd.extend(
+                [
+                    "--narrative-editor-provider",
+                    str(editor["provider"]),
+                    "--narrative-editor-model",
+                    str(editor.get("model") or ""),
+                ]
+            )
+        env = dict(os.environ)
+        if env_extra:
+            env.update({str(k): str(v) for k, v in env_extra.items()})
         proc = subprocess.run(
             cmd,
             cwd=ROOT,
@@ -615,7 +704,8 @@ def generate_narrative(
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=NARRATIVE_TIMEOUT_S,
+            timeout=NARRATIVE_DEEP_TIMEOUT_S if nd == "deep" else NARRATIVE_TIMEOUT_S,
+            env=env,
         )
         if proc.returncode != 0:
             raise RuntimeError(proc.stderr.strip() or "narrative runner failed")
@@ -648,7 +738,13 @@ def generate_narrative(
             if isinstance(item, dict) and item.get("model"):
                 model = str(item["model"])
                 break
-    identity = _generated_narrative_identity(doc, color, depth)
+    identity = _generated_narrative_identity(
+        doc,
+        color,
+        depth,
+        narrative_depth=nd,
+        narrative_profile=profile_key,
+    )
     if not identity.get("input_facts_hash"):
         raise RuntimeError("narrative identity missing input_facts_hash")
     entry = put_narrative(db_path, game_id, color, report, provider, model, identity=identity)
@@ -1027,6 +1123,7 @@ def worker_loop(
     runner: Callable[..., dict[str, Any]],
     reports_dir: str,
     analytics_path: str | None = None,
+    env_getter: Callable[[], dict[str, str]] | None = None,
 ) -> None:
     analytics_path = analytics_path or default_db_path(reports_dir)
     while True:
@@ -1034,6 +1131,32 @@ def worker_loop(
         job_id = job["job_id"]
         request = job["request"]
         game_id = request["game_id"]
+        if request.get("kind") == "narrative":
+            started = time.time()
+            store.set_state(job_id, "running")
+            try:
+                result = generate_narrative(
+                    reports_dir,
+                    analytics_path,
+                    game_id,
+                    str(request.get("color") or "white"),
+                    force=bool(request.get("force", False)),
+                    depth=request.get("depth", 14),
+                    narrative_depth=str(request.get("narrative_depth") or DEFAULT_NARRATIVE_DEPTH),
+                    draft_selection=request.get("draft_selection"),
+                    editor_selection=request.get("editor_selection"),
+                    env_extra=env_getter() if env_getter else None,
+                )
+                result = dict(result)
+                result["elapsed_s"] = round(time.time() - started, 1)
+                store.set_state(job_id, "done", result=result)
+            except Exception as exc:  # noqa: BLE001 - report, never crash the worker
+                store.set_state(
+                    job_id,
+                    "error",
+                    error={"code": "narrative_failed", "message": f"{type(exc).__name__}: {exc}"},
+                )
+            continue
         out_path = os.path.join(reports_dir, report_filename(game_id))
         started = time.time()
         store.set_state(job_id, "running")
@@ -1087,11 +1210,16 @@ class BridgeServer(ThreadingHTTPServer):
         max_queue: int = MAX_QUEUE,
         verbose: bool = False,
         analytics_path: str | None = None,
+        llm_config_path: str | None = None,
     ) -> None:
         super().__init__(address, BridgeHandler)
         self.token = token
         self.reports_dir = reports_dir
         self.analytics_path = analytics_path or default_db_path(reports_dir)
+        self.llm_config_path = llm_config_path or os.path.join(
+            os.path.dirname(os.path.abspath(self.analytics_path)), "llm_config.json"
+        )
+        self._llm_config_lock = threading.Lock()
         self.runner = runner
         self.timeline_runner = timeline_runner
         self.store = JobStore(max_queue=max_queue)
@@ -1105,9 +1233,211 @@ class BridgeServer(ThreadingHTTPServer):
         self._worker = threading.Thread(
             target=worker_loop,
             args=(self.store, self.runner, self.reports_dir, self.analytics_path),
+            kwargs={"env_getter": self.environment_overrides},
             daemon=True,
         )
         self._worker.start()
+
+    # -- local LLM profile/key store (redacted from every response) ----------
+
+    def _load_llm_config(self) -> dict[str, Any]:
+        default: dict[str, Any] = {
+            "profile": DEFAULT_NARRATIVE_PROFILE,
+            "depth": DEFAULT_NARRATIVE_DEPTH,
+            "editor_profile": "",
+            "provider": "",
+            "model": "",
+            "keys": {},
+        }
+        try:
+            with open(self.llm_config_path, encoding="utf-8") as fh:
+                raw = json.load(fh)
+        except (OSError, json.JSONDecodeError):
+            return default
+        if not isinstance(raw, dict):
+            return default
+        keys = raw.get("keys")
+        clean_keys = (
+            {str(k): str(v) for k, v in keys.items() if isinstance(k, str) and isinstance(v, str)}
+            if isinstance(keys, dict)
+            else {}
+        )
+        return {
+            "profile": str(raw.get("profile") or DEFAULT_NARRATIVE_PROFILE),
+            "depth": str(raw.get("depth") or DEFAULT_NARRATIVE_DEPTH),
+            "editor_profile": str(raw.get("editor_profile") or ""),
+            "provider": str(raw.get("provider") or ""),
+            "model": str(raw.get("model") or ""),
+            "keys": clean_keys,
+        }
+
+    def _save_llm_config(self, config: dict[str, Any]) -> None:
+        path = self.llm_config_path
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
+            json.dump(config, fh, ensure_ascii=False, indent=2)
+            fh.write("\n")
+        os.replace(tmp, path)
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+
+    def _provider_map(self) -> dict[str, dict[str, Any]]:
+        from lichess_analyzer_mcp.services.llm_client import PROVIDERS
+
+        return {str(p["name"]): p for p in PROVIDERS}
+
+    def _provider_available(self, provider: str, config: dict[str, Any]) -> bool:
+        p = self._provider_map().get(provider)
+        if not p:
+            return False
+        return bool(
+            os.environ.get(str(p["api_key_var"]), "").strip() or config["keys"].get(provider)
+        )
+
+    def environment_overrides(self) -> dict[str, str]:
+        """Env-fragment with UI-entered provider keys; never logged or returned."""
+        config = self._load_llm_config()
+        out: dict[str, str] = {}
+        for name, p in self._provider_map().items():
+            key = config["keys"].get(name)
+            if key:
+                out[str(p["api_key_var"])] = str(key)
+        return out
+
+    def narrative_selection(self) -> dict[str, Any]:
+        from lichess_analyzer_mcp.services.narrative_pipeline import (
+            narrative_identity_signature,
+            normalize_narrative_depth,
+            resolve_narrative_selection,
+        )
+
+        config = self._load_llm_config()
+        depth = normalize_narrative_depth(config["depth"])
+        if config["profile"] == "custom":
+            draft = resolve_narrative_selection(
+                "default",
+                provider=config.get("provider", ""),
+                model=config.get("model", ""),
+            )
+        else:
+            draft = resolve_narrative_selection(config["profile"])
+        editor_profile = config.get("editor_profile", "")
+        if not editor_profile:
+            editor = draft
+        elif editor_profile == "custom":
+            editor = draft
+        else:
+            editor = resolve_narrative_selection(editor_profile)
+        return {
+            "depth": depth,
+            "draft": draft,
+            "editor": editor,
+            "profile_key": narrative_identity_signature(depth, draft, editor),
+        }
+
+    def llm_status(self) -> dict[str, Any]:
+        from lichess_analyzer_mcp.services.narrative_pipeline import (
+            NARRATIVE_DEPTHS,
+            PROFILE_DEFINITIONS,
+        )
+
+        config = self._load_llm_config()
+        providers = []
+        for name, p in self._provider_map().items():
+            env_set = bool(os.environ.get(str(p["api_key_var"]), "").strip())
+            file_set = bool(config["keys"].get(name))
+            providers.append(
+                {
+                    "provider": name,
+                    "key_set": env_set or file_set,
+                    "source": "env" if env_set else ("bridge" if file_set else "none"),
+                }
+            )
+        profiles = []
+        for pid, item in PROFILE_DEFINITIONS.items():
+            provider = item["provider"]
+            available = (
+                pid == "custom" or not provider or self._provider_available(provider, config)
+            )
+            profiles.append(
+                {
+                    "id": pid,
+                    "label": item["label"],
+                    "provider": provider,
+                    "model": item["model"],
+                    "available": available,
+                }
+            )
+        return {
+            "profiles": profiles,
+            "depths": list(NARRATIVE_DEPTHS),
+            "providers": providers,
+            "selected": {
+                "profile": config["profile"],
+                "depth": config["depth"],
+                "editor_profile": config["editor_profile"],
+                "provider": config["provider"],
+                "model": config["model"],
+            },
+        }
+
+    def update_llm_config(self, body: dict[str, Any]) -> dict[str, Any]:
+        from lichess_analyzer_mcp.services.narrative_pipeline import (
+            PROFILE_DEFINITIONS,
+            normalize_narrative_depth,
+            resolve_narrative_selection,
+        )
+
+        with self._llm_config_lock:
+            config = self._load_llm_config()
+            if "depth" in body:
+                config["depth"] = normalize_narrative_depth(str(body.get("depth") or ""))
+            if "profile" in body:
+                profile = str(body.get("profile") or DEFAULT_NARRATIVE_PROFILE).strip().lower()
+                if profile not in PROFILE_DEFINITIONS:
+                    raise ValueError("unknown_narrative_profile")
+                if profile == "custom":
+                    selection = resolve_narrative_selection(
+                        "default",
+                        provider=str(body.get("provider") or ""),
+                        model=str(body.get("model") or ""),
+                    )
+                    config["profile"] = "custom"
+                    config["provider"] = selection["provider"]
+                    config["model"] = selection["model"]
+                elif body.get("provider") or body.get("model"):
+                    raise ValueError("custom_provider_requires_custom_profile")
+                else:
+                    config["profile"] = profile
+                    config["provider"] = ""
+                    config["model"] = ""
+            if "editor_profile" in body:
+                editor = str(body.get("editor_profile") or "").strip().lower()
+                if editor and editor != "custom" and editor not in PROFILE_DEFINITIONS:
+                    raise ValueError("unknown_narrative_profile")
+                config["editor_profile"] = editor
+            key_provider = str(body.get("key_provider") or "").strip()
+            api_key = body.get("api_key")
+            clear_key = body.get("clear_key") is True
+            if key_provider or api_key is not None or clear_key:
+                provider_name = next(
+                    (name for name in self._provider_map() if name.lower() == key_provider.lower()),
+                    None,
+                )
+                if provider_name is None:
+                    raise ValueError("unknown_narrative_provider")
+                if clear_key:
+                    config["keys"].pop(provider_name, None)
+                else:
+                    key = str(api_key or "").strip()
+                    if not 8 <= len(key) <= 512 or any(ch.isspace() for ch in key):
+                        raise ValueError("invalid_api_key")
+                    config["keys"][provider_name] = key
+            self._save_llm_config(config)
+            return self.llm_status()
 
     def consume_ticket(self, ticket: str, name: str) -> bool:
         """One-shot, short-lived download authorisation (no token in URL)."""
@@ -1256,6 +1586,13 @@ class BridgeHandler(BaseHTTPRequestHandler):
             )
             return
 
+        if path == "/llm/status":
+            if not self._token_ok(query):
+                self._json(401, {"error": "unauthorized"})
+                return
+            self._json(200, self.server.llm_status())
+            return
+
         if path.startswith("/jobs/"):
             if not self._token_ok(query):
                 self._json(401, {"error": "unauthorized"})
@@ -1294,20 +1631,36 @@ class BridgeHandler(BaseHTTPRequestHandler):
             if depth not in DEPTHS:
                 self._json(400, {"error": "invalid_depth", "allowed": list(DEPTHS)})
                 return
+            selection = self.server.narrative_selection()
+            nd = selection["depth"]
+            draft_sel = selection["draft"]
+            editor_sel = selection["editor"]
+            profile_key = selection["profile_key"]
+            non_default = nd != DEFAULT_NARRATIVE_DEPTH or profile_key != DEFAULT_NARRATIVE_PROFILE
             with self.server._narrative_lock:
                 narrative: dict[str, Any] | None = None
                 if not refresh:
                     cached = get_narrative(self.server.analytics_path, game_id, chosen)
                     if cached:
                         expected_identity = _expected_narrative_identity(
-                            self.server.reports_dir, game_id, chosen, depth
+                            self.server.reports_dir,
+                            game_id,
+                            chosen,
+                            depth,
+                            narrative_depth=nd,
+                            narrative_profile=profile_key,
                         )
                         if narrative_identity_matches(cached, expected_identity):
                             narrative = dict(cached)
                             narrative["source"] = "cache"
                             narrative["cache_hit"] = True
                 if narrative is None and not refresh:
-                    existing = find_narrative(self.server.reports_dir, game_id, chosen, depth=depth)
+                    find_kwargs: dict[str, Any] = {"depth": depth}
+                    if non_default:
+                        find_kwargs.update(narrative_depth=nd, narrative_profile=profile_key)
+                    existing = find_narrative(
+                        self.server.reports_dir, game_id, chosen, **find_kwargs
+                    )
                     if existing and str(existing.get("provider") or "") not in (
                         "deterministic",
                         "data_dump",
@@ -1338,19 +1691,41 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     )
                     return
                 if narrative is None:
+                    if nd == "deep":
+                        self._json(
+                            409,
+                            {
+                                "error": "narrative_depth_requires_job",
+                                "detail": "Deep narrative is a two-stage LLM run; "
+                                "submit POST /jobs with kind=narrative and poll /jobs/{id}.",
+                            },
+                        )
+                        return
                     try:
+                        gen_kwargs: dict[str, Any] = {"force": refresh, "depth": depth}
+                        if non_default:
+                            gen_kwargs.update(
+                                narrative_depth=nd,
+                                draft_selection=draft_sel,
+                                editor_selection=editor_sel,
+                                env_extra=self.server.environment_overrides(),
+                            )
                         narrative = generate_narrative(
                             self.server.reports_dir,
                             self.server.analytics_path,
                             game_id,
                             chosen,
-                            force=refresh,
-                            depth=depth,
+                            **gen_kwargs,
                         )
                     except Exception as exc:  # noqa: BLE001 - report-only fallback
                         if not refresh:
                             existing = find_narrative(
-                                self.server.reports_dir, game_id, chosen, depth=depth
+                                self.server.reports_dir,
+                                game_id,
+                                chosen,
+                                depth=depth,
+                                narrative_depth=nd,
+                                narrative_profile=profile_key,
                             )
                             log_narrative = None
                             if existing:
@@ -1484,6 +1859,23 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if not size_ok:
             self._json(413, {"error": "body_too_large", "max": MAX_BODY_BYTES})
             return
+        if path == "/llm/config":
+            if not self._origin_allowed():
+                self._json(403, {"error": "origin_forbidden", "detail": self._origin()})
+                return
+            if not self._token_ok():
+                self._json(401, {"error": "unauthorized"})
+                return
+            if body is None:
+                self._json(400, {"error": "invalid_body"})
+                return
+            try:
+                status = self.server.update_llm_config(body)
+            except ValueError as exc:
+                self._json(400, {"error": str(exc)})
+                return
+            self._json(200, status)
+            return
         if path == "/files/ticket":
             if not self._origin_allowed():
                 self._json(403, {"error": "origin_forbidden", "detail": self._origin()})
@@ -1532,6 +1924,63 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
         if body is None:
             self._json(400, {"error": "invalid_body"})
+            return
+
+        kind = str(body.get("kind") or "analysis").strip().lower()
+        if kind == "narrative":
+            game_id = str(body.get("game_id") or "").strip()
+            color = str(body.get("color") or "white").strip().lower()
+            force_raw = body.get("force", False)
+            if not isinstance(force_raw, bool):
+                self._json(
+                    400, {"error": "invalid_boolean", "detail": "force must be a JSON boolean"}
+                )
+                return
+            depth_raw = body.get("depth", 14)
+            if isinstance(depth_raw, bool):
+                depth = -1
+            else:
+                try:
+                    depth = int(depth_raw)
+                except (TypeError, ValueError):
+                    depth = -1
+            if depth not in DEPTHS:
+                self._json(400, {"error": "invalid_depth", "allowed": list(DEPTHS)})
+                return
+            if not GAME_ID_RE.match(game_id):
+                self._json(400, {"error": "invalid_game_id", "detail": "expected 8 alphanumerics"})
+                return
+            if color not in COLORS:
+                self._json(400, {"error": "invalid_color", "detail": list(COLORS)})
+                return
+            selection = self.server.narrative_selection()
+            job = self.server.store.submit(
+                {
+                    "kind": "narrative",
+                    "game_id": game_id,
+                    "color": color,
+                    "depth": depth,
+                    "force": force_raw,
+                    "narrative_depth": selection["depth"],
+                    "draft_selection": selection["draft"],
+                    "editor_selection": selection["editor"],
+                }
+            )
+            if job is None:
+                self._json(409, {"error": "queue_full", "max": self.server.store.max_queue})
+                return
+            self._json(
+                202,
+                {
+                    "job_id": job["job_id"],
+                    "state": job["state"],
+                    "dedup": None,
+                    "kind": "narrative",
+                },
+            )
+            return
+        if kind != "analysis":
+            self._json(400, {"error": "invalid_job_kind"})
             return
 
         game_id = str(body.get("game_id") or "").strip()

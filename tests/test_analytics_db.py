@@ -277,6 +277,8 @@ def _narrative_identity(**overrides):
         "engine_policy": "d14n150k_h128_live",
         "depth": 14,
         "input_facts_hash": "c" * 16,
+        "narrative_depth": "compact",
+        "narrative_profile": "default",
     }
     identity.update(overrides)
     return identity

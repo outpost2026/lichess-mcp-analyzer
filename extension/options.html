@@ -133,6 +133,45 @@
         <option value="20">20 — experimentální</option>
       </select>
 
+      <label for="narrative-depth">Hloubka LLM narace</label>
+      <select id="narrative-depth">
+        <option value="compact">compact - jeden LLM call (rychlé, výchozí)</option>
+        <option value="deep">deep - draft + faktická kontrola (delší, async)</option>
+      </select>
+
+      <label for="llm-profile">LLM model pro naraci</label>
+      <select id="llm-profile">
+        <option value="default">Výchozí kanál (env/automaticky)</option>
+      </select>
+
+      <div id="llm-custom-row" hidden>
+        <label for="llm-custom-provider">Vlastní provider</label>
+        <select id="llm-custom-provider"></select>
+        <label for="llm-custom-model">Vlastní model (ID modelu providera)</label>
+        <input id="llm-custom-model" type="text" autocomplete="off" spellcheck="false" placeholder="např. openai/gpt-6-luna" />
+      </div>
+
+      <label for="llm-editor-profile">LLM model pro faktickou kontrolu (jen deep)</label>
+      <select id="llm-editor-profile">
+        <option value="">Stejný jako draft</option>
+      </select>
+      <p class="hint">
+        Klíče providerů se ukládají pouze do lokálního bridge (data/llm_config.json),
+        nikdy do úložiště prohlížeče. Extension posílá klíč jen na 127.0.0.1.
+      </p>
+
+      <label for="llm-key-provider">Provider pro vložení API klíče</label>
+      <select id="llm-key-provider"></select>
+
+      <label for="llm-key">API klíč (vlož nový; nikdy se nezobrazí zpět)</label>
+      <input id="llm-key" type="password" autocomplete="off" spellcheck="false" placeholder="nech prázdné, pokud klíč měnit nechceš" />
+
+      <div class="row">
+        <button id="llm-save-key" type="button" class="secondary">Uložit klíč do bridge</button>
+        <button id="llm-clear-key" type="button" class="secondary">Smazat uložený klíč</button>
+      </div>
+      <div id="llm-status" class="hint"></div>
+
       <label for="json-dir">Složka pro JSON reporty (relativně ve Stahování)</label>
       <input id="json-dir" type="text" autocomplete="off" spellcheck="false" placeholder="chess" />
 

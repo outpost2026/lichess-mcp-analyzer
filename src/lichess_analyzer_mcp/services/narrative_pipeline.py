@@ -42,6 +42,11 @@ PROFILE_DEFINITIONS: dict[str, dict[str, str]] = {
         "provider": "OpenCode Go",
         "model": "glm-5.3-flash",
     },
+    "custom": {
+        "label": "Vlastní provider a model",
+        "provider": "",
+        "model": "",
+    },
 }
 _MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,95}$")
 
@@ -99,7 +104,12 @@ def resolve_narrative_selection(
     base = PROFILE_DEFINITIONS[profile_id]
     chosen_provider = str(provider or base["provider"] or "").strip()
     chosen_model = str(model or base["model"] or "").strip()
-    explicit = bool(provider or model)
+    if profile_id == "custom":
+        if not chosen_provider:
+            raise ValueError("custom_profile_requires_provider")
+        if not chosen_model:
+            raise ValueError("custom_profile_requires_model")
+    explicit = bool(provider or model) or profile_id == "custom"
     if chosen_provider:
         canonical = next(
             (
@@ -121,6 +131,34 @@ def resolve_narrative_selection(
         "provider": chosen_provider,
         "model": chosen_model,
     }
+
+
+def narrative_profile_key(selection: Mapping[str, str] | None) -> str:
+    """Stable non-secret cache key for one resolved provider/model selection."""
+    if not selection:
+        return DEFAULT_PROFILE
+    profile = str(selection.get("profile") or "").strip()
+    provider = str(selection.get("provider") or "").strip()
+    model = str(selection.get("model") or "").strip()
+    if profile and profile != "custom" and not provider and not model:
+        return profile
+    if provider or model:
+        return f"custom:{provider}/{model}"
+    return profile or DEFAULT_PROFILE
+
+
+def narrative_identity_signature(
+    depth: str,
+    draft_selection: Mapping[str, str] | None = None,
+    editor_selection: Mapping[str, str] | None = None,
+) -> str:
+    """Cache-identity value for narrative depth + selected model profile."""
+    resolved_depth = normalize_narrative_depth(depth)
+    draft_key = narrative_profile_key(draft_selection)
+    if resolved_depth != "deep":
+        return draft_key
+    editor_key = narrative_profile_key(editor_selection or draft_selection)
+    return f"{draft_key}>{editor_key}"
 
 
 def narrative_profile_options() -> list[dict[str, Any]]:

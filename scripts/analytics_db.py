@@ -124,6 +124,8 @@ CREATE TABLE IF NOT EXISTS narratives (
     engine_policy TEXT,
     depth INTEGER,
     input_facts_hash TEXT,
+    narrative_depth TEXT,
+    narrative_profile TEXT,
     cache_identity TEXT,
     PRIMARY KEY (game_id, color)
 );
@@ -143,6 +145,8 @@ NARRATIVE_IDENTITY_COLUMNS = (
     "engine_policy",
     "depth",
     "input_facts_hash",
+    "narrative_depth",
+    "narrative_profile",
 )
 
 
