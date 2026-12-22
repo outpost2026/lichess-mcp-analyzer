@@ -8,6 +8,30 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [NARRATIVE-CLAIM-AUDIT] - 2026-12-22
+
+První deterministický **claim-level audit** narace proti narrative vektoru (N3).
+Bridge, extension ani produkční prompt/validátor se nemění; jde o auditní vrstvu.
+
+- **`services/narrative_claims.py`:** `audit_narrative_claims(text, vector)`
+  vydává stabilní `claim_id`, typ, text, `status`
+  (`supported` / `contradicted` / `unsupported` / `unverifiable`),
+  `evidence_fact_ids` a `detail`. Kontroluje:
+  - výsledek pro hráče (věty v `Co se stalo` i mimo něj);
+  - číslované odkazy na tahy a výslovná „správně bylo <SAN>“;
+  - číselné hodnoty (procenta, počty, hodnocení) proti faktům vektoru;
+  - jednoduchá tvrzení o rozložení chyb podle fází (`všechny` / `nejvíce`).
+- **Pravidla:** `10 minut` je povolená délka cvičení a do číselných tvrzení se
+  nepočítá; `unverifiable` se používá při chybějících faktech, ne jako skryté
+  „supported“. Výsledek je read-only audit; tvrdé blokování v pipeline zůstává
+  na pozdější kalibraci na schválené zlaté sadě.
+- **Testy:** `tests/test_narrative_claims.py` (výsledek, tahy, nejlepší tah,
+  čísla, fázové distribuce, chybějící fakta a evidence ID). Gates:
+  pytest **720 passed / 18 deselected**, Ruff PASS, mypy PASS (78 souborů),
+  docs trimming PASS, version gate PASS.
+- **Stav I2:** uživatel schválil 16 kandidátů z `data/narrative_gold_candidates.json`;
+  lidská rubrika jednotlivých faktů zůstává otevřená.
+
 ## [NARRATIVE-GOLD-CANDIDATES] - 2026-12-22
 
 Kandidátní zlatá sada pro evaluaci narací (I2) a adapter report → vektor.

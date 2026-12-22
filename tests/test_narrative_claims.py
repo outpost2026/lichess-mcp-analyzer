@@ -1,0 +1,129 @@
+"""Deterministic claim-level audit over the narrative fact vector."""
+
+from __future__ import annotations
+
+from lichess_analyzer_mcp.services.narrative_claims import audit_narrative_claims
+from lichess_analyzer_mcp.services.narrative_vector import build_narrative_vector_v2
+
+META = {
+    "result": "0-1",
+    "color": "white",
+    "opening": "Vienna Game",
+    "time_control": "180+2",
+    "acpl": 41.1,
+    "pattern_hypotheses": [{"pattern_id": "B"}],
+    "pattern_coverage": {"flagged": 2, "matched": 1},
+}
+MOVES = [
+    {
+        "ply": 45,
+        "san": "Qxb7",
+        "classification": "blunder",
+        "cp_loss": 420,
+        "phase": "middlegame",
+        "win_prob_before": 0.62,
+        "win_prob_after": 0.18,
+        "best_move_san": "Qd2",
+        "motif": "hanging_piece",
+        "played_rank": 6,
+        "explanation": "Dáma po braní nemá únik.",
+    },
+    {
+        "ply": 31,
+        "san": "Nd5",
+        "classification": "mistake",
+        "cp_loss": 160,
+        "phase": "middlegame",
+        "win_prob_before": 0.55,
+        "win_prob_after": 0.40,
+        "best_move_san": "Bg5",
+        "motif": "hanging_piece",
+    },
+]
+
+
+def _by_type(claims):
+    out = {}
+    for claim in claims:
+        out.setdefault(claim["type"], []).append(claim)
+    return out
+
+
+def test_outcome_claim_is_supported_or_contradicted_by_vector_fact():
+    vector = build_narrative_vector_v2(META, MOVES)
+    supported = audit_narrative_claims("## Co se stalo\nProhráls jako bílý podle faktů.", vector)
+    outcome = _by_type(supported["claims"])["outcome"][0]
+    assert outcome["status"] == "supported"
+    assert "game.player_result" in outcome["evidence_fact_ids"]
+
+    contradicted = audit_narrative_claims("## Co se stalo\nVyhráls jako bílý.", vector)
+    bad = _by_type(contradicted["claims"])["outcome"][0]
+    assert bad["status"] == "contradicted"
+    assert "game.player_result" in bad["evidence_fact_ids"]
+
+
+def test_move_refs_best_moves_and_numbers_have_evidence():
+    vector = build_narrative_vector_v2(META, MOVES)
+    text = (
+        "## Klíčový moment\n"
+        "23. Qxb7 byla chyba, správně bylo 23. Qd2 a správně bylo Qd2. "
+        "Šance klesla na 20 % a byla 73 %. "
+        "Vymyšlený tah 40. Rxh7 není ve faktech. "
+        "Cvičení (10 minut): kontrola figur."
+    )
+    audit = audit_narrative_claims(text, vector)
+    claims = _by_type(audit["claims"])
+
+    move_claims = {claim["text"]: claim for claim in claims["move_reference"]}
+    assert move_claims["23. Qxb7"]["status"] == "supported"
+    assert "turning.45.move_label" in move_claims["23. Qxb7"]["evidence_fact_ids"]
+    assert move_claims["23. Qd2"]["status"] == "supported"
+    assert "turning.45.best_move_san" in move_claims["23. Qd2"]["evidence_fact_ids"]
+    assert move_claims["40. Rxh7"]["status"] == "unsupported"
+
+    best = {claim["text"]: claim for claim in claims["best_move"]}
+    assert best["správně bylo Qd2"]["status"] == "supported"
+
+    numbers = {claim["text"]: claim for claim in claims["number"]}
+    assert numbers["20"]["status"] == "supported"
+    assert "turning.45.win_prob_after_pct" in numbers["20"]["evidence_fact_ids"]
+    assert numbers["73"]["status"] == "unsupported"
+    assert "10" not in numbers
+
+    ids = [claim["claim_id"] for claim in audit["claims"]]
+    assert len(ids) == len(set(ids))
+    assert audit["summary"]["supported"] > 0
+    assert audit["summary"]["unsupported"] > 0
+    assert audit["vector_hash"] == vector["hash"]
+
+
+def test_phase_distribution_claims_compare_against_error_profile():
+    vector = build_narrative_vector_v2(META, MOVES)
+    text = (
+        "## Co se stalo\n"
+        "Všechny chyby byly ve střední hře. "
+        "Všechny chyby byly v zahájení. "
+        "Nejvíce chyb bylo ve střední hře. "
+        "Nejvíce chyb bylo v koncovce."
+    )
+    audit = audit_narrative_claims(text, vector)
+    phase = _by_type(audit["claims"])["phase_distribution"]
+    statuses = [(claim["text"], claim["status"]) for claim in phase]
+    assert statuses == [
+        ("Všechny chyby byly ve střední hře.", "supported"),
+        ("Všechny chyby byly v zahájení.", "contradicted"),
+        ("Nejvíce chyb bylo ve střední hře.", "supported"),
+        ("Nejvíce chyb bylo v koncovce.", "contradicted"),
+    ]
+    assert "error_profile.by_phase.middlegame.count" in phase[0]["evidence_fact_ids"]
+    assert "error_profile.most_common_phase" in phase[2]["evidence_fact_ids"]
+
+
+def test_unverifiable_when_vector_lacks_needed_fact():
+    vector = build_narrative_vector_v2(
+        {"result": "?", "color": "white", "opening": "?", "time_control": "?"}, []
+    )
+    audit = audit_narrative_claims("Prohráls jako bílý.", vector)
+    outcome = _by_type(audit["claims"])["outcome"][0]
+    assert outcome["status"] == "unverifiable"
+    assert audit["summary"]["unverifiable"] == 1
