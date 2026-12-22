@@ -8,6 +8,35 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [NARRATIVE-GOLD-PREMATURE-FILTER] - 2026-12-22
+
+Revize zlaté sady po lidské kontrole: žádná předčasně ukončená partie nesmí
+být v golden setu. Bridge ani extension se nemění.
+
+- **`scripts/build_narrative_gold_set.py`:** čte hlavičku PGN
+  `[Termination]`, vyžaduje `Normal`, minimálně 10 vlastních tahů hráče a
+  20 půltahů; krátké/opuštěné partie vyřazuje. Přidán `--pgn`, count
+  `excluded_premature_termination` a pravidla v `selection.rules`.
+- **Lidská revize:** `gold-02` (`GBjpFDms`) potvrzen jako OK (nález `3. exd5`
+  zůstává známý); `gold-13` (`vOjFS4SP`) má `Termination=Time forfeit`
+  a byl vyřazen. Při kontrole měly Time forfeit i další původní kandidáti
+  (`7l87b8eb`, `PyepdcKo`, `2mzYxm4e`, `DMbQsVca`, `NnuapdcN`, `w7S9qseC`)
+  a krátké byly `l9ccxbxU`, `UGs1Bk9G`, `72CFbMTM`.
+- **Převýběr:** 277 způsobilých párů, 141 vyřazeno pro nesplněný termination/
+  minimální délku → 16 kandidátů (8 white / 8 black; 8 výher / 6 proher /
+  2 remízy; 8 s endgame; 8 rozhodujících; 13 s PV; 3 čisté — nyní všechny
+  plnohodnotné s více fázemi). Zachováni 4 původní (`AsSFOQVG`, `ftlD15CX`,
+  `LHpgHgl7`, `GBjpFDms`), 12 nových.
+- **`scripts/prepare_gold_narratives.py`:** při resume filtruje staré narace
+  na aktuální request klíče, takže vyřazené partie neulpívají v submissions.
+- **Dogenerování a evaluace:** 16/16 narací (`glm-5.3-flash`, 0 failures);
+  harness: 346 supported / 1 unsupported / 0 contradicted / 0 unverifiable,
+  deterministická brána 15/16. Jediný neúspěch je `gold-13` (`GBjpFDms`,
+  dříve `gold-02`) se známým nepodloženým `3. exd5`, který uživatel označil OK.
+- **Testy:** rozšířený builder test (premature termination + krátká partie
+  vyřazeny) a resume filtr; gates pytest **729 passed / 18 deselected**,
+  Ruff PASS, mypy PASS (79), docs trimming PASS, version gate PASS.
+
 ## [NARRATIVE-GOLD-GENERATION] - 2026-12-22
 
 Rešerše pro přípravu narací, experimentální prompt `gold-v1` a živé vygenerování

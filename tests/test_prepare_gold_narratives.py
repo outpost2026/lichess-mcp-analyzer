@@ -106,6 +106,15 @@ def test_generate_submissions_uses_injected_call_and_resumes(tmp_path):
     assert len(second["narratives"]) == 1
     assert json.loads(open(out, encoding="utf-8").read())["schema"] == "narrative_gold_submissions"
 
+    # A later gold-set revision removes obsolete perspectives from the output.
+    old = json.loads(open(out, encoding="utf-8").read())
+    old["narratives"].append({"game_id": "oldgame1", "color": "white", "text": "obsolete"})
+    with open(out, "w", encoding="utf-8") as handle:
+        json.dump(old, handle)
+    third = generate_submissions(bundle, out, call_fn=fake_call)
+    assert len(third["narratives"]) == 1
+    assert calls["count"] == 1
+
 
 def test_generate_submissions_records_provider_failure(tmp_path):
     bundle = prepare_bundle(_gold())

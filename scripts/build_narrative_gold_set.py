@@ -18,6 +18,7 @@ import hashlib
 import itertools
 import json
 import os
+import re
 import sys
 from collections import Counter
 from typing import Any
@@ -38,7 +39,9 @@ from lichess_analyzer_mcp.services.narrative_vector import (  # noqa: E402
 DEFAULT_SEED = "narrative-gold-v1"
 DEFAULT_SIZE = 16
 DEFAULT_DEPTH = 14
+MIN_PLAYER_MOVES = 10
 _REPORT_SOURCES = frozenset({"deterministic", "deterministic_fallback"})
+_TERMINATION_RE = re.compile(r'^\[Termination\s+"([^"]*)"\]')
 
 # feature -> value -> target share in the selected candidate set
 _FEATURE_TARGETS: dict[str, dict[Any, float]] = {
@@ -164,6 +167,12 @@ def _eligible_candidate(doc: dict[str, Any], depth: int) -> dict[str, Any] | Non
         return None
     if not analysis.get("run_id"):
         return None
+    player_moves = analysis.get("player_moves_total")
+    game_plies = analysis.get("game_plies_total")
+    if not isinstance(player_moves, int) or player_moves < MIN_PLAYER_MOVES:
+        return None
+    if not isinstance(game_plies, int) or game_plies < 2 * MIN_PLAYER_MOVES:
+        return None
     features = _features(detailed)
     if features["outcome"] == "unknown":
         return None
@@ -176,12 +185,39 @@ def _eligible_candidate(doc: dict[str, Any], depth: int) -> dict[str, Any] | Non
         "features": features,
         "run_id": str(analysis.get("run_id")),
         "opening": str(game.get("opening") or ""),
+        "player_moves_total": player_moves,
+        "game_plies_total": game_plies,
         "engine_policy": (
             (compact.get("summary") or {}).get("src")
             if isinstance(compact.get("summary"), dict)
             else None
         ),
     }
+
+
+def _pgn_termination(pgn_dir: str, game_id: str) -> str:
+    """Read only the PGN Termination header; never expose player names."""
+    if not pgn_dir or not os.path.isdir(pgn_dir):
+        return ""
+    names = sorted(
+        name
+        for name in os.listdir(pgn_dir)
+        if name.endswith(".pgn") and (name == f"{game_id}.pgn" or name.startswith(f"{game_id}."))
+    )
+    for name in names:
+        path = os.path.join(pgn_dir, name)
+        try:
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                for line in handle:
+                    stripped = line.strip()
+                    if not stripped.startswith("["):
+                        break
+                    match = _TERMINATION_RE.match(stripped)
+                    if match:
+                        return match.group(1).strip()
+        except OSError:
+            continue
+    return ""
 
 
 def _cache_path(cache_dir: str, game_id: str, color: str, depth: int) -> str | None:
@@ -297,13 +333,17 @@ def build_gold_set(
     reports_dir: str,
     cache_dir: str,
     *,
+    pgn_dir: str | None = None,
     size: int = DEFAULT_SIZE,
     depth: int = DEFAULT_DEPTH,
     seed: str = DEFAULT_SEED,
 ) -> dict[str, Any]:
     """Scan local data and return a deterministic candidate gold-set manifest."""
+    if pgn_dir is None:
+        pgn_dir = os.path.join(os.path.dirname(os.path.abspath(cache_dir)), "pgn_cache")
     by_key: dict[tuple[str, str], tuple[str, dict[str, Any], dict[str, Any]]] = {}
     eligible_count = 0
+    excluded_premature = 0
     if os.path.isdir(reports_dir):
         for dirpath, _dirnames, filenames in os.walk(reports_dir):
             for filename in sorted(filenames):
@@ -316,6 +356,11 @@ def build_gold_set(
                 candidate = _eligible_candidate(doc, depth)
                 if candidate is None:
                     continue
+                termination = _pgn_termination(pgn_dir, str(candidate["game_id"]))
+                if termination != "Normal":
+                    excluded_premature += 1
+                    continue
+                candidate["termination"] = termination
                 cache_path = _cache_path(cache_dir, candidate["game_id"], candidate["color"], depth)
                 if not cache_path:
                     continue
@@ -371,12 +416,14 @@ def build_gold_set(
             "selected_size": len(selected),
             "depth": depth,
             "eligible_report_cache_pairs": eligible_count,
+            "excluded_premature_termination": excluded_premature,
             "unique_game_color_keys": len(candidates),
             "feature_targets": _FEATURE_TARGETS,
             "rules": (
                 "compact 2.9 + detailed 1.2; complete analysis; no unanalyzed plies; "
-                "zero evaluation_errors; deterministic report source; linked game_cache; "
-                "one perspective per game id; stable hash seed"
+                "zero evaluation_errors; deterministic report source; normal PGN termination; "
+                f"at least {MIN_PLAYER_MOVES} player moves and {2 * MIN_PLAYER_MOVES} plies; "
+                "linked game_cache; one perspective per game id; stable hash seed"
             ),
         },
         "summary": {
@@ -392,6 +439,7 @@ def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__ or "")
     parser.add_argument("--reports", default=os.path.join(ROOT, "data", "reports"))
     parser.add_argument("--cache", default=os.path.join(ROOT, "data", "game_cache"))
+    parser.add_argument("--pgn", default="")
     parser.add_argument(
         "--out", default=os.path.join(ROOT, "data", "narrative_gold_candidates.json")
     )
@@ -406,6 +454,7 @@ def main() -> int:
     manifest = build_gold_set(
         args.reports,
         args.cache,
+        pgn_dir=args.pgn or None,
         size=args.size,
         depth=args.depth,
         seed=args.seed,

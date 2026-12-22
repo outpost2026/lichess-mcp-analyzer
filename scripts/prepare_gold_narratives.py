@@ -155,7 +155,14 @@ def generate_submissions(
     requests = bundle.get("requests")
     if not isinstance(requests, list):
         raise ValueError("request bundle has no requests list")
-    existing = _load_existing(out_path)
+    requested_keys = {
+        _key(str(request.get("game_id") or ""), str(request.get("color") or ""))
+        for request in requests
+        if isinstance(request, dict)
+    }
+    existing = {
+        key: value for key, value in _load_existing(out_path).items() if key in requested_keys
+    }
     failures: list[dict[str, Any]] = []
     call = call_fn or _default_call(bundle, timeout_s)
     prompt_meta = bundle.get("prompt") if isinstance(bundle.get("prompt"), dict) else {}

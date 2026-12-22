@@ -231,7 +231,8 @@ jen metadata (schema/version/hash/počty), nikoli nový veřejný kontrakt.
 korpusu pro gold set. Navazující `scripts/build_narrative_gold_set.py` vybírá
 deterministicky 16 kandidátů (vyvážené barvy, výsledky, fáze, PV a rozhodující
 momenty) s referenčním vektorem a prázdným lidským review template; výběr je
-schválený. `services/narrative_claims.py` nad ním spouští deterministický
+schválený a vyřazuje předčasně ukončené partie (`Termination != Normal`, méně
+než 10 tahů hráče / 20 půltahů). `services/narrative_claims.py` nad ním spouští deterministický
 claim-level audit (`supported` / `contradicted` / `unsupported` / `unverifiable`)
 s `evidence_fact_ids`. `scripts/evaluate_narrative_gold.py` přes ně spouští
 offline evaluaci schválené sady (validátory, claim audit, prázdná lidská
