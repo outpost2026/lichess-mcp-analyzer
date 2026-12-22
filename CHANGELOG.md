@@ -8,6 +8,32 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [NARRATIVE-EVAL-HARNESS] - 2026-12-22
+
+Offline evaluační harness nad schválenou zlatou sadou (N6/I5). Žádné volání
+LLM providera, žádná změna bridge/extension ani produkčního validátoru.
+
+- **`scripts/evaluate_narrative_gold.py`:** načte gold manifest a volitelné
+  `--narratives` (JSON list nebo mapa `game_id:color -> text`), ke každému
+  kandidátu sestaví textový fact pack z jeho `reference_vector`, spustí
+  `validate_narrative_format`, `validate_specificity`, `validate_outcome_claim`
+  a `audit_narrative_claims` a vydá JSON report.
+- **Automatická brána:** odděluje soft porušení od tvrdých; reportuje
+  `deterministic_gate.passed/reasons`, kritické claim skupiny (výsledek, tahy,
+  čísla, fáze) a claim status county. Není to náhrada lidského rozhodnutí.
+- **Lidská rubrika:** 6 os (`factual_accuracy`, `move_pv_attribution`,
+  `causality`, `coaching_value`, `readability`, `evidence_coverage`) na škále
+  1–5 + samostatný `critical_error` stop-flag a seznam kritických typů chyb;
+  výchozí šablona je `pending`/`null`, bez automaticky vyplněných skóre.
+- **Lokální dry-run:** `data/narrative_gold_candidates.json` (16 kandidátů) →
+  `data/narrative_eval_report.json`: 16 missing_narrative, 0 evaluated (žádné
+  podklady od modelu zatím nejsou). Report je lokální ignored soubor.
+- **Testy:** `tests/test_evaluate_narrative_gold.py` (validní narace projde
+  gate, contradicted outcome selže s viditelnou claim evidencí, chybějící
+  narace je explicitní, oba vstupní formáty). Gates: pytest **724 passed /
+  18 deselected**, Ruff PASS, mypy PASS (78 souborů), docs trimming PASS,
+  version gate PASS.
+
 ## [NARRATIVE-CLAIM-AUDIT] - 2026-12-22
 
 První deterministický **claim-level audit** narace proti narrative vektoru (N3).
