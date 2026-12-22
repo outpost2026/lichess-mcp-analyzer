@@ -228,6 +228,11 @@ async function narrativeJob(message) {
     depth: DEPTH_CHOICES.includes(chosenDepth) ? chosenDepth : 14,
     force: Boolean(message.refresh),
   };
+  if (message.narrativeDepth) payload.narrative_depth = String(message.narrativeDepth);
+  if (message.profile) payload.profile = String(message.profile);
+  if (message.editorProfile !== undefined) {
+    payload.editor_profile = String(message.editorProfile);
+  }
   const created = await api("/jobs", { method: "POST", body: JSON.stringify(payload) });
   if (created.state === "done" && created.result) return created.result;
   const jobId = created.job_id;
@@ -245,21 +250,27 @@ async function narrativeJob(message) {
 
 async function narrative(message) {
   const chosen = Number(message.depth);
-  const { narrativeDepth } = await settings();
+  const stored = await settings();
+  const narrativeDepth =
+    message.narrativeDepth !== undefined
+      ? String(message.narrativeDepth)
+      : stored.narrativeDepth;
   const wantsGeneration = Boolean(message.generate || message.refresh);
   if (wantsGeneration && narrativeDepth === "deep") {
-    return narrativeJob(message);
+    return narrativeJob({ ...message, narrativeDepth });
+  }
+  const params = new URLSearchParams();
+  if (message.color) params.set("color", String(message.color));
+  if (DEPTH_CHOICES.includes(chosen)) params.set("depth", String(chosen));
+  if (message.generate) params.set("generate", "1");
+  if (message.refresh) params.set("refresh", "1");
+  if (message.narrativeDepth) params.set("narrative_depth", String(message.narrativeDepth));
+  if (message.profile) params.set("profile", String(message.profile));
+  if (message.editorProfile !== undefined) {
+    params.set("editor_profile", String(message.editorProfile));
   }
   return api(
-    `/games/${encodeURIComponent(message.gameId || "")}/narrative?` +
-      [
-        message.color ? `color=${encodeURIComponent(message.color)}` : "",
-        DEPTH_CHOICES.includes(chosen) ? `depth=${chosen}` : "",
-        message.generate ? "generate=1" : "",
-        message.refresh ? "refresh=1" : "",
-      ]
-        .filter(Boolean)
-        .join("&")
+    `/games/${encodeURIComponent(message.gameId || "")}/narrative?${params.toString()}`
   );
 }
 

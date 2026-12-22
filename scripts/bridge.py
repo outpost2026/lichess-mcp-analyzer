@@ -66,7 +66,7 @@ TOKEN_PATH = os.path.join(DATA_DIR, "bridge_token")
 COACH = os.path.join(ROOT, "scripts", "coach_single.py")
 COACH_FULL = os.path.join(ROOT, "scripts", "coach.py")
 
-VERSION = "0.4.4"
+VERSION = "0.4.5"
 NARRATIVE_TIMEOUT_S = 28.0  # MV3 fetch ceiling is 30 s
 NARRATIVE_DEEP_TIMEOUT_S = 120.0  # deep is run as an async /jobs task
 DEFAULT_NARRATIVE_DEPTH = "compact"
@@ -724,17 +724,41 @@ def generate_narrative(
         if hard:
             raise RuntimeError("LLM narrative failed contract validation: " + ", ".join(hard[:4]))
     model = ""
-    for attempt in llm.get("attempts") or []:
-        if isinstance(attempt, dict) and attempt.get("model"):
-            model = str(attempt["model"])
-            break
+    # Deep runs log draft + editor attempts; the winning row is the final
+    # provider/call, never the draft model from the first stage.
+    attempts = [
+        a
+        for a in (llm.get("attempts") or [])
+        if isinstance(a, dict) and a.get("model") and not a.get("skipped")
+    ]
+    preferred_stage = None
+    pipeline_meta = llm.get("narrative_pipeline")
+    if isinstance(pipeline_meta, dict):
+        stages = [s for s in (pipeline_meta.get("stages") or []) if isinstance(s, dict)]
+        for stage in reversed(stages):
+            if stage.get("provider") and stage.get("provider") not in (
+                "deterministic",
+                "data_dump",
+                "none",
+                "",
+            ):
+                preferred_stage = stage
+                break
+    if preferred_stage is not None:
+        matching = [
+            a for a in reversed(attempts) if a.get("provider") == preferred_stage.get("provider")
+        ]
+        if matching:
+            model = str(matching[0]["model"])
+    if not model and attempts:
+        model = str(attempts[-1]["model"])
     if not model:
-        for item in doc.get("cascade_log") or []:
+        for item in reversed(doc.get("cascade_log") or []):
             if isinstance(item, dict) and item.get("model") and not item.get("error"):
                 model = str(item["model"])
                 break
     if not model:
-        for item in doc.get("cascade_log") or []:
+        for item in reversed(doc.get("cascade_log") or []):
             if isinstance(item, dict) and item.get("model"):
                 model = str(item["model"])
                 break
@@ -1338,6 +1362,50 @@ class BridgeServer(ThreadingHTTPServer):
             "profile_key": narrative_identity_signature(depth, draft, editor),
         }
 
+    def resolve_selection_override(
+        self,
+        *,
+        narrative_depth: str | None = None,
+        profile: str | None = None,
+        editor_profile: str | None = None,
+        provider: str = "",
+        model: str = "",
+    ) -> dict[str, Any]:
+        """Resolve saved config with optional per-request narrative UI overrides."""
+        from lichess_analyzer_mcp.services.narrative_pipeline import (
+            narrative_identity_signature,
+            normalize_narrative_depth,
+            resolve_narrative_selection,
+        )
+
+        base = self.narrative_selection()
+        depth = (
+            normalize_narrative_depth(narrative_depth)
+            if narrative_depth not in (None, "")
+            else base["depth"]
+        )
+        profile_override = profile not in (None, "")
+        if not profile_override and not provider and not model:
+            draft = base["draft"]
+        elif profile == "custom" or (not profile_override and (provider or model)):
+            draft = resolve_narrative_selection("default", provider=provider, model=model)
+        else:
+            draft = resolve_narrative_selection(str(profile))
+        if editor_profile is None:
+            editor = base["editor"] if not profile_override else draft
+        elif editor_profile == "":
+            editor = draft
+        elif editor_profile == "custom":
+            raise ValueError("custom_editor_profile_not_supported")
+        else:
+            editor = resolve_narrative_selection(str(editor_profile))
+        return {
+            "depth": depth,
+            "draft": draft,
+            "editor": editor,
+            "profile_key": narrative_identity_signature(depth, draft, editor),
+        }
+
     def llm_status(self) -> dict[str, Any]:
         from lichess_analyzer_mcp.services.narrative_pipeline import (
             NARRATIVE_DEPTHS,
@@ -1631,7 +1699,15 @@ class BridgeHandler(BaseHTTPRequestHandler):
             if depth not in DEPTHS:
                 self._json(400, {"error": "invalid_depth", "allowed": list(DEPTHS)})
                 return
-            selection = self.server.narrative_selection()
+            try:
+                selection = self.server.resolve_selection_override(
+                    narrative_depth=(query.get("narrative_depth") or [None])[0],
+                    profile=(query.get("profile") or [None])[0],
+                    editor_profile=(query.get("editor_profile") or [None])[0],
+                )
+            except ValueError as exc:
+                self._json(400, {"error": str(exc)})
+                return
             nd = selection["depth"]
             draft_sel = selection["draft"]
             editor_sel = selection["editor"]
@@ -1953,7 +2029,17 @@ class BridgeHandler(BaseHTTPRequestHandler):
             if color not in COLORS:
                 self._json(400, {"error": "invalid_color", "detail": list(COLORS)})
                 return
-            selection = self.server.narrative_selection()
+            try:
+                selection = self.server.resolve_selection_override(
+                    narrative_depth=body.get("narrative_depth"),
+                    profile=body.get("profile"),
+                    editor_profile=body.get("editor_profile"),
+                    provider=str(body.get("provider") or ""),
+                    model=str(body.get("model") or ""),
+                )
+            except ValueError as exc:
+                self._json(400, {"error": str(exc)})
+                return
             job = self.server.store.submit(
                 {
                     "kind": "narrative",

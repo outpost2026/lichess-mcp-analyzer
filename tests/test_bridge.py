@@ -1293,6 +1293,7 @@ def test_narrative_db_cache_rejects_changed_fact_hash_from_current_report(bridge
     assert body["status"] == "not_generated"
     assert body["source"] == "none"
 
+
 def test_llm_config_redacts_key_and_stores_selection(bridge, monkeypatch):
     for var in (
         "OPENROUTER_API_KEY",
@@ -1443,8 +1444,35 @@ def test_deep_narrative_get_generation_asks_for_job(bridge):
         token=TOKEN,
         body={"depth": "deep", "profile": "luna"},
     )
-    status, data, _ = call(
-        bridge["base"], "/games/zzzzzzzz/narrative?generate=1", token=TOKEN
-    )
+    status, data, _ = call(bridge["base"], "/games/zzzzzzzz/narrative?generate=1", token=TOKEN)
     assert status == 409
     assert data["error"] == "narrative_depth_requires_job"
+
+
+def test_selection_overrides_resolve_all_profiles_and_custom(bridge):
+    srv = bridge["server"]
+    for profile, provider, model in (
+        ("default", "", ""),
+        ("luna", "OpenRouter", "openai/gpt-6-luna"),
+        ("haiku", "OpenRouter", "anthropic/claude-haiku-5.5"),
+        ("glm", "OpenCode Go", "glm-5.3-flash"),
+    ):
+        selected = srv.resolve_selection_override(profile=profile, editor_profile="")
+        assert selected["draft"]["provider"] == provider
+        assert selected["draft"]["model"] == model
+        assert selected["editor"] == selected["draft"]
+    custom = srv.resolve_selection_override(
+        narrative_depth="deep",
+        profile="custom",
+        provider="OpenRouter",
+        model="openai/gpt-6-luna",
+        editor_profile="glm",
+    )
+    assert custom["depth"] == "deep"
+    assert custom["draft"]["profile"] == "custom"
+    assert custom["draft"]["provider"] == "OpenRouter"
+    assert custom["editor"]["provider"] == "OpenCode Go"
+    assert (
+        custom["profile_key"]
+        == "custom:OpenRouter/openai/gpt-6-luna>custom:OpenCode Go/glm-5.3-flash"
+    )

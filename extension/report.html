@@ -520,6 +520,26 @@
         max-height: 360px;
         overflow-y: auto;
       }
+      .narrative-controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 10px;
+        margin: 8px 0 10px;
+      }
+      .narrative-controls label {
+        color: var(--muted, #9a9a9a);
+        font-size: 12px;
+      }
+      .narrative-controls select {
+        background: var(--panel-2, #181818);
+        color: var(--text, #e6e6e6);
+        border: 1px solid #3a3a3a;
+        border-radius: 6px;
+        padding: 4px 8px;
+        font: inherit;
+        font-size: 12px;
+      }
       .narrative-actions {
         display: flex;
         flex-wrap: wrap;
@@ -1450,6 +1470,7 @@
         .board-resize,
         .detail-nav,
         .stat-actions,
+        .narrative-controls,
         .narrative-actions {
           display: none !important;
         }
@@ -1630,6 +1651,22 @@
             <span id="narrative-meta" class="axis-note"></span>
           </div>
           <div id="narrative-text" class="nv"></div>
+          <div class="narrative-controls" aria-label="Nastavení LLM narace">
+            <label for="narrative-depth">Hloubka</label>
+            <select id="narrative-depth">
+              <option value="compact">compact (1 volání)</option>
+              <option value="deep">deep (draft + editor)</option>
+            </select>
+            <label for="narrative-profile">Model</label>
+            <select id="narrative-profile">
+              <option value="">Načítám profily…</option>
+            </select>
+            <label for="narrative-editor-profile">Editor (deep)</label>
+            <select id="narrative-editor-profile">
+              <option value="">stejný jako draft</option>
+            </select>
+            <span id="narrative-controls-note" class="axis-note"></span>
+          </div>
           <div class="narrative-actions">
             <button id="narrative-retry" class="btn" type="button">Vygenerovat rozbor</button>
             <button id="narrative-export" class="btn" type="button">Uložit .md</button>

@@ -43,6 +43,7 @@ let CURRENT_PLY = null;
 let CHART_GUIDE = null;
 let LAST_TIMELINE = null;
 let GAME_DEPTH = null;
+let NARRATIVE_CONFIG = { depth: "", profile: "", editorProfile: undefined };
 const CHART_X = new Map();
 
 function el(name, attrs = {}) {
@@ -1812,6 +1813,7 @@ async function render(data) {
   await renderTally();
   renderSwings(data);
   renderAggregates();
+  await loadNarrativeControls();
   await loadNarrative(data.game?.id || gameId);
   syncQuickNavLinks();
   queueQuickNav();
@@ -2093,6 +2095,78 @@ async function saveNarrativeMd(id, data, force = false) {
   return { saved: true, path };
 }
 
+async function loadNarrativeControls() {
+  const depthSel = $("narrative-depth");
+  const profileSel = $("narrative-profile");
+  const editorSel = $("narrative-editor-profile");
+  const note = $("narrative-controls-note");
+  let response;
+  try {
+    response = await chrome.runtime.sendMessage({ type: "llmStatus" });
+  } catch (error) {
+    response = { ok: false, error: String(error?.message || error) };
+  }
+  if (!response?.ok) {
+    note.textContent = "LLM nastavení bridge není dostupné (použije se uložené nastavení).";
+    return;
+  }
+  const data = response.data || {};
+  const selected = data.selected || {};
+  const profiles = (data.profiles || []).filter((item) => item.id !== "custom");
+  const customSelected = selected.profile === "custom";
+
+  profileSel.textContent = "";
+  if (customSelected) {
+    const item = document.createElement("option");
+    item.value = "";
+    item.textContent = "Vlastní podle nastavení (options)";
+    profileSel.append(item);
+  }
+  for (const item of profiles) {
+    const option = document.createElement("option");
+    option.value = item.id;
+    option.textContent = `${item.label}${item.available ? "" : " (klíč není nastaven)"}`;
+    profileSel.append(option);
+  }
+  profileSel.value = customSelected ? "" : selected.profile || "default";
+  if (!profileSel.value && !customSelected) profileSel.value = "default";
+
+  editorSel.textContent = "";
+  const same = document.createElement("option");
+  same.value = "";
+  same.textContent = "stejný jako draft";
+  editorSel.append(same);
+  for (const item of profiles) {
+    const option = document.createElement("option");
+    option.value = item.id;
+    option.textContent = item.label;
+    editorSel.append(option);
+  }
+  editorSel.value =
+    selected.editor_profile &&
+    selected.editor_profile !== "custom" &&
+    profiles.some((item) => item.id === selected.editor_profile)
+      ? selected.editor_profile
+      : "";
+  depthSel.value = selected.depth || "compact";
+  syncNarrativeConfig();
+  const activeProfile = profiles.find((item) => item.id === profileSel.value);
+  note.textContent = activeProfile
+    ? `Pro další generování: ${depthSel.value} · ${activeProfile.model || activeProfile.label}`
+    : `Pro další generování: ${depthSel.value}`;
+}
+
+function syncNarrativeConfig() {
+  NARRATIVE_CONFIG = {
+    depth: $("narrative-depth").value || "compact",
+    profile: $("narrative-profile").value || "",
+    editorProfile:
+      $("narrative-editor-profile").value !== undefined
+        ? $("narrative-editor-profile").value
+        : "",
+  };
+}
+
 async function loadNarrative(id, mode = "cached") {
   // mode: "cached"   -> show stored/report narrative only, never call an LLM;
   //       "generate" -> user opted in: generate when no cached narrative exists;
@@ -2123,6 +2197,12 @@ async function loadNarrative(id, mode = "cached") {
       depth: GAME_DEPTH || undefined,
       generate: optedIn || undefined,
       refresh: mode === "refresh" || undefined,
+      narrativeDepth: NARRATIVE_CONFIG.depth || undefined,
+      profile: NARRATIVE_CONFIG.profile || undefined,
+      editorProfile:
+        NARRATIVE_CONFIG.editorProfile !== undefined
+          ? NARRATIVE_CONFIG.editorProfile
+          : undefined,
     });
     const data = response?.data;
     if (response?.ok && data?.status === "not_generated" && !data.report) {
@@ -2150,7 +2230,10 @@ async function loadNarrative(id, mode = "cached") {
     }
     renderNarrative(box, data.report);
     let metaText =
-      `${data.provider || "neznámý provider"} · ${data.chars || 0} znaků` +
+      `${data.provider || "neznámý provider"}` +
+      (data.model ? ` · ${data.model}` : "") +
+      (data.narrative_depth ? ` · ${data.narrative_depth}` : "") +
+      ` · ${data.chars || 0} znaků` +
       (data.status ? ` · ${data.status}` : "") +
       (data.source === "generated" ? " · nově vygenerováno" : "");
     try {
@@ -2290,5 +2373,14 @@ document.addEventListener("keydown", (event) => {
   event.preventDefault();
   select(FLAGGED[next], { reveal: true });
 });
+
+for (const id of ["narrative-depth", "narrative-profile", "narrative-editor-profile"]) {
+  $(id).addEventListener("change", async () => {
+    syncNarrativeConfig();
+    $("narrative-controls-note").textContent =
+      `Pro další generování: ${NARRATIVE_CONFIG.depth}`;
+    if (gameId) await loadNarrative(gameId, "cached");
+  });
+}
 
 load(false);

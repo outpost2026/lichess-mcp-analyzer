@@ -8,6 +8,27 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [REPORT-NARRATIVE-CONTROLS] - 2026-12-22
+
+Bridge 0.4.5, Extension 0.4.4: volba hloubky a modelu přímo v HTML sekci Trenérský rozbor.
+
+- **`extension/report.html` + `report.js`:** do `#narrative` přidány ovládací prvky
+  `#narrative-depth` (compact/deep), `#narrative-profile` (profily z `/llm/status`)
+  a `#narrative-editor-profile` (jen deep), stav v `#narrative-controls-note`;
+  změna výběru znovu načte pouze cache (žádné automatické volání LLM), meta
+  řádek ukazuje providera, model, `narrative_depth` a počet znaků.
+- **`extension/background.js`:** `narrative` předává per-request `narrative_depth`,
+  `profile`, `editor_profile` do GET i do `kind=narrative` jobu; `deep` jde dál
+  přes async job.
+- **`scripts/bridge.py`:** `resolve_selection_override()` pro per-request volby
+  v GET `/games/{id}/narrative` i POST `/jobs` (`kind=narrative`); pro `deep`
+  zůstává sync GET generování odmítnuté s `409 narrative_depth_requires_job`.
+  Oprava `model` při ukládání deep narace: bere se vítězný **poslední stage**
+  (editor), ne draft z prvního pokusu; `find_narrative` respektuje
+  `narrative_depth`/`narrative_profile`.
+- **Testy:** `tests/test_bridge.py` rozšířeno o všechny profily, custom override
+  a per-request selection. Celkem **753 passed / 18 deselected**, mypy 80 PASS.
+
 ## [LLM-BRIDGE-UI] - 2026-12-22
 
 Bridge 0.4.4, Extension 0.4.3: volba LLM modelu/hloubky a vložení klíče z options page.
