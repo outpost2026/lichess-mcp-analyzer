@@ -65,7 +65,7 @@ Klíčové soubory:
 | Formát | `src/lichess_analyzer_mcp/services/narrative_validator.py` | `FORMAT_FORBIDDEN` (např. `cp`, `FEN`, `ply`, `[DATA]`, `[IM]`), délka, nadpisy, ukončení |
 | Pipeline | `src/lichess_analyzer_mcp/tools/coaching_single_game.py` | `build_response`, sestavení promptu/fact packu, `_has_hard_violations`, `_contract_retry_note`, budget retry, `llm.format_valid` / `llm.format_violations`, `_llm_attempts` včetně `model` |
 | Bridge | `scripts/bridge.py` | `generate_narrative`, timeout 28 s, cache DB s identitou, `generate=1`/`refresh=1` opt-in, kontrola tvrdých porušení, fallback `model` z `cascade_log` |
-| Config | `.env` (ignored) | `OPENCODE_API_KEY`, `OPENCODE_GO_MODEL` (opt-in), `LLM_PROVIDER` (explicitní pin; bez něj auto OpenCode Go při klíči, jinak Pollinations), `NARRATIVE_FACT_VARIANT=rich` (opt-in) |
+| Config | `.env` (ignored) | `OPENCODE_API_KEY`, `OPENCODE_GO_MODEL` (opt-in), Cerebras/NVIDIA vyřazeny; `LLM_PROVIDER` (pin; bez něj OpenCode Go při klíči, jinak Pollinations), `NARRATIVE_FACT_VARIANT=rich` (opt-in) |
 
 Poznámka k autentizaci: Go vyžaduje vlastní `User-Agent` (ne generický HTTP klient) a stabilní `x-opencode-session` pro routing/prompt cache; session ID je per-proces stabilní (`ses_` + UUID). Volání s neplatným klíčem vrací 401 `Invalid credential`, bez Go nároku 403; upstream může vrátit i 503 (pozorováno 2026-12-20, po chvíli znovu 200).
 

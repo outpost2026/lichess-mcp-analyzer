@@ -7,8 +7,8 @@ from lichess_analyzer_mcp.services import coaching_base, llm_client, provider_he
 
 
 def test_default_model_and_fast_budget():
-    nvidia = next(p for p in llm_client.PROVIDERS if p["name"] == "NVIDIA")
-    assert nvidia["default_model"] == "nvidia/nemotron-3.5-bolt-e4b"
+    opencode = next(p for p in llm_client.PROVIDERS if p["name"] == "OpenCode Go")
+    assert opencode["default_model"] == "glm-5.3-flash"
     assert BUDGETS["fast"]["llm_s"] == 25.0
     assert BUDGETS["fast"]["total_s"] == 75.0
     assert (
@@ -22,7 +22,24 @@ def test_default_model_and_fast_budget():
 
 def test_default_provider_is_keyless_pollinations(monkeypatch):
     monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("OPENCODE_API_KEY", raising=False)
     assert llm_client.get_llm_status()["pinned_provider"] == "Pollinations"
+
+
+def test_legacy_cerebras_nvidia_providers_are_removed(monkeypatch):
+    names = {p["name"] for p in llm_client.PROVIDERS}
+    assert "NVIDIA" not in names
+    assert "Cerebras" not in names
+    assert "NVIDIA" not in llm_client.PROVIDER_PRICING
+    assert "Cerebras" not in llm_client.PROVIDER_PRICING
+    monkeypatch.setenv("NVIDIA_API_KEY", "x")
+    monkeypatch.setenv("CEREBRAS_API_KEY", "x")
+    monkeypatch.setenv("OPENCODE_API_KEY", "y")
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    available = {p["provider"] for p in llm_client.list_available_providers()}
+    assert "NVIDIA" not in available
+    assert "Cerebras" not in available
+    assert llm_client._resolve_pinned_provider() == "OpenCode Go"
 
 
 def test_deadline_split_gives_first_provider_full_budget(monkeypatch):
@@ -160,7 +177,6 @@ def test_opencode_go_headers_and_allowance(monkeypatch):
 
 def test_pinned_provider_is_exposed_and_limits_cascade(monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "groq")
-    monkeypatch.setenv("NVIDIA_API_KEY", "x")
     monkeypatch.setenv("GROQ_API_KEY", "y")
     monkeypatch.setattr(provider_health, "should_attempt", lambda name: True)
     monkeypatch.setattr(provider_health, "record_result", lambda *a, **k: None)

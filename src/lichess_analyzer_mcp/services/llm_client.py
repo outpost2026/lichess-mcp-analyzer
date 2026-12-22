@@ -5,9 +5,9 @@ into human-readable coaching analysis. Never invents evidence — only
 interprets existing data. Falls back to raw data dump when LLM unavailable.
 
 Supports multiple LLM providers with cascade fallback.
-Cascade order can be pinned with LLM_PROVIDER; otherwise it is:
-NVIDIA -> Groq -> Gemini -> Cerebras -> DeepSeek -> Pollinations (keyless).
-Cerebras/DeepSeek may be depleted; Pollinations is the zero-signup last resort.
+Cascade order can be pinned with LLM_PROVIDER; otherwise the default is
+OpenCode Go (the OpenCode API mix) when OPENCODE_API_KEY is set, else
+Pollinations (keyless). Legacy direct providers were removed.
 Token usage is tracked per call.
 """
 
@@ -37,13 +37,6 @@ PROVIDERS: list[dict[str, Any]] = [
         "reasoning_effort": "low",
     },
     {
-        "name": "NVIDIA",
-        "api_key_var": "NVIDIA_API_KEY",
-        "model_var": "NVIDIA_MODEL",
-        "default_model": "nvidia/nemotron-3.5-bolt-e4b",
-        "base_url": "https://integrate.api.nvidia.com/v1",
-    },
-    {
         "name": "Groq",
         "api_key_var": "GROQ_API_KEY",
         "model_var": "GROQ_MODEL",
@@ -56,13 +49,6 @@ PROVIDERS: list[dict[str, Any]] = [
         "model_var": "GEMINI_MODEL",
         "default_model": "gemini-3.5-flash-lite",
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
-    },
-    {
-        "name": "Cerebras",
-        "api_key_var": "CEREBRAS_API_KEY",
-        "model_var": "CEREBRAS_MODEL",
-        "default_model": "gpt-oss-120b",
-        "base_url": "https://api.cerebras.ai/v1",
     },
     {
         "name": "DeepSeek V4 Flash",
@@ -119,10 +105,8 @@ def list_available_providers() -> list[dict]:
 # Provider pricing (USD per 1M tokens) for cost estimation
 PROVIDER_PRICING = {
     "OpenCode Go": {"input": 0.15, "output": 0.50},  # glm-5.3-flash, 2026-12-20
-    "NVIDIA": {"input": 0.0, "output": 0.0},  # free tier
     "Groq": {"input": 0.33, "output": 0.71},  # docs 2026-12-11, not free
     "Gemini": {"input": 0.0, "output": 0.0},  # free tier, verify per account
-    "Cerebras": {"input": 0.0, "output": 0.0},  # free tier
     "DeepSeek Chat": {"input": 0.27, "output": 1.10},
     "DeepSeek V4 Flash": {"input": 0.14, "output": 0.28},
     "Pollinations": {"input": 0.0, "output": 0.0},  # keyless endpoint
@@ -467,12 +451,10 @@ def generate_coaching_report_with_logs(
 ) -> tuple[str, list[dict]]:
     if cascade_order is None:
         default = os.environ.get("DEFAULT_PROVIDER", "").strip().lower()
-        if default == "cerebras":
-            cascade_order = ["Cerebras", "NVIDIA", "DeepSeek V4 Flash"]
-        elif default == "deepseek":
-            cascade_order = ["DeepSeek V4 Flash", "NVIDIA", "Cerebras"]
+        if default == "deepseek":
+            cascade_order = ["DeepSeek V4 Flash", "OpenCode Go"]
         else:
-            cascade_order = ["OpenCode Go", "NVIDIA", "Cerebras", "DeepSeek V4 Flash"]
+            cascade_order = ["OpenCode Go", "DeepSeek V4 Flash"]
 
     user_prompt = build_coaching_prompt(
         username, games_analyzed, patterns, weakness_report, game_summaries

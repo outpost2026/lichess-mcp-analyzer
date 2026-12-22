@@ -300,7 +300,7 @@ def test_llm_disabled_is_an_explicit_skip():
 
 def test_negative_cache_is_named_as_the_skip_reason():
     log = [
-        {"provider": "NVIDIA", "skipped": True, "error": "Negative cache (recent 4xx)"},
+        {"provider": "OpenCode Go", "skipped": True, "error": "Negative cache (recent 4xx)"},
         # The deterministic tail is not a provider attempt.
         {"provider": "Deterministic report", "fallback": True, "source": "deterministic"},
     ]

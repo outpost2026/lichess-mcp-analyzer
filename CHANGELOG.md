@@ -8,6 +8,23 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [LLM-PROVIDERS-LEGACY-REMOVAL] - 2026-12-22
+
+Vyřazení legacy přímých providerů Cerebras a NVIDIA; výchozí LLM kanál je
+OpenCode Go (OpenCode API mix).
+
+- **`services/llm_client.py`:** `PROVIDERS` a `PROVIDER_PRICING` bez Cerebras
+  a NVIDIA; `DEFAULT_PROVIDER=cerebras` i NVIDIA větve kaskády odstraněny.
+  Výchozí výběr zůstává OpenCode Go při `OPENCODE_API_KEY`, jinak Pollinations;
+  volitelná kaskáda už legacy providery neobsahuje.
+- **Testy:** `tests/test_llm_pipeline_fix.py` ověřuje výchozí OpenCode Go model,
+  absenci legacy providerů v `PROVIDERS`/`PROVIDER_PRICING` a ignorování
+  `NVIDIA_API_KEY`/`CEREBRAS_API_KEY`; `tests/test_provider_health.py`
+  a `tests/test_output_enrichment.py` používají neutrální/OpenCode názvy.
+- **Dokumentace:** `README.md`, `README_en.md`, `docs/05_LLM_NARRATIVE_COACHING.md`
+  (legacy Cerebras/NVIDIA vyřazeny, default OpenCode API mix). Bridge 0.4.3
+  a extension 0.4.2 beze změny.
+
 ## [NARRATIVE-PROMPT-AB] - 2026-12-22
 
 Srovnání výzkumného promptu `gold-v1` proti stávajícímu produkčnímu promptu

@@ -34,7 +34,7 @@ lichess-analyzer-mcp (Python FastMCP)
        +--- Pattern detector -------------- compression model (Mikolov)
        +--- BlunderFactSheet -------------- DBCL Phase 2 (context window, engine_lines, pattern_matches)
        +--- Narrative validator ----------- LLM hallucination guard (5 claim categories)
-       +--- LLM reasoning (cascade) ------- NVIDIA / Cerebras / DeepSeek V4 Flash
+       +--- LLM reasoning (OpenCode API) --- OpenCode Go (default glm-5.3-flash)
        +--- SM-2-like engine -------------- spaced repetition
        +--- KB writer --------------------- B2B-Knowledge-Base
        +--- MD reporter ------------------- data/reports/ (gitignored)
@@ -157,19 +157,19 @@ Pipeline data (patterns + weakness)
        |
        v LLM cascade (first success wins)
        |
-       +--- NVIDIA (free) ............ nemotron-3-super-120b
-       +--- Cerebras (free) .......... gpt-oss-120b
-       +--- DeepSeek V4 Flash ($) .... deepseek-v4-flash ($0.14/$0.28 per 1M tok)
+       +--- OpenCode Go (default) ..... OpenCode API mix, glm-5.3-flash
+       +--- Groq / Gemini / DeepSeek ..... optional direct fallbacks
+       +--- Pollinations (keyless) ...... last resort
        |
        v generate_md_report()
        |
        v data/reports/coaching_report_{user}_{ts}.md (gitignored)
 ```
 
-Controlled by the `DEFAULT_PROVIDER` env var:
-- `""` (unset) -> NVIDIA -> Cerebras -> DS V4 Flash
-- `cerebras` -> Cerebras -> NVIDIA -> DS V4 Flash
-- `deepseek` -> DeepSeek V4 Flash -> NVIDIA -> Cerebras
+Default selection: `LLM_PROVIDER` pins a provider explicitly; when unset,
+OpenCode Go (OpenCode API mix) is used when `OPENCODE_API_KEY` is set, else
+keyless Pollinations. Legacy direct Cerebras and NVIDIA providers were removed
+(2026-12-22). Set `LLM_PROVIDER=""` for the optional cascade.
 
 ### Pipeline mode
 
@@ -181,25 +181,25 @@ Controlled by the `DEFAULT_PROVIDER` env var:
 | `mono` | quick analysis | 1 LLM call, raw data in prompt |
 | `incremental` | hundreds of games, PGN import | per-game LLM cache + summary aggregation |
 
-### Provider comparison (5 games, same data)
+### Provider comparison (historical note)
 
-| Provider | Model | Tokens | Latency | Cost/5 games | SNR |
-|----------|-------|--------|---------|--------------|-----|
-| NVIDIA | nemotron-3-super-120b-a12b | 2 597 | 17s | $0.000 | 57% |
-| Cerebras | gpt-oss-120b | 2 677 | - | $0.000 | 54% |
-| DeepSeek V4 Flash | deepseek-v4-flash | 3 876 | 31s | $0.001 | **93%** |
-
-SNR = semantic fidelity to the input data (confidence %, phase ACPL, no invented patterns).
+Removed legacy providers: NVIDIA (`nemotron`) and Cerebras (`gpt-oss-120b`).
+The current default is OpenCode Go (OpenCode API mix) with `glm-5.3-flash`.
+Earlier 5-game measurements are historical only and do not cover the current
+provider configuration.
 
 ### API keys (optional)
 
-In `.env` (all free except DeepSeek):
+In `.env` (optional providers):
 ```
-NVIDIA_API_KEY=nvapi-...
-CEREBRAS_API_KEY=csk-...
-DEEPSEEK_API_KEY=sk-...       # shared for DS Chat and V4 Flash
-LLM_MAX_TOKENS=4000            # default 2000, 4000 for a full report
+GROQ_API_KEY=gsk_...
+GEMINI_API_KEY=...
+DEEPSEEK_API_KEY=sk-...
+OPENCODE_API_KEY=oc_sk_...    # OpenCode Go subscription (default)
+OPENCODE_GO_MODEL=glm-5.3-flash
+LLM_MAX_TOKENS=4000           # default 5000, 4000 for a full report
 ```
+Legacy `NVIDIA_API_KEY` and `CEREBRAS_API_KEY` are no longer read.
 
 
 ## Quick start
@@ -409,7 +409,7 @@ lichess-analyzer-mcp/
 | Chess engine | chess>=1.11.0 (python-chess) + Stockfish 18 BMI2 |
 | Spaced repetition | SM-2-like (FSRS needs a separate implementation and state migration) |
 | HTTP / LLM API | httpx>=0.28.0 |
-| LLM providers | NVIDIA (nemotron-3), Cerebras (gpt-oss), DeepSeek (deepseek-v4-flash) |
+| LLM providers | OpenCode Go (OpenCode API mix, default) / Groq / Gemini / DeepSeek / Pollinations (keyless) |
 | Documents | python-docx>=1.2.0 |
 | Persistence | B2B-Knowledge-Base (JSON + Markdown) |
 | Testing | pytest 8+, pytest-cov, mypy |
