@@ -8,6 +8,21 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [EXT-ANALYZE-FIX] - 2026-12-22
+
+Extension 0.4.7: oprava `ReferenceError: message is not defined` v background handleru `analyze`.
+
+- **Příčina:** při doplnění `force` pro reanalýzu vznikl v `extension/background.js`
+  v `async function analyze({ gameId, color, llm, side, depth })` řádek
+  `if (message.force)`; `analyze` nemá parametr `message`, takže každé
+  automatické i ruční spuštění analýzy (a tím i reanalýza na vyšší hloubku)
+  selhalo s `message is not defined`. Opraveno na destructured `force`:
+  `async function analyze({ ..., force })` + `if (force) payload.force = true;`.
+- **Regresní test:** `tests/test_extension_background.py` kontroluje, že `analyze`
+  nepoužívá `message` a předává `force`; celkem **759 passed / 18 deselected**.
+- **Dopad:** opravuje automatický JSON reporting, ruční analýzu v panelu a
+  reanalýzu na vyšší hloubku; bridge beze změny (0.4.7).
+
 ## [POSITION-DEEPDIVE] - 2026-12-22
 
 Bridge 0.4.7, Extension 0.4.6: derived per-position deep-dive (d16–d24).

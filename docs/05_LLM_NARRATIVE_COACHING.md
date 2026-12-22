@@ -26,7 +26,7 @@ Historický audit z 2026-12-21 (E01–E16, měření tří her, rešerše a star
 
 ## 2. Architektura a tok dat (stav 2026-12-22)
 
-Bridge **0.4.7**, extension **0.4.6**.
+Bridge **0.4.7**, extension **0.4.7**.
 
 ```
 html report (extension/report.html + report.js)
@@ -85,7 +85,7 @@ services/coaching_base.safe_llm_call -> services/llm_client.py
 - **`gold-v3` + facts v0.2 (Luna):** gate **16/16**, 201 supported / 0 unsupported, Ø 767 znaků, Ø $0,001325, Ø 15,9 s; kritická zátěž 0/16.
 - **Deep = GLM draft → Luna editor (gold-v3, facts02):** gate **16/16**, 343 supported / 0 unsupported, Ø 894 znaků, Ø latence 24,3 s; slepá recenze DeepSeek proti `gold-v3` Luna compact: Ø 4,68 vs 4,66, **coaching_value 4,38 vs 3,94**, evidence 4,94 vs 4,88, critical 0/16 vs 0/16, páry 5/6/5. Je to nejlepší dnes měřený kompromis kvalita/grounding, ale dražší (2 volání) a pomalejší.
 - Izolovaný pozitivní facts v0.2 (bez změny promptu) byl neutrální (Ø 4,62 vs 4,65; coaching_value 3,75 vs 3,69), takže samotná čísla nestačí — rozhoduje struktura promptu a schopnost modelu dodat přenositelný význam.
-- Aktuální stav: produkční default zůstává `base-v2` + `compact`; `gold-v3` a `deep` jsou experimentální/opt-in. Testy: **757 passed / 18 deselected**, mypy PASS (80 souborů).
+- Aktuální stav: produkční default zůstává `base-v2` + `compact`; `gold-v3` a `deep` jsou experimentální/opt-in. Testy: **759 passed / 18 deselected**, mypy PASS (80 souborů).
 
 ### Reanalýza a per-pozice deep-dive
 

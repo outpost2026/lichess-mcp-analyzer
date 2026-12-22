@@ -170,7 +170,7 @@ async function trackRemove(jobId) {
 
 const DEPTH_CHOICES = [8, 10, 12, 14, 16, 18, 20];
 
-async function analyze({ gameId, color, llm, side, depth }) {
+async function analyze({ gameId, color, llm, side, depth, force }) {
   const chosen = DEPTH_CHOICES.includes(Number(depth)) ? Number(depth) : 14;
   const payload = {
     game_id: gameId,
@@ -178,7 +178,7 @@ async function analyze({ gameId, color, llm, side, depth }) {
     llm: Boolean(llm),
     depth: chosen,
   };
-  if (message.force) payload.force = true;
+  if (force) payload.force = true;
   const seen = ["white", "black"].includes(side) ? side : null;
   const created = await api("/jobs", { method: "POST", body: JSON.stringify(payload) });
   if (created.dedup) {

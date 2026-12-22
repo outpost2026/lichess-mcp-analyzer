@@ -1,0 +1,44 @@
+"""Static regression guards for the extension service worker.
+
+The browser runtime is not available in pytest; these checks catch accidental
+references to undeclared handler parameters (e.g. `message` inside `analyze`)
+that only fail when the extension is loaded.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+BACKGROUND = (ROOT / "extension" / "background.js").read_text(encoding="utf-8")
+REPORT = (ROOT / "extension" / "report.js").read_text(encoding="utf-8")
+
+
+def _function_body(source: str, name: str) -> tuple[str, str]:
+    match = re.search(
+        rf"async function {re.escape(name)}\(([^)]*)\)\s*\{{(.*?)\n\}}",
+        source,
+        flags=re.S,
+    )
+    assert match, f"{name} not found"
+    return match.group(1), match.group(2)
+
+
+def test_analyze_handler_uses_destructured_force_not_message():
+    params, body = _function_body(BACKGROUND, "analyze")
+    assert "force" in params
+    assert "message." not in body
+    assert "if (force) payload.force = true;" in body
+    # Reanalysis intentionally forces a fresh job; persisted auto-jobs may too.
+    assert "force: true" in REPORT
+
+
+def test_all_message_handlers_receive_message_in_background():
+    handlers = re.search(r"const handlers = \{(.*?)\n  \};", BACKGROUND, flags=re.S)
+    assert handlers
+    for name, call in re.findall(r"(\w+): \(\) => ([\w.]+)\(message\)", handlers.group(1)):
+        assert call == name or call in ("api",), (name, call)
+    # Direct handlers that take the message object are defined with it in scope.
+    for name in ("narrative", "narrativeJob", "positionDeepDive", "analyze", "status", "timeline"):
+        assert f"function {name}(message" in BACKGROUND or f"function {name}({{" in BACKGROUND
