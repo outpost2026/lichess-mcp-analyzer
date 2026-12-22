@@ -540,6 +540,30 @@
         font: inherit;
         font-size: 12px;
       }
+      .reanalysis-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 10px;
+        margin: 10px 0 0;
+        padding: 8px 10px;
+        border: 1px solid #2a3239;
+        border-radius: 9px;
+        background: var(--panel-2);
+      }
+      .reanalysis-bar label {
+        color: #9a9a9a;
+        font-size: 12px;
+      }
+      .reanalysis-bar select {
+        background: #0f0f0f;
+        color: var(--text);
+        border: 1px solid #3a3a3a;
+        border-radius: 6px;
+        padding: 4px 8px;
+        font: inherit;
+        font-size: 12px;
+      }
       .narrative-actions {
         display: flex;
         flex-wrap: wrap;
@@ -1471,7 +1495,8 @@
         .detail-nav,
         .stat-actions,
         .narrative-controls,
-        .narrative-actions {
+        .narrative-actions,
+        .reanalysis-bar {
           display: none !important;
         }
         .panel,
@@ -1545,6 +1570,16 @@
             <option value="classical">klasická</option>
             <option value="correspondence">korespondenční</option>
           </select>
+        </div>
+        <div class="reanalysis-bar" aria-label="Reanalýza na vyšší hloubce">
+          <label for="reanalysis-depth">Přepočítat na hloubce</label>
+          <select id="reanalysis-depth">
+            <option value="16">16</option>
+            <option value="18">18</option>
+            <option value="20">20</option>
+          </select>
+          <button id="reanalysis-run" class="btn" type="button">Přepočítat hru</button>
+          <span id="reanalysis-status" class="axis-note">nový běh enginu; čísla nejsou srovnatelná s původní hloubkou</span>
         </div>
 
         <section class="panel" id="flow">

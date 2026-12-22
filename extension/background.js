@@ -178,6 +178,7 @@ async function analyze({ gameId, color, llm, side, depth }) {
     llm: Boolean(llm),
     depth: chosen,
   };
+  if (message.force) payload.force = true;
   const seen = ["white", "black"].includes(side) ? side : null;
   const created = await api("/jobs", { method: "POST", body: JSON.stringify(payload) });
   if (created.dedup) {

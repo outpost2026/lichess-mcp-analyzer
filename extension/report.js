@@ -43,6 +43,91 @@ let CURRENT_PLY = null;
 let CHART_GUIDE = null;
 let LAST_TIMELINE = null;
 let GAME_DEPTH = null;
+function setupReanalysis() {
+  const select = $("reanalysis-depth");
+  const button = $("reanalysis-run");
+  const status = $("reanalysis-status");
+  if (!select || !button || !status) return;
+  const candidates = [16, 18, 20].filter(
+    (value) => !Number.isFinite(Number(GAME_DEPTH)) || value > Number(GAME_DEPTH)
+  );
+  select.textContent = "";
+  for (const value of candidates.length ? candidates : [16, 18, 20]) {
+    const option = document.createElement("option");
+    option.value = String(value);
+    option.textContent = String(value);
+    select.append(option);
+  }
+  if (!candidates.length) {
+    button.disabled = true;
+    select.disabled = true;
+    status.textContent =
+      "Hra je už na nejvyšší nabízené hloubce; přepočet na stejné hloubce spusť z panelu analýzy.";
+    return;
+  }
+  select.value = String(candidates[0]);
+  button.disabled = false;
+  status.textContent =
+    `Aktuální hloubka: ${GAME_DEPTH ?? "?"} · nový běh enginu, čísla nejsou srovnatelná s původní hloubkou`;
+}
+
+async function runReanalysis() {
+  const select = $("reanalysis-depth");
+  const button = $("reanalysis-run");
+  const status = $("reanalysis-status");
+  const depth = Number(select.value);
+  if (!gameId || !POV || ![16, 18, 20].includes(depth)) return;
+  const confirmed = window.confirm(
+    `Spustit novou analýzu hry na hloubce ${depth}?\n\n` +
+      "Jde o nový engine běh; ACPL, chyby ani graf nebudou srovnatelné s původním reportem. " +
+      "Původní JSON soubor zůstane ve složce Stahování, nový se uloží vedle něj a stránka ho po dokončení načte."
+  );
+  if (!confirmed) return;
+  button.disabled = true;
+  status.textContent = `Spouštím novou analýzu na hloubce ${depth}…`;
+  try {
+    const created = await chrome.runtime.sendMessage({
+      type: "analyze",
+      gameId,
+      color: POV,
+      llm: false,
+      side: POV,
+      depth,
+      force: true,
+    });
+    if (!created?.ok) throw new Error(created?.error || "spuštění jobu selhalo");
+    if (created.data?.state === "done") {
+      status.textContent = "Hotovo – načítám nový report…";
+      location.reload();
+      return;
+    }
+    const jobId = created.data?.jobId;
+    if (!jobId) throw new Error("bridge nevrátil ID jobu");
+    const deadline = Date.now() + 900000;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      const stateResponse = await chrome.runtime.sendMessage({ type: "status", jobId });
+      if (!stateResponse?.ok) {
+        throw new Error(stateResponse?.error || "stav jobu není dostupný");
+      }
+      const job = stateResponse.data || {};
+      if (job.state === "done") {
+        status.textContent = "Hotovo – načítám nový report…";
+        location.reload();
+        return;
+      }
+      if (job.state === "error") {
+        throw new Error(job.error?.message || job.error?.code || "analýza selhala");
+      }
+      status.textContent = `Počítám hloubku ${depth}… (${job.state || "queued"})`;
+    }
+    throw new Error("časový limit 900 s vypršel");
+  } catch (error) {
+    status.textContent = `Přepočet selhal: ${error?.message || error}`;
+    button.disabled = false;
+  }
+}
+
 let NARRATIVE_CONFIG = { depth: "", profile: "", editorProfile: undefined };
 const CHART_X = new Map();
 
@@ -1896,6 +1981,7 @@ async function load(refresh) {
     // Storage unavailable: timeline uses the bridge default depth.
   }
   GAME_DEPTH = depth;
+  setupReanalysis();
   setState("Počítám timeline… studená cache znamená analýzu obou barev (až ~30 s).");
   const slow = setTimeout(() => {
     setState("Pořád počítám — bridge dopočítává druhou perspektivu…");
@@ -2382,5 +2468,6 @@ for (const id of ["narrative-depth", "narrative-profile", "narrative-editor-prof
     if (gameId) await loadNarrative(gameId, "cached");
   });
 }
+$("reanalysis-run").addEventListener("click", runReanalysis);
 
 load(false);

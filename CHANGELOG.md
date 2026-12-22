@@ -8,6 +8,23 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [REPORT-REANALYSIS] - 2026-12-22
+
+Bridge 0.4.6, Extension 0.4.5: akce „Přepočítat hru“ na vyšší hloubce přímo v HTML reportu.
+
+- **`extension/report.html` + `report.js`:** lišta `#reanalysis-depth` / `#reanalysis-run`
+  nabízí vyšší hloubky (16/18/20) nad aktuální `GAME_DEPTH`; potvrzení upozorní,
+  že jde o nový engine běh a čísla nejsou srovnatelná s původní hloubkou.
+  Akce pošle `analyze` job s `llm:false`, `depth`, `force:true`, polluje `status`
+  a po dokončení načte nový report (původní JSON zůstává ve Stahování).
+- **`extension/background.js`:** `analyze` předává `force` do `/jobs`.
+- **`scripts/bridge.py`:** `run_pipeline` pro `depth >= 16` používá `--mode deep`
+  (rychlé tempo by u vyšší hloubky běžně skončilo partial reportem); `JOB_TIMEOUT_S`
+  zůstává 900 s.
+- **Poznámka:** jde o plný nový běh bez reuse starší engine cache; bezpečný
+  reuse mezi depth neexistuje (`strict_depth`, `clear_hash`). Per-pozice
+  deep-dive je navržený další krok.
+
 ## [REPORT-NARRATIVE-CONTROLS] - 2026-12-22
 
 Bridge 0.4.5, Extension 0.4.4: volba hloubky a modelu přímo v HTML sekci Trenérský rozbor.

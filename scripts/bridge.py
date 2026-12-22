@@ -66,7 +66,7 @@ TOKEN_PATH = os.path.join(DATA_DIR, "bridge_token")
 COACH = os.path.join(ROOT, "scripts", "coach_single.py")
 COACH_FULL = os.path.join(ROOT, "scripts", "coach.py")
 
-VERSION = "0.4.5"
+VERSION = "0.4.6"
 NARRATIVE_TIMEOUT_S = 28.0  # MV3 fetch ceiling is 30 s
 NARRATIVE_DEEP_TIMEOUT_S = 120.0  # deep is run as an async /jobs task
 DEFAULT_NARRATIVE_DEPTH = "compact"
@@ -1060,6 +1060,10 @@ def run_pipeline(
         "--depth",
         str(depth),
     ]
+    # Higher target depths need the deep budget; fast would usually return a
+    # partial report and make a requested re-analysis look broken.
+    if int(depth) >= 16:
+        cmd.extend(["--mode", "deep"])
     if not llm:
         cmd.append("--no-llm")
     try:
