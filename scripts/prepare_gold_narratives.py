@@ -32,6 +32,9 @@ from lichess_analyzer_mcp.services.narrative_gold import (  # noqa: E402
     build_prompt_for_variant,
     prompt_contract,
 )
+from lichess_analyzer_mcp.services.narrative_pipeline import (  # noqa: E402
+    resolve_narrative_selection,
+)
 from lichess_analyzer_mcp.services.narrative_vector import (  # noqa: E402
     render_fact_pack_v2,
 )
@@ -134,21 +137,64 @@ def _load_existing(path: str) -> dict[str, dict[str, Any]]:
 
 
 def _default_call(
-    bundle: dict[str, Any], timeout_s: float
+    bundle: dict[str, Any],
+    timeout_s: float,
+    *,
+    pipeline_depth: str = "compact",
+    draft_selection: dict[str, str] | None = None,
+    editor_selection: dict[str, str] | None = None,
 ) -> Callable[[str, str], tuple[str | None, list[dict[str, Any]], bool, str]]:
     from scripts.coach import _load_env
 
     _load_env()
     from lichess_analyzer_mcp.services.coaching_base import safe_llm_call
+    from lichess_analyzer_mcp.services.narrative_pipeline import run_narrative_pipeline
 
     system_prompt = str(bundle["system_prompt"])
+    char_limit = int(bundle.get("char_limit") or 1600)
+    requests = bundle.get("requests") if isinstance(bundle.get("requests"), list) else []
+    fact_by_context = {
+        f"gold:{item.get('fixture_id')}": str(item.get("fact_pack") or "")
+        for item in requests
+        if isinstance(item, dict)
+    }
 
     def call(prompt: str, context: str) -> tuple[str | None, list[dict[str, Any]], bool, str]:
-        return safe_llm_call(
+        def stage(
+            system: str,
+            user: str,
+            selection: dict[str, str] | None,
+            stage_timeout: float | None,
+        ) -> tuple[str | None, list[dict[str, Any]], bool, str]:
+            kwargs: dict[str, Any] = {}
+            if selection and selection.get("provider"):
+                kwargs["provider_name"] = selection["provider"]
+            if selection and selection.get("model"):
+                kwargs["model"] = selection["model"]
+            return safe_llm_call(
+                user,
+                context,
+                timeout_s=stage_timeout if stage_timeout is not None else timeout_s,
+                system_prompt=system,
+                **kwargs,
+            )
+
+        result = run_narrative_pipeline(
             prompt,
-            context,
+            system_prompt,
+            fact_by_context.get(context, ""),
+            char_limit,
+            depth=pipeline_depth,
+            call_stage=stage,
+            draft_selection=draft_selection,
+            editor_selection=editor_selection,
             timeout_s=timeout_s,
-            system_prompt=system_prompt,
+        )
+        return (
+            result["report"],
+            result["cascade_log"],
+            result["exhausted"],
+            result["provider"],
         )
 
     return call
@@ -161,6 +207,9 @@ def generate_submissions(
     timeout_s: float = 25.0,
     limit: int = 0,
     call_fn: Callable[[str, str], tuple[str | None, list[dict[str, Any]], bool, str]] | None = None,
+    pipeline_depth: str = "compact",
+    draft_selection: dict[str, str] | None = None,
+    editor_selection: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Call the provider for missing requests and persist a submission JSON."""
     requests = bundle.get("requests")
@@ -180,7 +229,13 @@ def generate_submissions(
         and (not prompt_hash or str(value.get("prompt_hash") or "") == prompt_hash)
     }
     failures: list[dict[str, Any]] = []
-    call = call_fn or _default_call(bundle, timeout_s)
+    call = call_fn or _default_call(
+        bundle,
+        timeout_s,
+        pipeline_depth=pipeline_depth,
+        draft_selection=draft_selection,
+        editor_selection=editor_selection,
+    )
     processed = 0
     for request in requests:
         if limit and processed >= limit:
@@ -241,6 +296,7 @@ def generate_submissions(
             "prompt_version": request.get("prompt_version"),
             "prompt_hash": request.get("prompt_hash"),
             "reference_vector_hash": request.get("reference_vector_hash"),
+            "pipeline_depth": pipeline_depth,
             "latency_s": round(time.perf_counter() - started, 2),
             "usage": {
                 "prompt_tokens": usage_entry.get("prompt_tokens"),
@@ -291,6 +347,18 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--generate", action="store_true")
     parser.add_argument("--timeout-s", type=float, default=25.0)
     parser.add_argument("--limit", type=int, default=0)
+    parser.add_argument(
+        "--pipeline-depth",
+        choices=("compact", "deep"),
+        default="compact",
+        help="compact = one LLM call; deep = draft + factual-editor pass",
+    )
+    parser.add_argument("--draft-profile", default="default")
+    parser.add_argument(
+        "--editor-profile",
+        default="",
+        help="Profile for the deep editor pass (default: same as --draft-profile).",
+    )
     return parser.parse_args()
 
 
@@ -310,11 +378,16 @@ def main() -> int:
     )
     if args.generate:
         out = args.out or os.path.join(ROOT, "data", f"narrative_gold_submissions{suffix}.json")
+        draft_selection = resolve_narrative_selection(args.draft_profile)
+        editor_selection = resolve_narrative_selection(args.editor_profile or args.draft_profile)
         result = generate_submissions(
             bundle,
             out,
             timeout_s=args.timeout_s,
             limit=args.limit,
+            pipeline_depth=args.pipeline_depth,
+            draft_selection=draft_selection,
+            editor_selection=editor_selection,
         )
         print(
             json.dumps(

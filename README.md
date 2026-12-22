@@ -254,7 +254,12 @@ varování, dva ukotvené tahy); `gold-v3` přidává pravidla pro čisté parti
 flagovaných tahů, povinné využití pozitivních faktů v „Co se povedlo“ a přesnou
 šablonu „Když …, tak …“. `scripts/prepare_gold_narratives.py` připraví
 requesty a explicitně přes `--generate` vygeneruje submission soubor pro
-harness. `scripts/render_narrative_review_pack.py` z lokálních artefaktů staví
+harness. `services/narrative_pipeline.py` nabízí vícestupňovou pipeline:
+`compact` (jeden call) nebo `deep` (draft + faktický redaktor, explicitní
+opt-in s delším časem) a allowlist profilů provider/model (`default`, `luna`,
+`haiku`, `glm`) nebo explicitní `--narrative-provider`/`--narrative-model`
+(v `coach.py` i `prepare_gold_narratives.py`); klíče zůstávají jen v env.
+`scripts/render_narrative_review_pack.py` z lokálních artefaktů staví
 lidskou čtecí vrstvu se **plnými texty** všech variant, fact packem, gate a LLM
 recenzemi (`samples/narrative_review_gold.md`, commitovaný vzorek; pro rychlé
 čtení jedné partie `--fixture gold-02`).

@@ -275,17 +275,23 @@ def safe_llm_call(
     context: str = "",
     timeout_s: float | None = None,
     system_prompt: str | None = None,
+    *,
+    provider_name: str | None = None,
+    model: str | None = None,
 ) -> tuple[str | None, list[dict], bool, str]:
     """LLM call with cascade fallback + token tracking.
 
     Sends pre-built prompt directly to LLM providers in cascade order.
     Falls back to a deterministic report, then to a raw data dump.
+    `provider_name` / `model` restrict the cascade to one selected provider
+    and model for explicit UI/pipeline selection; omitted values preserve the
+    existing env-configured cascade.
 
     Returns:
         (report, cascade_log, cascade_exhausted, source)
         `source` is one of: provider name, "deterministic", "data_dump", "none".
-        `cascade_exhausted` is True whenever no real LLM produced the text —
-        including the deterministic fallback — so callers can still try MCP
+        `cascade_exhausted` is True whenever no real LLM produced the text -
+        including the deterministic fallback - so callers can still try MCP
         sampling (P0.3).
     """
     from lichess_analyzer_mcp.services import provider_health
@@ -297,13 +303,17 @@ def safe_llm_call(
     )
 
     active_system = system_prompt or COACHING_SYSTEM_PROMPT
+    wanted_provider = str(provider_name or "").strip().lower()
 
     cascade_log: list[dict] = []
     deadline = time.monotonic() + float(timeout_s) if timeout_s is not None else None
 
     for prov_cfg in PROVIDERS:
         name = prov_cfg["name"]
-        if PINNED_PROVIDER and name.lower() != PINNED_PROVIDER.lower():
+        if wanted_provider:
+            if name.lower().replace(" ", "_") != wanted_provider.replace(" ", "_"):
+                continue
+        elif PINNED_PROVIDER and name.lower() != PINNED_PROVIDER.lower():
             continue
         api_key = os.environ.get(prov_cfg["api_key_var"], "")
         if not api_key and not prov_cfg.get("keyless"):
@@ -340,7 +350,14 @@ def safe_llm_call(
             provider_timeout = max(1.0, remaining)
         else:
             provider_timeout = None
-        content, token_log = _call_llm(active_system, prompt, prov_cfg, timeout_s=provider_timeout)
+        if model:
+            content, token_log = _call_llm(
+                active_system, prompt, prov_cfg, timeout_s=provider_timeout, model_override=model
+            )
+        else:
+            content, token_log = _call_llm(
+                active_system, prompt, prov_cfg, timeout_s=provider_timeout
+            )
         if token_log.get("reasoning_exhausted"):
             token_log["error"] = "Reasoning budget exhausted (empty content)"
         provider_health.record_result(name, token_log.get("http_status"), token_log.get("error"))

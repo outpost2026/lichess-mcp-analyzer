@@ -1,0 +1,233 @@
+"""Multi-stage narrative pipeline and explicit provider/model selection."""
+
+from __future__ import annotations
+
+import pytest
+
+from lichess_analyzer_mcp.services import coaching_base, llm_client
+from lichess_analyzer_mcp.services.narrative_pipeline import (
+    NARRATIVE_EDITOR_SYSTEM_PROMPT,
+    narrative_profile_options,
+    normalize_narrative_depth,
+    resolve_narrative_selection,
+    run_narrative_pipeline,
+)
+
+
+def test_profile_selection_is_allowlisted_and_canonical():
+    luna = resolve_narrative_selection("luna")
+    assert luna == {
+        "profile": "luna",
+        "provider": "OpenRouter",
+        "model": "openai/gpt-6-luna",
+    }
+    custom = resolve_narrative_selection("default", provider="opencode_go", model="glm-5.3-flash")
+    assert custom == {
+        "profile": "custom",
+        "provider": "OpenCode Go",
+        "model": "glm-5.3-flash",
+    }
+    with pytest.raises(ValueError, match="unknown_narrative_profile"):
+        resolve_narrative_selection("nope")
+    with pytest.raises(ValueError, match="unknown_narrative_provider"):
+        resolve_narrative_selection("default", provider="Unknown", model="x")
+    with pytest.raises(ValueError, match="narrative_model_requires_provider"):
+        resolve_narrative_selection("default", model="x")
+    with pytest.raises(ValueError, match="invalid_narrative_model"):
+        resolve_narrative_selection("default", provider="OpenRouter", model="bad model")
+
+
+def test_depth_and_profile_options_are_safe(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "x")
+    monkeypatch.delenv("OPENCODE_API_KEY", raising=False)
+    assert normalize_narrative_depth("") == "compact"
+    assert normalize_narrative_depth("DEEP") == "deep"
+    with pytest.raises(ValueError, match="unknown_narrative_depth"):
+        normalize_narrative_depth("gold")
+    options = {item["id"]: item for item in narrative_profile_options()}
+    assert options["default"]["available"] is True
+    assert options["luna"]["available"] is True
+    assert options["glm"]["available"] is False
+    assert "model" in options["luna"] and "api_key" not in str(options).lower()
+
+
+def _fake_stage(calls, responses):
+    def call(system, user, selection, timeout_s):
+        calls.append((system, user, selection, timeout_s))
+        index = min(len(calls) - 1, len(responses) - 1)
+        return responses[index]
+
+    return call
+
+
+def test_compact_depth_is_a_single_call():
+    calls = []
+    draft = "## Co se stalo\nText."
+    result = run_narrative_pipeline(
+        "prompt",
+        "system",
+        "FACTS",
+        1600,
+        depth="compact",
+        call_stage=_fake_stage(calls, [(draft, [{"provider": "P"}], False, "P")]),
+    )
+    assert result["report"] == draft
+    assert result["provider"] == "P"
+    assert result["exhausted"] is False
+    assert len(calls) == 1
+    assert len(result["stages"]) == 1
+    assert result["stages"][0]["stage"] == "draft"
+
+
+def test_deep_depth_uses_factual_editor_and_keeps_its_output():
+    calls = []
+    draft = "## Co se stalo\nNávrh s nepodloženou příčinou."
+    edited = "## Co se stalo\nFakta mechanismus neuvádějí."
+    result = run_narrative_pipeline(
+        "user prompt",
+        "system prompt",
+        "Výsledek: 1-0.",
+        1600,
+        depth="deep",
+        call_stage=_fake_stage(
+            calls,
+            [
+                (draft, [{"provider": "Draft", "model": "d"}], False, "Draft"),
+                (edited, [{"provider": "Editor", "model": "e"}], False, "Editor"),
+            ],
+        ),
+        draft_selection={"provider": "Draft", "model": "d"},
+        editor_selection={"provider": "Editor", "model": "e"},
+        timeout_s=30.0,
+    )
+    assert result["report"] == edited
+    assert result["provider"] == "Editor"
+    assert result["exhausted"] is False
+    assert [stage["stage"] for stage in result["stages"]] == ["draft", "editor"]
+    assert len(result["cascade_log"]) == 2
+    assert len(calls) == 2
+    assert calls[0][0] == "system prompt"
+    assert calls[1][0] == NARRATIVE_EDITOR_SYSTEM_PROMPT
+    assert "Výsledek: 1-0." in calls[1][1]
+    assert draft in calls[1][1]
+    assert calls[1][2] == {"provider": "Editor", "model": "e"}
+
+
+def test_deep_depth_falls_back_to_draft_when_editor_fails():
+    calls = []
+    draft = "## Co se stalo\nText."
+    result = run_narrative_pipeline(
+        "prompt",
+        "system",
+        "FACTS",
+        1600,
+        depth="deep",
+        call_stage=_fake_stage(
+            calls,
+            [
+                (draft, [{"provider": "Draft"}], False, "Draft"),
+                (None, [{"provider": "Editor", "error": "timeout"}], True, "Editor"),
+            ],
+        ),
+        timeout_s=30.0,
+    )
+    assert result["report"] == draft
+    assert result["provider"] == "Draft"
+    assert result["exhausted"] is False
+    assert len([stage for stage in result["stages"] if stage["stage"] == "editor"]) == 1
+    assert len(calls) == 2
+
+
+def test_deep_depth_does_not_edit_unusable_draft():
+    calls = []
+    result = run_narrative_pipeline(
+        "prompt",
+        "system",
+        "FACTS",
+        1600,
+        depth="deep",
+        call_stage=_fake_stage(calls, [(None, [{"error": "no key"}], True, "deterministic")]),
+        timeout_s=30.0,
+    )
+    assert result["report"] is None
+    assert result["exhausted"] is True
+    assert len(calls) == 1
+
+
+def test_safe_llm_call_explicit_provider_and_model_bounds_cascade(monkeypatch):
+    providers = [
+        {
+            "name": "FakeA",
+            "api_key_var": "FAKE_A_KEY",
+            "model_var": "FAKE_A_MODEL",
+            "default_model": "a",
+            "base_url": "https://example.invalid/v1",
+        },
+        {
+            "name": "FakeB",
+            "api_key_var": "FAKE_B_KEY",
+            "model_var": "FAKE_B_MODEL",
+            "default_model": "b",
+            "base_url": "https://example.invalid/v1",
+        },
+    ]
+    calls = []
+    monkeypatch.setattr(llm_client, "PROVIDERS", providers)
+    monkeypatch.setattr(
+        "lichess_analyzer_mcp.services.provider_health.should_attempt", lambda name: True
+    )
+    monkeypatch.setattr(
+        "lichess_analyzer_mcp.services.provider_health.record_result", lambda *a, **k: None
+    )
+    monkeypatch.setenv("FAKE_A_KEY", "a-key")
+    monkeypatch.setenv("FAKE_B_KEY", "b-key")
+    monkeypatch.setattr(llm_client, "PINNED_PROVIDER", "FakeA")
+
+    def fake_call(system, user, cfg, timeout_s=None, model_override=None):
+        calls.append((cfg["name"], model_override))
+        return "A" * 120, {"provider": cfg["name"], "error": None}
+
+    monkeypatch.setattr(llm_client, "_call_llm", fake_call)
+    report, log, exhausted, source = coaching_base.safe_llm_call(
+        "prompt", timeout_s=10.0, provider_name="FakeB", model="custom-model"
+    )
+    assert report == "A" * 120
+    assert exhausted is False
+    assert source == "FakeB"
+    assert calls == [("FakeB", "custom-model")]
+
+
+def test_safe_llm_call_explicit_provider_without_key_does_not_use_other_provider(monkeypatch):
+    providers = [
+        {
+            "name": "FakeA",
+            "api_key_var": "FAKE_A_KEY",
+            "model_var": "FAKE_A_MODEL",
+            "default_model": "a",
+            "base_url": "https://example.invalid/v1",
+        },
+        {
+            "name": "FakeB",
+            "api_key_var": "FAKE_B_KEY",
+            "model_var": "FAKE_B_MODEL",
+            "default_model": "b",
+            "base_url": "https://example.invalid/v1",
+        },
+    ]
+    monkeypatch.setattr(llm_client, "PROVIDERS", providers)
+    monkeypatch.setenv("FAKE_A_KEY", "a-key")
+    monkeypatch.delenv("FAKE_B_KEY", raising=False)
+    monkeypatch.setattr(llm_client, "PINNED_PROVIDER", "FakeA")
+    calls = []
+    monkeypatch.setattr(
+        llm_client,
+        "_call_llm",
+        lambda *a, **k: calls.append((a, k)) or ("x" * 120, {"provider": "X", "error": None}),
+    )
+    _report, log, exhausted, source = coaching_base.safe_llm_call(
+        "prompt", timeout_s=10.0, provider_name="FakeB", model="custom"
+    )
+    assert calls == []
+    assert exhausted is True
+    assert source in ("deterministic", "data_dump")
+    assert any(entry.get("provider") == "FakeB" and entry.get("skipped") for entry in log)

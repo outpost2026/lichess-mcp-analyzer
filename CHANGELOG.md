@@ -8,6 +8,37 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [LLM-NARRATIVE-PIPELINE] - 2026-12-22
+
+Vícestupňová narativní pipeline (`compact`/`deep`) a explicitní volba providera/modelu.
+
+- **`services/narrative_pipeline.py`:** `compact` = jeden LLM call; `deep` =
+  draft + faktický editor (`NARRATIVE_EDITOR_SYSTEM_PROMPT`), který smí jen
+  zachovat nebo odstranit tvrzení podložená fact packem; fallback na draft při
+  selhání editoru. Allowlist profilů `default`/`luna`/`haiku`/`glm` a explicitní
+  `resolve_narrative_selection(provider, model)`; `narrative_profile_options()`
+  vrací jen názvy provider/model a dostupnost, žádné klíče.
+- **`services/llm_client.py` + `services/coaching_base.py`:** `_call_llm` a
+  `safe_llm_call` přijímají `model_override` / `provider_name`+`model`; explicitní
+  provider omezí kaskádu a nesáhne na jiný provider.
+- **`tools/coaching_single_game.py` + `scripts/coach.py`:** nové volby
+  `--narrative-depth compact|deep`, `--narrative-provider`, `--narrative-model`,
+  `--narrative-editor-provider`, `--narrative-editor-model`; v `llm` bloku je
+  `narrative_pipeline` metadata (stages, draft/editor provider/model). `deep`
+  používá zbytek herního budgetu místo 25s single-call stropu.
+- **`scripts/prepare_gold_narratives.py`:** `--pipeline-depth` a
+  `--draft-profile`/`--editor-profile`; submission ukládá `pipeline_depth`.
+- **Experiment `gold-v3` + facts02, deep = GLM draft → Luna editor (16 partií):**
+  16/16 valid, gate **16/16**, 343 supported / 0 unsupported, Ø 894 znaků,
+  Ø latence 24,3 s; zaznamenaná cena obou stage $0,01465 / 16 = $0,000916.
+  Slepá recenze DeepSeek proti `gold-v3` Luna compact: avg 6 os **4,68 vs 4,66**,
+  coaching_value **4,38 vs 3,94** (+0,44), evidence_coverage 4,94 vs 4,88,
+  factual_accuracy 4,94 vs 5,00, critical 0/16 vs 0/16, páry 5/6/5.
+  Produkční default zůstává `compact` + `base-v2`.
+- **Testy:** `tests/test_narrative_pipeline.py` (deep/compact, fallback,
+  profily, explicitní provider/model a izolace bez klíče). Celkem
+  **748 passed / 18 deselected**, mypy 80 souborů PASS.
+
 ## [LLM-GOLD-V3-FACTS02] - 2026-12-22
 
 Pozitivní fact pack v0.2 a prompt `gold-v3` (čisté partie + využití pozitivních faktů).

@@ -1,0 +1,258 @@
+"""Multi-stage narrative LLM pipeline and explicit provider/model selection.
+
+`compact` is the historical single-call path (one provider call).
+`deep` adds a second editorial stage on the same grounded facts: the draft is
+rewritten by a strict factual editor that may only keep or delete claims
+supported by the fact pack. No stage invents new chess facts; final output is
+still validated by the same narrative contract and deterministic gate.
+
+Provider/model selection is explicit and allowlisted by provider name; keys
+remain in the process environment (`.env`), never in prompts or responses.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+from collections.abc import Callable, Mapping
+from typing import Any
+
+NARRATIVE_DEPTHS = ("compact", "deep")
+DEFAULT_NARRATIVE_DEPTH = "compact"
+DEFAULT_PROFILE = "default"
+
+PROFILE_DEFINITIONS: dict[str, dict[str, str]] = {
+    "default": {
+        "label": "Výchozí kanál (env/automaticky)",
+        "provider": "",
+        "model": "",
+    },
+    "luna": {
+        "label": "OpenRouter · openai/gpt-6-luna",
+        "provider": "OpenRouter",
+        "model": "openai/gpt-6-luna",
+    },
+    "haiku": {
+        "label": "OpenRouter · anthropic/claude-haiku-5.5",
+        "provider": "OpenRouter",
+        "model": "anthropic/claude-haiku-5.5",
+    },
+    "glm": {
+        "label": "OpenCode Go · glm-5.3-flash",
+        "provider": "OpenCode Go",
+        "model": "glm-5.3-flash",
+    },
+}
+_MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,95}$")
+
+NARRATIVE_EDITOR_SYSTEM_PROMPT = """Jsi přísný faktický redaktor českého šachového
+trenérského rozboru. Dostaneš OVĚŘENÁ FAKTA a NÁVRH ROZBORU. Uprav NÁVRH tak,
+aby obstál před hráčem i před kontrolou vůči faktům:
+
+1. Zachovej přesně strukturu ## Co se stalo, ## Klíčový moment, ## Co se
+   povedlo, ## Do další hry, český jazyk a limit znaků ze zadání.
+2. Každý konkrétní tah, číslo, procento, fáze, motiv, figura a tvrzení o příčině
+   musí být přímo ve faktech. Co ve faktech není (obecná šachová pravda,
+   psychologie, úmysl, mechanismus, „co hráč přehlédl“), smaž nebo nahraď
+   jednou větou, že to fakta neuvádějí. Nevymýšlej nové tahy ani čísla.
+3. Zachovej užitečný koučovský obsah návrhu, pokud se opírá o fakta: výběr
+   klíčového tahu, pozitivní fakta (Tvoje tahy, čisté fáze), přenositelnou
+   kontrolní otázku a cvičení. Obecné rady bez opory ve faktech odstraň.
+4. Věta v „Do další hry“ musí začínat „Když “ a obsahovat „, tak “; cvičení
+   musí být proveditelné bez motoru a bez odkazování na data, která hráč během
+   hry nemá.
+5. Vrať pouze finální text rozboru, žádný komentář, vysvětlení ani markdown blok.
+"""
+
+
+def _norm_provider_name(value: str) -> str:
+    return re.sub(r"[\s_-]+", "", str(value or "").strip().lower())
+
+
+def _known_providers() -> list[str]:
+    from lichess_analyzer_mcp.services.llm_client import PROVIDERS
+
+    return [str(item.get("name") or "") for item in PROVIDERS if item.get("name")]
+
+
+def normalize_narrative_depth(value: str | None) -> str:
+    raw = str(value or "").strip().lower() or DEFAULT_NARRATIVE_DEPTH
+    if raw not in NARRATIVE_DEPTHS:
+        raise ValueError("unknown_narrative_depth")
+    return raw
+
+
+def resolve_narrative_selection(
+    profile: str = DEFAULT_PROFILE,
+    *,
+    provider: str = "",
+    model: str = "",
+) -> dict[str, str]:
+    """Resolve an allowlisted profile and optional explicit provider/model.
+
+    Returns a JSON-safe selection with non-empty `profile` for identity use.
+    Empty provider/model follow the existing environment cascade.
+    """
+    profile_id = str(profile or DEFAULT_PROFILE).strip().lower()
+    if profile_id not in PROFILE_DEFINITIONS:
+        raise ValueError("unknown_narrative_profile")
+    base = PROFILE_DEFINITIONS[profile_id]
+    chosen_provider = str(provider or base["provider"] or "").strip()
+    chosen_model = str(model or base["model"] or "").strip()
+    explicit = bool(provider or model)
+    if chosen_provider:
+        canonical = next(
+            (
+                name
+                for name in _known_providers()
+                if _norm_provider_name(name) == _norm_provider_name(chosen_provider)
+            ),
+            None,
+        )
+        if canonical is None:
+            raise ValueError("unknown_narrative_provider")
+        chosen_provider = canonical
+    elif chosen_model:
+        raise ValueError("narrative_model_requires_provider")
+    if chosen_model and not _MODEL_RE.match(chosen_model):
+        raise ValueError("invalid_narrative_model")
+    return {
+        "profile": "custom" if explicit else profile_id,
+        "provider": chosen_provider,
+        "model": chosen_model,
+    }
+
+
+def narrative_profile_options() -> list[dict[str, Any]]:
+    """Profiles for UI selection; reveals only provider/model availability."""
+    from lichess_analyzer_mcp.services.llm_client import list_available_providers
+
+    available = {item["provider"] for item in list_available_providers()}
+    result: list[dict[str, Any]] = []
+    for profile_id, item in PROFILE_DEFINITIONS.items():
+        provider = item["provider"]
+        result.append(
+            {
+                "id": profile_id,
+                "label": item["label"],
+                "provider": provider,
+                "model": item["model"],
+                "available": (not provider) or provider in available,
+            }
+        )
+    return result
+
+
+def build_editor_prompt(fact_pack: str, draft: str, char_limit: int = 1600) -> str:
+    soft_limit = max(400, int(char_limit) - 120)
+    return (
+        "OVĚŘENÁ FAKTA:\n"
+        f"{fact_pack}\n\n"
+        "NÁVRH ROZBORU (uprav podle systémových pravidel):\n"
+        f"{draft}\n\n"
+        f"LIMIT: nejvýše {soft_limit} znaků. Vrať pouze finální text rozboru."
+    )
+
+
+StageCall = Callable[
+    [str, str, Mapping[str, str] | None, float | None],
+    tuple[str | None, list[dict[Any, Any]], bool, str],
+]
+
+
+def _usable(text: str | None, provider: str | None) -> bool:
+    return bool(text and str(text).strip()) and str(provider or "") not in (
+        "",
+        "none",
+        "deterministic",
+        "data_dump",
+    )
+
+
+def _remaining_timeout(
+    started: float, total_timeout: float | None, stages_left: int
+) -> float | None:
+    if total_timeout is None:
+        return None
+    remaining = float(total_timeout) - (time.monotonic() - started)
+    if remaining <= 0.5:
+        return 0.5
+    return max(0.5, remaining / max(1, stages_left))
+
+
+def run_narrative_pipeline(
+    prompt: str,
+    system_prompt: str,
+    fact_pack: str,
+    char_limit: int,
+    *,
+    depth: str = DEFAULT_NARRATIVE_DEPTH,
+    call_stage: StageCall,
+    draft_selection: Mapping[str, str] | None = None,
+    editor_selection: Mapping[str, str] | None = None,
+    timeout_s: float | None = None,
+) -> dict[str, Any]:
+    """Run the compact single call or the deep draft + factual-editor pipeline.
+
+    `call_stage(system_prompt, user_prompt, selection, timeout_s)` must return
+    the same 4-tuple as `safe_llm_call`. The editor fallback keeps the draft
+    when the second call fails or returns no usable text.
+    """
+    resolved_depth = normalize_narrative_depth(depth)
+    started = time.monotonic()
+    draft_timeout = (
+        _remaining_timeout(started, timeout_s, 2) if resolved_depth == "deep" else timeout_s
+    )
+    draft, draft_log, draft_exhausted, draft_provider = call_stage(
+        system_prompt, prompt, draft_selection, draft_timeout
+    )
+    log = list(draft_log or [])
+    stages: list[dict[str, Any]] = [
+        {
+            "stage": "draft",
+            "provider": draft_provider,
+            "chars": len(str(draft or "")),
+            "elapsed_s": round(time.monotonic() - started, 3),
+        }
+    ]
+    report = draft
+    provider = draft_provider
+    exhausted = bool(draft_exhausted)
+
+    if (
+        resolved_depth == "deep"
+        and fact_pack
+        and _usable(draft, draft_provider)
+        and float(timeout_s if timeout_s is not None else 60.0) > (time.monotonic() - started + 1.0)
+    ):
+        editor_prompt = build_editor_prompt(fact_pack, str(draft), char_limit)
+        editor_timeout = _remaining_timeout(started, timeout_s, 1)
+        edited, editor_log, editor_exhausted, editor_provider = call_stage(
+            NARRATIVE_EDITOR_SYSTEM_PROMPT,
+            editor_prompt,
+            editor_selection or draft_selection,
+            editor_timeout,
+        )
+        log.extend(editor_log or [])
+        stages.append(
+            {
+                "stage": "editor",
+                "provider": editor_provider,
+                "chars": len(str(edited or "")),
+                "elapsed_s": round(time.monotonic() - started, 3),
+            }
+        )
+        if _usable(edited, editor_provider):
+            report = edited
+            provider = editor_provider
+            exhausted = bool(editor_exhausted) and not _usable(edited, editor_provider)
+
+    return {
+        "report": report,
+        "cascade_log": log,
+        "exhausted": exhausted if not _usable(report, provider) else False,
+        "provider": provider,
+        "depth": resolved_depth,
+        "stages": stages,
+        "elapsed_s": round(time.monotonic() - started, 3),
+    }

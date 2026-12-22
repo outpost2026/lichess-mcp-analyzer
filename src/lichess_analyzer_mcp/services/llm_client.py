@@ -163,12 +163,20 @@ def _build_headers(provider_config: dict, api_key: str) -> dict[str, str]:
 
 
 def _call_llm(
-    system_prompt: str, user_prompt: str, provider_config: dict, timeout_s: float | None = None
+    system_prompt: str,
+    user_prompt: str,
+    provider_config: dict,
+    timeout_s: float | None = None,
+    model_override: str | None = None,
 ) -> tuple[Optional[str], dict]:
     import httpx
 
     api_key = os.environ.get(provider_config["api_key_var"], "")
-    model = os.environ.get(provider_config["model_var"], provider_config["default_model"])
+    model = (
+        str(model_override).strip()
+        if model_override
+        else os.environ.get(provider_config["model_var"], provider_config["default_model"])
+    )
     base_url = provider_config["base_url"]
     provider_name = provider_config["name"]
     effective_timeout = LLM_TIMEOUT if timeout_s is None else max(0.5, float(timeout_s))
@@ -685,9 +693,7 @@ def get_llm_status() -> dict:
     for p in PROVIDERS:
         if PINNED_PROVIDER and p["name"].lower() != PINNED_PROVIDER.lower():
             continue
-        if os.environ.get(p["api_key_var"], "") and provider_health.should_attempt(
-            p["name"]
-        ):
+        if os.environ.get(p["api_key_var"], "") and provider_health.should_attempt(p["name"]):
             active = p["name"]
             break
 

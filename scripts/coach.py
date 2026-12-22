@@ -156,6 +156,11 @@ async def _single_game(
     fmt: str,
     use_llm: bool,
     no_cache: bool,
+    narrative_depth: str = "compact",
+    narrative_provider: str = "",
+    narrative_model: str = "",
+    narrative_editor_provider: str = "",
+    narrative_editor_model: str = "",
 ) -> dict:
     from lichess_analyzer_mcp.tools.coaching_single_game import (
         lichess_coaching_single_game,
@@ -176,6 +181,11 @@ async def _single_game(
             mode=mode,
             output_format=fmt,
             use_llm=use_llm,
+            narrative_depth=narrative_depth,
+            narrative_provider=narrative_provider,
+            narrative_model=narrative_model,
+            narrative_editor_provider=narrative_editor_provider,
+            narrative_editor_model=narrative_editor_model,
         )
 
     # D6a: two explicit-colour calls. Passing `username` would make the
@@ -193,6 +203,11 @@ async def _single_game(
             mode=mode,
             output_format=fmt,
             use_llm=use_llm,
+            narrative_depth=narrative_depth,
+            narrative_provider=narrative_provider,
+            narrative_model=narrative_model,
+            narrative_editor_provider=narrative_editor_provider,
+            narrative_editor_model=narrative_editor_model,
         )
         if report.get("status") == "error":
             # Same game, same failure: a second perspective only doubles the
@@ -214,6 +229,11 @@ async def _single_pgn(
     fmt: str,
     use_llm: bool,
     no_cache: bool,
+    narrative_depth: str = "compact",
+    narrative_provider: str = "",
+    narrative_model: str = "",
+    narrative_editor_provider: str = "",
+    narrative_editor_model: str = "",
 ) -> dict:
     from lichess_analyzer_mcp.services.budget import budget_for_mode
     from lichess_analyzer_mcp.services.game_analyzer import analyze_pgn
@@ -269,6 +289,11 @@ async def _single_pgn(
             use_llm=use_llm,
             ctx=None,
             output_format=fmt,
+            narrative_depth=narrative_depth,
+            narrative_provider=narrative_provider,
+            narrative_model=narrative_model,
+            narrative_editor_provider=narrative_editor_provider,
+            narrative_editor_model=narrative_editor_model,
         )
     return reports[sides[0]] if len(sides) == 1 else reports
 
@@ -430,6 +455,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-llm", action="store_true", help="Skip every LLM provider")
     parser.add_argument("--no-cache", action="store_true", help="Force a cold analysis")
     parser.add_argument(
+        "--narrative-depth",
+        choices=("compact", "deep"),
+        default="compact",
+        help="Narrative LLM pipeline: compact = one call (default); "
+        "deep = draft + factual-editor pass (explicit opt-in, longer).",
+    )
+    parser.add_argument(
+        "--narrative-provider",
+        default="",
+        help="Explicit LLM provider for narrative (e.g. OpenRouter, 'OpenCode Go').",
+    )
+    parser.add_argument(
+        "--narrative-model",
+        default="",
+        help="Explicit model for --narrative-provider (e.g. openai/gpt-6-luna).",
+    )
+    parser.add_argument("--narrative-editor-provider", default="")
+    parser.add_argument("--narrative-editor-model", default="")
+    parser.add_argument(
         "--nodes-cap",
         type=int,
         default=0,
@@ -499,6 +543,11 @@ def main(argv: list[str] | None = None) -> int:
                     fmt=args.fmt,
                     use_llm=not args.no_llm,
                     no_cache=args.no_cache,
+                    narrative_depth=args.narrative_depth,
+                    narrative_provider=args.narrative_provider,
+                    narrative_model=args.narrative_model,
+                    narrative_editor_provider=args.narrative_editor_provider,
+                    narrative_editor_model=args.narrative_editor_model,
                 )
             )
         else:
@@ -512,6 +561,11 @@ def main(argv: list[str] | None = None) -> int:
                     fmt=args.fmt,
                     use_llm=not args.no_llm,
                     no_cache=args.no_cache,
+                    narrative_depth=args.narrative_depth,
+                    narrative_provider=args.narrative_provider,
+                    narrative_model=args.narrative_model,
+                    narrative_editor_provider=args.narrative_editor_provider,
+                    narrative_editor_model=args.narrative_editor_model,
                 )
             )
         _write(payload, args.out, args.ndjson)

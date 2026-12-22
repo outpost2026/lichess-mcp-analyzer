@@ -1,6 +1,7 @@
 import hashlib
 import os
 import time
+from collections.abc import Mapping
 from typing import Any, cast
 
 from lichess_analyzer_mcp.app import app
@@ -51,6 +52,12 @@ from lichess_analyzer_mcp.services.narrative_v2 import (
     narrative_contract_identity,
     validate_outcome_claim,
     validate_specificity,
+)
+from lichess_analyzer_mcp.services.narrative_pipeline import (
+    DEFAULT_NARRATIVE_DEPTH,
+    normalize_narrative_depth,
+    resolve_narrative_selection,
+    run_narrative_pipeline,
 )
 from lichess_analyzer_mcp.services.narrative_vector import (
     build_narrative_vector_v2,
@@ -585,6 +592,11 @@ async def build_response(
     use_llm: bool,
     ctx,
     output_format: str,
+    narrative_depth: str = DEFAULT_NARRATIVE_DEPTH,
+    narrative_provider: str = "",
+    narrative_model: str = "",
+    narrative_editor_provider: str = "",
+    narrative_editor_model: str = "",
 ) -> dict:
     """Build a contract v1.2 response (optionally serialized to the 2.2 shape).
 
@@ -592,6 +604,19 @@ async def build_response(
     PGN input, which never reaches the MCP tool's Lichess fetch.
     """
     detected_color = normalize_color(detected_color)
+    narrative_depth = normalize_narrative_depth(narrative_depth)
+    draft_selection = resolve_narrative_selection(
+        "default", provider=narrative_provider, model=narrative_model
+    )
+    editor_selection = (
+        resolve_narrative_selection(
+            "default",
+            provider=narrative_editor_provider,
+            model=narrative_editor_model,
+        )
+        if (narrative_editor_provider or narrative_editor_model)
+        else draft_selection
+    )
     from lichess_analyzer_mcp.services.pv_recovery import recover_missing_pv
 
     # FIX-014: a blunder whose PV was lost to the analysis deadline is retried
@@ -800,14 +825,54 @@ async def build_response(
         float(budget_for_mode(mode)["llm_s"]),
         max(0.5, deadline_s - elapsed - float(budget_for_mode(mode)["reserve_s"])),
     )
+    deep_budget = llm_timeout
+    if narrative_depth == "deep":
+        # Deep drafts + edits in two sequential calls; use the remaining game
+        # deadline instead of the single-call fast cap. The bridge's 28 s sync
+        # limit is a transport limit, so deep is an explicit CLI/async choice.
+        deep_budget = max(2.0, deadline_s - elapsed - float(budget_for_mode(mode)["reserve_s"]))
+        llm_timeout = deep_budget
     t_llm = time.perf_counter()
-    if use_llm:
-        report, cascade_log, cascade_exhausted, report_source = safe_llm_call(
-            prompt,
-            f"single_game:{game_id}",
-            timeout_s=llm_timeout,
-            system_prompt=narrative_system,
+
+    def _run_narrative_llm(user_prompt: str, system_prompt: str, budget_s: float) -> dict:
+        def stage(
+            stage_system: str,
+            stage_user: str,
+            selection: Mapping[str, str] | None,
+            stage_timeout: float | None,
+        ) -> tuple[str | None, list[dict], bool, str]:
+            kwargs: dict[str, Any] = {}
+            if selection and selection.get("provider"):
+                kwargs["provider_name"] = selection["provider"]
+            if selection and selection.get("model"):
+                kwargs["model"] = selection["model"]
+            return safe_llm_call(
+                stage_user,
+                f"single_game:{game_id}",
+                timeout_s=stage_timeout if stage_timeout is not None else budget_s,
+                system_prompt=stage_system,
+                **kwargs,
+            )
+
+        return run_narrative_pipeline(
+            user_prompt,
+            system_prompt,
+            v2_pack if use_v2 else "",
+            char_limit,
+            depth=narrative_depth,
+            call_stage=stage,
+            draft_selection=draft_selection,
+            editor_selection=editor_selection,
+            timeout_s=budget_s,
         )
+
+    pipeline_result: dict[str, Any] | None = None
+    if use_llm:
+        pipeline_result = _run_narrative_llm(prompt, narrative_system, deep_budget)
+        report = pipeline_result["report"]
+        cascade_log = pipeline_result["cascade_log"]
+        cascade_exhausted = pipeline_result["exhausted"]
+        report_source = pipeline_result["provider"]
     else:
         # Offline ETL contract: no provider is contacted. The report is the
         # deterministic summary, never labelled as LLM output.
@@ -865,14 +930,14 @@ async def build_response(
                 max(600, int(char_limit * 0.65)),
                 _contract_retry_note(format_violations, char_limit),
             )
-            retry = safe_llm_call(
+            retry_result = _run_narrative_llm(
                 retry_prompt,
-                f"single_game:{game_id}:retry",
-                timeout_s=max(1.0, min(llm_timeout / 2, retry_budget)),
-                system_prompt=narrative_system,
+                narrative_system,
+                max(1.0, min(llm_timeout / 2, retry_budget)),
             )
-            retry_report, retry_log, _, retry_source = retry
-            cascade_log.extend(retry_log)
+            retry_report = retry_result["report"]
+            cascade_log.extend(retry_result["cascade_log"])
+            retry_source = retry_result["provider"]
             if retry_report and retry_source not in ("deterministic", "data_dump", "none", None):
                 retry_violations = validate_narrative_format(retry_report, char_limit)
                 if use_v2 and grounding_ready(v2_pack):
@@ -1046,6 +1111,15 @@ async def build_response(
             "format_violations": format_violations,
             "narrative_identity": narrative_identity,
             "narrative_vector": narrative_vector_summary,
+            "narrative_pipeline": {
+                "depth": narrative_depth,
+                "draft_profile": draft_selection.get("profile", ""),
+                "draft_provider": draft_selection.get("provider", ""),
+                "draft_model": draft_selection.get("model", ""),
+                "editor_provider": editor_selection.get("provider", ""),
+                "editor_model": editor_selection.get("model", ""),
+                "stages": (pipeline_result or {}).get("stages", []),
+            },
         },
         "report": report_text,
         "report_meta": {
@@ -1128,6 +1202,11 @@ async def lichess_coaching_single_game(
     output_format: str = "compact",
     use_llm: bool = True,
     ctx=None,
+    narrative_depth: str = DEFAULT_NARRATIVE_DEPTH,
+    narrative_provider: str = "",
+    narrative_model: str = "",
+    narrative_editor_provider: str = "",
+    narrative_editor_model: str = "",
 ):
     """Deep coaching report for a single game.
 
@@ -1203,6 +1282,11 @@ async def lichess_coaching_single_game(
             use_llm=use_llm,
             ctx=ctx,
             output_format=output_format,
+            narrative_depth=narrative_depth,
+            narrative_provider=narrative_provider,
+            narrative_model=narrative_model,
+            narrative_editor_provider=narrative_editor_provider,
+            narrative_editor_model=narrative_editor_model,
         )
     except Exception as e:
         log.exception("coaching single game error | game=%s", game_id)
