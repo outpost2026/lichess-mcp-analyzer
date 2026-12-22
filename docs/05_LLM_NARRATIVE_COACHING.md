@@ -274,5 +274,5 @@ Reprodukce: skript variantního běhu nebyl committed (dočasný nástroj); jeho
 - **Stav (2026-12-22):** `narrative_vector.py` (`narrative_fact_vector` v0.1;
   `build_fact_pack_v2()` renderer; `llm.narrative_vector`) + `narrative_claims.py`
   (N3 claim audit). Bridge 0.4.3: `input_facts_hash` v cache identitě.
-  I1: `audit_narrative_corpus.py`; I2: `build_narrative_gold_set.py` (16 partií,
-  výběr schválen, lidská rubrika čeká).
+  I1: `audit_narrative_corpus.py`; I2: `build_narrative_gold_set.py` (16
+  schválených partií); gold-v1 generace: 14/16 bez deterministického nálezu.

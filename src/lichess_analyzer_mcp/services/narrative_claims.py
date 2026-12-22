@@ -38,6 +38,11 @@ _PHASE_LABELS = {"opening": "zahájení", "middlegame": "střední hra", "endgam
 _OUTCOME_FROM_FACT = {"VÝHRA": "win", "PROHRA": "loss", "REMÍZA": "draw", "NEZNÁMÝ": "unknown"}
 _RANK_RE = re.compile(r"\d+(?:[.,]\d+)?")
 _POLICY_DURATION_RE = re.compile(r"\b\d+\s*(?:minut\w*|min\b)", re.IGNORECASE)
+_SQUARE_RE = re.compile(
+    r"\b(?:[KQRBN]?[a-h][1-8](?:=[QRBN])?[+#]?|O-O(?:-O)?)\b",
+    re.IGNORECASE,
+)
+_PHASE_UNIVERSAL_RE = re.compile(r"všech\w*\s+chyb", re.IGNORECASE)
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
 
 
@@ -70,7 +75,10 @@ def _sentences(text: str) -> list[str]:
     return result
 
 
-def _allowed_moves(by_entity: Mapping[str, Mapping[str, dict[str, Any]]]) -> dict[str, set[str]]:
+def _allowed_moves(
+    by_entity: Mapping[str, Mapping[str, dict[str, Any]]],
+    facts: list[dict[str, Any]],
+) -> dict[str, set[str]]:
     allowed: dict[str, set[str]] = {}
 
     def add(ref: str, fact_id: Any) -> None:
@@ -100,6 +108,14 @@ def _allowed_moves(by_entity: Mapping[str, Mapping[str, dict[str, Any]]]) -> dic
                     prefix = str(label_fact["value"]).split(" ", 1)[0]
                     if prefix:
                         add(f"{prefix} {best_fact['value']}", best_fact.get("id"))
+    # PV/motif/mechanism fact text can legally contain numbered moves; parse
+    # them as grounded references with the owning fact id.
+    for fact in facts:
+        value = fact.get("value")
+        if not isinstance(value, str):
+            continue
+        for match in MOVE_RE.finditer(value):
+            add(_norm_ref(*match.groups()), fact.get("id"))
     return allowed
 
 
@@ -162,7 +178,7 @@ def audit_narrative_claims(text: str, vector: Mapping[str, Any]) -> dict[str, An
     """Return a deterministic claim audit for `text` against `vector`."""
     body = text or ""
     facts, by_entity = _facts(vector)
-    allowed_moves = _allowed_moves(by_entity)
+    allowed_moves = _allowed_moves(by_entity, facts)
     allowed_numbers = _allowed_numbers(facts)
     claims: list[dict[str, Any]] = []
 
@@ -241,7 +257,7 @@ def audit_narrative_claims(text: str, vector: Mapping[str, Any]) -> dict[str, An
             }.values()
             if isinstance(fact, Mapping) and isinstance(fact.get("id"), str)
         ]
-        if "všech" in lowered or "vešk" in lowered:
+        if _PHASE_UNIVERSAL_RE.search(lowered):
             total = flags_count_fact.get("value") if flags_count_fact else None
             counts = {
                 key: int(fact.get("value") or 0)
@@ -360,6 +376,7 @@ def audit_narrative_claims(text: str, vector: Mapping[str, Any]) -> dict[str, An
     masked = MOVE_RE.sub(lambda match: " " * len(match.group(0)), body)
     masked = _BEST_MOVE_RE.sub(lambda match: " " * len(match.group(0)), masked)
     masked = _POLICY_DURATION_RE.sub(lambda match: " " * len(match.group(0)), masked)
+    masked = _SQUARE_RE.sub(lambda match: " " * len(match.group(0)), masked)
     for match in _RANK_RE.finditer(masked):
         raw = match.group(0)
         normalized = raw.replace(",", ".")

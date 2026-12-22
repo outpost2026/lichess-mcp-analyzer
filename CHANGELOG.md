@@ -8,6 +8,41 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [NARRATIVE-GOLD-GENERATION] - 2026-12-22
+
+Rešerše pro přípravu narací, experimentální prompt `gold-v1` a živé vygenerování
+16 narací nad schválenou zlatou sadou. Produkční prompt ani validátor se nemění.
+
+- **Research memo:** `.session/2026-12-22_narrative_research.md` shrnuje
+  šachovou expertizu (chunking/templates, deliberate practice), pedagogiku
+  (Hattie & Timperley: task/process/self-regulation; worked examples a
+  kognitivní zátěž), groundovanou generaci (FActScore/AIS) a aktuální chess
+  commentary výzkum (ACT-Eval 2026, CCC 2025). Zdrojové URL jsou v memu.
+- **`services/narrative_gold.py`:** verzovaný experimentální prompt `gold-v1`
+  (hash `767441a2f9b5da4f`): rozšíření stávajícího v2 systémového promptu o
+  jeden hlavní mechanismus, pozorovatelné chování místo osobnostní chvály,
+  přenositelný návyk s ověřitelným cvičením, důkazní kázeň, hypotéza vs. fakt,
+  PV vs. skutečná partie a respekt k ACPL varování.
+- **`scripts/prepare_gold_narratives.py`:** offline bundle requestů z 16
+  referenčních vektorů (`data/narrative_gold_requests.json`, ignored) a
+  explicitní provider cesta `--generate` s průběžným ukládáním a resume.
+- **Živé generování (OpenCode Go, `glm-5.3-flash`):** 16/16 narací, 0 failures,
+  lokální `data/narrative_gold_submissions.json`; žádný secrets/texty reportů
+  se necommitovaly.
+- **Harness (`data/narrative_eval_report.json`):** 16 vyhodnoceno; claim audit
+  355 supported / 0 contradicted / 2 unsupported / 0 unverifiable; deterministická
+  brána prošla 14/16. Nálezy k lidskému posouzení: `gold-02` uvádí
+  nepodložený tah `3. exd5` (hard validator + claim audit) a `gold-13` číslo
+  `4` v „od 4. řekni“ mimo fakta. Žádný contradicted outcome ani falešná
+  inverze výsledku.
+- **Oprava claim auditu při ostrém běhu:** číslované tahy uvnitř PV faktů
+  (`engine_lines_pv`, `played_pv`) jsou nyní podložené svým fact ID; pole
+  šachovnice (`c8`, `b7`) se nemýlí s číselnými tvrzeními; univerzální fázové
+  tvrzení vyžaduje „všechny chyby“, ne frázi „ze všech fází“.
+- **Testy:** nové `tests/test_prepare_gold_narratives.py` a rozšířený
+  `tests/test_narrative_claims.py`. Gates: pytest **729 passed / 18 deselected**,
+  Ruff PASS, mypy PASS (79 souborů), docs trimming PASS, version gate PASS.
+
 ## [NARRATIVE-EVAL-HARNESS] - 2026-12-22
 
 Offline evaluační harness nad schválenou zlatou sadou (N6/I5). Žádné volání

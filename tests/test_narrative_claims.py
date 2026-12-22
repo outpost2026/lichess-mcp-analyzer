@@ -97,6 +97,34 @@ def test_move_refs_best_moves_and_numbers_have_evidence():
     assert audit["vector_hash"] == vector["hash"]
 
 
+def test_pv_moves_are_supported_and_squares_are_not_numeric_claims():
+    moves = [
+        dict(
+            MOVES[0],
+            engine_lines=[{"rank": 1, "san": "Qd2", "pv": ["Qd2", "Nf3", "Qd6"]}],
+            pv_played=["Nf3", "Qe4"],
+        )
+    ]
+    vector = build_narrative_vector_v2(META, moves, include_pv=True)
+    audit = audit_narrative_claims(
+        "## Klíčový moment\nPo 23. Qxb7 motor ukazuje 23. Qd2 23... Nf3. "
+        "Střelec na c8 a dáma na b7 jsou na desce. "
+        "Koncovka je nejsilnější fáze – nejnižší ztráty ze všech fází.",
+        vector,
+    )
+    claims = _by_type(audit["claims"])
+    moves = {claim["text"]: claim for claim in claims.get("move_reference", [])}
+    assert moves["23. Qd2"]["status"] == "supported"
+    assert moves["23... Nf3"]["status"] == "supported"
+    assert any(
+        claim["evidence_fact_ids"] and "turning.45.engine_lines_pv" in claim["evidence_fact_ids"]
+        for claim in [moves["23. Qd2"], moves["23... Nf3"]]
+    )
+    numbers = claims.get("number", [])
+    assert all(claim["text"] not in {"8", "7"} for claim in numbers)
+    assert "phase_distribution" not in claims
+
+
 def test_phase_distribution_claims_compare_against_error_profile():
     vector = build_narrative_vector_v2(META, MOVES)
     text = (

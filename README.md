@@ -8,7 +8,7 @@
 
 > **Standing goal (dev notes 2026-12-21):** vytvořit custom originální coaching a analytický nástroj pro zlepšení a pochopení šachové hry. Každá iterace zvyšuje SNR (deterministický fakt → narativ → board), ne objem dat.
 
-Verze: `0.1.0` (balíček) | Bridge **`0.4.3`** | Extension **`0.4.2`** | Stav (2026-12-22, po P0/P1 opravách, verzovacím bumpu, N1 cache identitě, N1b LLM opt-inu, volbách složek reportů, interním narrative vektoru v0.1 a obsahovém hashi faktů v cache): **single-game pipeline [2.9]** (compact 2.9 default, detailed 1.2) + LLM narativní coaching na OpenCode Go (`glm-5.3-flash`) | Testy: **724 passed / 18 deselected** (real-engine) | mypy: **PASS** | Nástrojů: **18** | Schémata: compact 2.9 / detailed 1.2 / cross-game 1.4 / game_full 1.0
+Verze: `0.1.0` (balíček) | Bridge **`0.4.3`** | Extension **`0.4.2`** | Stav (2026-12-22, po P0/P1 opravách, verzovacím bumpu, N1 cache identitě, N1b LLM opt-inu, volbách složek reportů, interním narrative vektoru v0.1 a obsahovém hashi faktů v cache): **single-game pipeline [2.9]** (compact 2.9 default, detailed 1.2) + LLM narativní coaching na OpenCode Go (`glm-5.3-flash`) | Testy: **729 passed / 18 deselected** (real-engine) | mypy: **PASS** | Nástrojů: **18** | Schémata: compact 2.9 / detailed 1.2 / cross-game 1.4 / game_full 1.0
 
 
 ## Proč?
@@ -235,7 +235,10 @@ schválený. `services/narrative_claims.py` nad ním spouští deterministický
 claim-level audit (`supported` / `contradicted` / `unsupported` / `unverifiable`)
 s `evidence_fact_ids`. `scripts/evaluate_narrative_gold.py` přes ně spouští
 offline evaluaci schválené sady (validátory, claim audit, prázdná lidská
-rubrika, deterministická brána) a vydává lokální JSON report.
+rubrika, deterministická brána) a vydává lokální JSON report. Prompt `gold-v1`
+(`services/narrative_gold.py`) přidává k v2 pravidlům poznatky z rešerše
+šachové pedagogiky; `scripts/prepare_gold_narratives.py` připraví requesty
+a explicitně přes `--generate` vygeneruje submission soubor pro harness.
 
 Extension si narativ vyžádá přes `GET /games/{id}/narrative?color=<pov>`; výchozí
 volání vrací jen uloženou naraci z `data/analytics.db` nebo z reportu. Při cache miss
