@@ -34,6 +34,7 @@ from lichess_analyzer_mcp.services.narrative_v2 import (  # noqa: E402
 )
 from lichess_analyzer_mcp.services.narrative_vector import (  # noqa: E402
     build_narrative_vector_from_report,
+    build_positive_profile,
 )
 
 DEFAULT_SEED = "narrative-gold-v1"
@@ -375,11 +376,17 @@ def build_gold_set(
     candidates: list[dict[str, Any]] = []
     for filename, candidate, doc in by_key.values():
         cache_path = _cache_path(cache_dir, candidate["game_id"], candidate["color"], depth)
+        cache_doc = _load_json(cache_path) if cache_path else None
+        positive_profile = build_positive_profile(
+            (cache_doc or {}).get("moves", []) if isinstance(cache_doc, dict) else []
+        )
         candidate = {
             **candidate,
             "report_file": filename,
             "cache_file": os.path.basename(cache_path) if cache_path else "",
-            "reference_vector": build_narrative_vector_from_report(doc, include_pv=True),
+            "reference_vector": build_narrative_vector_from_report(
+                doc, include_pv=True, positive_profile=positive_profile
+            ),
         }
         candidates.append(candidate)
     candidates.sort(key=lambda item: (item["game_id"], item["color"]))

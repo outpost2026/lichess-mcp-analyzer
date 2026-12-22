@@ -229,13 +229,16 @@ přeskočí místo vynuceného retry; když neobsahuje zlom se změnou šance >=
 zlomový tah se nevymýšlí.
 
 Od 2026-12-22 je zdrojem textového fact packu interní deterministický
-`narrative_fact_vector` (v0.1): atomické fakty s `id`, `source`, `status`
-(`measured`/`derived`/`hypothesis`) a odděleným `hash` obsahu faktů.
+`narrative_fact_vector` (v0.2): atomické fakty s `id`, `source`, `status`
+(`measured`/`derived`/`hypothesis`) a odděleným `hash` obsahu faktů. V0.2
+přidává pozitivní profil hráče (`Tvoje tahy` z klasifikací `analysis.moves`)
+a řádek `Fáze bez zaznamenané chyby`; produkční vektor i gold reference vector
+je počítají ze stejného deterministického zdroje.
 `build_fact_pack_v2()` je jeho renderer; report JSON nese v `llm.narrative_vector`
 jen metadata (schema/version/hash/počty), nikoli nový veřejný kontrakt.
-`scripts/prepare_gold_narratives.py` podporuje varianty `gold-v1`, `gold-v2` a
-`base-v2` pro A/B na zlaté sadě; při opakovaném `--generate` znovu použije jen
-texty se stejným `prompt_hash`. Navazující `scripts/build_narrative_gold_set.py` vybírá
+`scripts/prepare_gold_narratives.py` podporuje varianty `gold-v1`, `gold-v2`,
+`gold-v3` a `base-v2` pro A/B na zlaté sadě; při opakovaném `--generate` znovu
+použije jen texty se stejným `prompt_hash`. Navazující `scripts/build_narrative_gold_set.py` vybírá
 deterministicky 16 kandidátů (vyvážené barvy, výsledky, fáze, PV a rozhodující
 momenty) s referenčním vektorem a prázdným lidským review template; výběr je
 schválený a vyřazuje předčasně ukončené partie (`Termination != Normal`, méně
@@ -247,7 +250,9 @@ rubrika, deterministická brána) a vydává lokální JSON report. Prompt `gold
 (`services/narrative_gold.py`) přidává k v2 pravidlům poznatky z rešerše
 šachové pedagogiky; `gold-v2` k němu doplňuje tvrdá pravidla z měření (zákaz
 řadicích tvrzení a připsané kauzality, přesná atribuce PV a druhu tahu, ACPL
-varování, dva ukotvené tahy). `scripts/prepare_gold_narratives.py` připraví
+varování, dva ukotvené tahy); `gold-v3` přidává pravidla pro čisté partie bez
+flagovaných tahů, povinné využití pozitivních faktů v „Co se povedlo“ a přesnou
+šablonu „Když …, tak …“. `scripts/prepare_gold_narratives.py` připraví
 requesty a explicitně přes `--generate` vygeneruje submission soubor pro
 harness. `scripts/render_narrative_review_pack.py` z lokálních artefaktů staví
 lidskou čtecí vrstvu se **plnými texty** všech variant, fact packem, gate a LLM

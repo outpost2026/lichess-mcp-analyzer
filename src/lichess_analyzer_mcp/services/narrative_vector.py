@@ -37,8 +37,32 @@ from lichess_analyzer_mcp.services.narrative_v2 import (
 )
 
 NARRATIVE_VECTOR_SCHEMA = "narrative_fact_vector"
-NARRATIVE_VECTOR_VERSION = "0.1"
+NARRATIVE_VECTOR_VERSION = "0.2"
 FACT_STATUSES = frozenset({"measured", "derived", "hypothesis"})
+_POSITIVE_PROFILE_KEYS = ("best", "good", "inaccuracy", "mistake", "blunder")
+
+
+def build_positive_profile(moves: Iterable[Mapping[str, Any]]) -> dict[str, int] | None:
+    """Count the player's analysed move classifications for positive coaching facts.
+
+    Input is the deterministic `analysis.moves` list (player's own moves only).
+    Returns None when no move carries a classification, so the fact pack stays
+    silent instead of printing zeros for an unanalysed game.
+    """
+    counts: Counter[str] = Counter()
+    for move in moves:
+        if not isinstance(move, Mapping):
+            continue
+        classification = move.get("classification")
+        if classification:
+            counts[str(classification)] += 1
+    total = sum(counts.values())
+    if not total:
+        return None
+    profile = {"total": total}
+    for key in _POSITIVE_PROFILE_KEYS:
+        profile[key] = counts.get(key, 0)
+    return profile
 
 
 def _add(
@@ -209,6 +233,29 @@ def build_narrative_vector_v2(
                     item["flagged"],
                     kind="phase_profile",
                     source=f"analysis.phase_stats.{key}.flagged",
+                    status="derived",
+                )
+
+    profile = meta.get("positive_profile")
+    if isinstance(profile, dict) and profile.get("total"):
+        _add(
+            facts,
+            "positive",
+            "total",
+            int(profile["total"]),
+            kind="move_profile",
+            source="analysis.moves[].classification",
+            status="derived",
+        )
+        for key in _POSITIVE_PROFILE_KEYS:
+            if profile.get(key) is not None:
+                _add(
+                    facts,
+                    "positive",
+                    key,
+                    int(profile[key]),
+                    kind="move_profile",
+                    source=f"analysis.moves[].classification={key}",
                     status="derived",
                 )
 
@@ -699,7 +746,10 @@ def build_narrative_vector_v2(
 
 
 def build_narrative_vector_from_report(
-    report: Mapping[str, Any], *, include_pv: bool = True
+    report: Mapping[str, Any],
+    *,
+    include_pv: bool = True,
+    positive_profile: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """Build the vector from a persisted compact 2.9 + detailed 1.2 report."""
     raw_compact = report.get("compact")
@@ -769,6 +819,8 @@ def build_narrative_vector_from_report(
         "pattern_hypotheses": pattern_hypotheses,
         "pattern_coverage": pattern_coverage,
     }
+    if positive_profile:
+        meta["positive_profile"] = positive_profile
     piece_reads = compact.get("piece_reads")
     if isinstance(piece_reads, dict):
         meta["piece_reads"] = piece_reads
@@ -840,6 +892,27 @@ def render_fact_pack_v2(vector: Mapping[str, Any]) -> str:
             phase_entries.append(f"{PHASE_CS.get(key, key)} ({', '.join(bits)})")
     if phase_entries:
         out.append("Profil fází: " + "; ".join(phase_entries) + ".")
+    clean_phases = [
+        str(PHASE_CS.get(key, key))
+        for key in ("opening", "middlegame", "endgame")
+        if groups.get(f"phase_profile.{key}", {}).get("flagged") == 0
+    ]
+    if clean_phases:
+        out.append("Fáze bez zaznamenané chyby: " + ", ".join(clean_phases) + ".")
+
+    move_profile = groups.get("positive", {})
+    if move_profile.get("total"):
+        profile_bits = [f"celkem {move_profile['total']}"]
+        for key, label in (
+            ("best", "nejlepších"),
+            ("good", "dobrých"),
+            ("inaccuracy", "nepřesností"),
+            ("mistake", "chyb"),
+            ("blunder", "hrubých chyb"),
+        ):
+            if move_profile.get(key):
+                profile_bits.append(f"{label} {move_profile[key]}")
+        out.append("Tvoje tahy: " + ", ".join(profile_bits) + ".")
 
     if groups.get("flags", {}).get("count") is not None:
         out.append(f"Flagované tahy celkem: {groups['flags']['count']}.")
@@ -941,9 +1014,9 @@ def render_fact_pack_v2(vector: Mapping[str, Any]) -> str:
 
     labels: list[str] = []
     for entity in [entity for entity in groups if entity.startswith("pattern_hypothesis.")]:
-        label = groups[entity].get("label")
-        if label and str(label) not in labels:
-            labels.append(str(label))
+        pattern_label = groups[entity].get("label")
+        if pattern_label and str(pattern_label) not in labels:
+            labels.append(str(pattern_label))
     if labels:
         out.append("Možné vzorce (hypotézy, ne potvrzené návyky): " + "; ".join(labels) + ".")
 

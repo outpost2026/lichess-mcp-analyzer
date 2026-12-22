@@ -3,7 +3,9 @@
 Lidská čtecí vrstva pro vývoj. Kanonickým zdrojem faktů zůstává deterministický
 výsledek analýzy; tento soubor jen spojuje verzované fact packy, plné texty narací,
 deterministický gate a volitelné LLM recenze. Nadpisy uvnitř narací jsou posunuté
-na úroveň `####`, text je jinak doslovný.
+na úroveň `####`, text je jinak doslovný. Fakta u partie jsou aktuální kandidátní
+fact pack v0.2 (`Tvoje tahy`, `Fáze bez zaznamenané chyby`); starší varianty vznikly
+před přidáním těchto řádků.
 
 Generováno: `python -X utf8 scripts/render_narrative_review_pack.py`
 
@@ -13,6 +15,7 @@ Generováno: `python -X utf8 scripts/render_narrative_review_pack.py`
 | gold-v1 · OpenCode Go / glm-5.3-flash (experiment) | glm-5.3-flash | 1377 | 15/16 | 346 / 1 / 0 | baseline: 4/16; deepseek-v4.1-flash: 10/16 |
 | gold-v1 · OpenRouter / openai/gpt-6-luna (výchozí model) | openai/gpt-6-luna | 787 | 14/16 | 134 / 0 / 0 | deepseek-v4.1-flash: 2/16 |
 | gold-v2 · OpenRouter / openai/gpt-6-luna | openai/gpt-6-luna | 764 | 15/16 | 145 / 0 / 0 | deepseek-v4.1-flash: 0/16 |
+| gold-v3 · OpenRouter / openai/gpt-6-luna (facts v0.2) | openai/gpt-6-luna | 767 | 16/16 | 201 / 0 / 0 | deepseek-v4.1-flash: 0/16 |
 | gold-v1 · OpenRouter / anthropic/claude-haiku-5.5 | anthropic/claude-haiku-5.5 | 1199 | 14/16 | 303 / 2 / 1 | n/a |
 
 ## Obsah
@@ -45,6 +48,8 @@ Generováno: `python -X utf8 scripts/render_narrative_review_pack.py`
 > Výsledek: 0-1. Hráč hraje za: černý. Výsledek pro hráče: VÝHRA (černý partii vyhrál). Zahájení: Petrov's Defense: Stafford Gambit. Tempo: 180+2.
 > Průměrná ztráta na tah: 23.8 (míra ztrát, ne známka).
 > Profil fází: zahájení (ACPL 23.6, tahů 10, chyb 2); střední hra (ACPL 24.7, tahů 3, chyb 0).
+> Fáze bez zaznamenané chyby: střední hra.
+> Tvoje tahy: celkem 13, nejlepších 8, dobrých 3, nepřesností 2.
 > Flagované tahy celkem: 2.
 > Zlomové tahy hráče (seřazeno podle dopadu na šanci na výhru):
 > - 3... Nc6, šance na výhru 45 % → 30 %, zahájení, nepřesnost, správně bylo d6. Pokračování nejlepšího tahu: 3... d6 4. Nf3
@@ -138,6 +143,26 @@ Když v zahájení zvažuješ tah jako 3... Nc6, tak se zeptej: „Je tu alterna
 
 ---
 
+### gold-v3 · OpenRouter / openai/gpt-6-luna (facts v0.2)
+
+Model `openai/gpt-6-luna` (OpenRouter) · prompt `gold-v3` · 723 znaků · deterministický gate: **PASS**
+
+- LLM recenze, deepseek-v4.1-flash (vs gold-v2/facts02): critical_error: **ne** · průměr 6 os: 4.83
+
+#### Co se stalo
+Vyhrál jsi černými; obě nepřesnosti vznikly v zahájení. Ve střední hře už chyba zaznamenána nebyla.
+
+#### Klíčový moment
+Po 3... Nc6 klesla šance na výhru z 45 % na 30 %. Fakta neuvádějí konkrétní motiv ani přesně to, co tah přehlédl; větev nejlepšího tahu byla 3... d6 4. Nf3, tedy alternativa, nikoli skutečný průběh partie.
+
+#### Co se povedlo
+Ve střední hře jsi odehrál 3 tahy bez zaznamenané chyby. V celé partii máš 8 nejlepších a 3 dobré tahy.
+
+#### Do další hry
+Když v zahájení vybíráš mezi pokračováním jako 3... Nc6 a 3... d6, tak si polož otázku: který tah analýza označuje za správný? Cvičení (10 minut): zakryj doporučení, vyber jeden z těchto tahů a ověř, že správně bylo 3... d6; pak přehraj 4. Nf3.
+
+---
+
 ### gold-v1 · OpenRouter / anthropic/claude-haiku-5.5
 
 Model `anthropic/claude-haiku-5.5` (OpenRouter) · prompt `gold-v1` · 1200 znaků · deterministický gate: **PASS**
@@ -166,6 +191,8 @@ Cvičení (10 minut): Sestav si Petrovovu obranu se Staffordovou variantou na š
 > Výsledek: 0-1. Hráč hraje za: černý. Výsledek pro hráče: VÝHRA (černý partii vyhrál). Zahájení: Nimzo-Larsen Attack: Indian Variation. Tempo: 180+2.
 > Průměrná ztráta na tah: 32.4 (míra ztrát, ne známka).
 > Profil fází: zahájení (ACPL 14.7, tahů 10, chyb 0); střední hra (ACPL 48.5, tahů 15, chyb 5); koncovka (ACPL 0.0, tahů 2, chyb 0).
+> Fáze bez zaznamenané chyby: zahájení, koncovka.
+> Tvoje tahy: celkem 27, nejlepších 18, dobrých 4, nepřesností 3, chyb 2.
 > Flagované tahy celkem: 5.
 > Zlomové tahy hráče (seřazeno podle dopadu na šanci na výhru):
 > - 12... Bd6, šance na výhru 50 % → 35 %, střední hra, nepřesnost, správně bylo b6. Pokračování nejlepšího tahu: 12... b6 13. Qd2
@@ -261,6 +288,26 @@ Když ve střední hře zvažuješ tah střelcem, tak se zeptej: který z kandid
 
 ---
 
+### gold-v3 · OpenRouter / openai/gpt-6-luna (facts v0.2)
+
+Model `openai/gpt-6-luna` (OpenRouter) · prompt `gold-v3` · 739 znaků · deterministický gate: **PASS**
+
+- LLM recenze, deepseek-v4.1-flash (vs gold-v2/facts02): critical_error: **ne** · průměr 6 os: 4.83
+
+#### Co se stalo
+Partii jsi jako černý vyhrál. Všech 5 flagovaných tahů připadlo na střední hru.
+
+#### Klíčový moment
+U 12... Bd6 klesla šance na výhru z 50 % na 35 %; správně bylo b6. Větev nejlepšího tahu pokračuje 12... b6 13. Qd2. Fakta neuvádějí konkrétní mechanismus, proč byl zahraný tah slabší, takže ho nelze bezpečně pojmenovat.
+
+#### Co se povedlo
+V zahájení ani koncovce nebyla zaznamenána chyba; koncovka byla označena jako nejpevnější fáze. Zahrál jsi 18 nejlepších a 4 dobré tahy.
+
+#### Do další hry
+Když analýza nabízí správnou alternativu k tvému tahu, tak si polož otázku: co ukazuje její pokračování? Cvičení (10 minut): bez motoru porovnej v klíčové pozici zahraný tah se správnou alternativou a ověř se podle uvedené varianty.
+
+---
+
 ### gold-v1 · OpenRouter / anthropic/claude-haiku-5.5
 
 Model `anthropic/claude-haiku-5.5` (OpenRouter) · prompt `gold-v1` · 1086 znaků · deterministický gate: **PASS**
@@ -288,6 +335,7 @@ Když je v pozici tah, který vypadá taktický nebo jako automatické braní, t
 > Výsledek: 1-0. Hráč hraje za: černý. Výsledek pro hráče: PROHRA (černý partii prohrál). Zahájení: Vienna Game. Tempo: 180+2.
 > ACPL je zkreslená matovou odchylkou; nehodnoť podle ní úroveň hry.
 > Profil fází: zahájení (ACPL 1020.3, tahů 10, chyb 5).
+> Tvoje tahy: celkem 10, nejlepších 5, nepřesností 3, hrubých chyb 2.
 > Flagované tahy celkem: 5.
 > Zlomové tahy hráče (seřazeno podle dopadu na šanci na výhru):
 > - 3... Nc6, šance na výhru 50 % → 40 %, zahájení, nepřesnost, správně bylo Nf6, zahraný tah byl až 3. nejlepší. Pokračování nejlepšího tahu: 3... Nf6 4. Nge2 4... Nxe4 5. Nxe4 5... d5. Po zahrání: 4. Nd5 4... Nf6 5. Nf3 5... O-O
@@ -388,6 +436,26 @@ Když zvažuješ braní, tak se zeptej: „Je v této pozici k dispozici lepší
 
 ---
 
+### gold-v3 · OpenRouter / openai/gpt-6-luna (facts v0.2)
+
+Model `openai/gpt-6-luna` (OpenRouter) · prompt `gold-v3` · 759 znaků · deterministický gate: **PASS**
+
+- LLM recenze, deepseek-v4.1-flash (vs gold-v2/facts02): critical_error: **ne** · průměr 6 os: 4.33
+
+#### Co se stalo
+Partii jsi jako černý prohrál. Chyby se objevily v zahájení; po 3... Nc6 šance na výhru klesla z 50 % na 40 %, přičemž správně bylo Nf6.
+
+#### Klíčový moment
+Po 6... Nxe4 správně bylo Bxf2+; podle faktů se tu uplatňuje motiv braní. Motorová větev, nikoli skutečný průběh partie: 6... Bxf2+ 7. Ke2 7... Nxd5 8. Qxd8+ 8... Nxd8. Tah 9... Nd6 vedl do matu, správně bylo Nd4; mechanismus této hrozby fakta neuvádějí.
+
+#### Co se povedlo
+Z tvých tahů bylo pět nejlepších. To je konkrétní důkaz, že jsi v partii našel i přesná rozhodnutí.
+
+#### Do další hry
+Když zvažuješ braní, tak si polož otázku: je tu také taktický tah jako Bxf2+? Cvičení (10 minut): v pozici před 6... Nxe4 najdi Bxf2+ a porovnej svůj výpočet s uvedeným pokračováním nejlepšího tahu.
+
+---
+
 ### gold-v1 · OpenRouter / anthropic/claude-haiku-5.5
 
 Model `anthropic/claude-haiku-5.5` (OpenRouter) · prompt `gold-v1` · 1200 znaků · deterministický gate: **PASS**
@@ -416,6 +484,7 @@ Cvičení (10 minut): Vrať se k pozici po 5... a u každého braní napiš, zda
 > Výsledek: 1-0. Hráč hraje za: černý. Výsledek pro hráče: PROHRA (černý partii prohrál). Zahájení: King's Gambit Declined: Falkbeer Countergambit, Charousek Gambit Accepted. Tempo: 180+2.
 > ACPL je zkreslená matovou odchylkou; nehodnoť podle ní úroveň hry.
 > Profil fází: zahájení (ACPL 16.8, tahů 10, chyb 2); střední hra (ACPL 958.7, tahů 10, chyb 2).
+> Tvoje tahy: celkem 20, nejlepších 14, dobrých 2, nepřesností 2, chyb 1, hrubých chyb 1.
 > Flagované tahy celkem: 4.
 > Zlomové tahy hráče (seřazeno podle dopadu na šanci na výhru):
 > - 3... e4, šance na výhru 55 % → 45 %, zahájení, nepřesnost, správně bylo exf4. Pokračování nejlepšího tahu: 3... exf4 4. Nf3 4... Nf6 5. Bb5+ 5... c6
@@ -515,6 +584,26 @@ Když v zahájení zvažuješ e4 místo exf4, tak se zeptej: Je exf4 správná v
 
 ---
 
+### gold-v3 · OpenRouter / openai/gpt-6-luna (facts v0.2)
+
+Model `openai/gpt-6-luna` (OpenRouter) · prompt `gold-v3` · 614 znaků · deterministický gate: **PASS**
+
+- LLM recenze, deepseek-v4.1-flash (vs gold-v2/facts02): critical_error: **ne** · průměr 6 os: 4.50
+
+#### Co se stalo
+Prohrál jsi černými. V zahájení byla nepřesnost 3... e4; správně bylo exf4.
+
+#### Klíčový moment
+Rozhodující tah 20... Kf8 vede do matu, správně bylo Kg7. Přesný mechanismus matu ve faktech není, proto ho nedovozuji.
+
+#### Co se povedlo
+V partii máš zaznamenáno 14 nejlepších a 2 dobré tahy. I vedle nepřesných rozhodnutí se tedy objevily konkrétní přesné volby.
+
+#### Do další hry
+Když v rozhodující pozici vybíráš královský tah, tak se zeptej: „Která volba nevede do matu?“ Cvičení (10 minut): přehraj pozici před 20... Kf8, porovnej Kf8 s Kg7 a ověř podle faktů, že Kf8 vede do matu a správně bylo Kg7.
+
+---
+
 ### gold-v1 · OpenRouter / anthropic/claude-haiku-5.5
 
 Model `anthropic/claude-haiku-5.5` (OpenRouter) · prompt `gold-v1` · 1390 znaků · deterministický gate: **FAIL (hard_validator_violation; claim_moves)**
@@ -544,6 +633,8 @@ Cvičení (10 minut): Nastav pozici po 3. Nf3 a zahraj proti stejnému soupeři 
 > Výsledek: 0-1. Hráč hraje za: černý. Výsledek pro hráče: VÝHRA (černý partii vyhrál). Zahájení: Indian Defense: Accelerated London System. Tempo: 600+0.
 > Průměrná ztráta na tah: 8.8 (míra ztrát, ne známka).
 > Profil fází: zahájení (ACPL 10.9, tahů 10, chyb 0); střední hra (ACPL 6.9, tahů 11, chyb 0).
+> Fáze bez zaznamenané chyby: zahájení, střední hra.
+> Tvoje tahy: celkem 21, nejlepších 17, dobrých 4.
 > Nejpevnější fáze: střední hra.
 
 ### base-v2 · OpenCode Go / glm-5.3-flash (produkční prompt)
@@ -630,6 +721,27 @@ Když rozebíráš partii bez úplného zápisu, tak nejdřív ověř tahy proti
 
 ---
 
+### gold-v3 · OpenRouter / openai/gpt-6-luna (facts v0.2)
+
+Model `openai/gpt-6-luna` (OpenRouter) · prompt `gold-v3` · 657 znaků · deterministický gate: **PASS**
+
+- LLM recenze, deepseek-v4.1-flash (vs gold-v2/facts02): critical_error: **ne** · průměr 6 os: 4.33
+
+#### Co se stalo
+Vyhrál jsi černými. Zahájení mělo 10 tahů bez chyby a ve střední hře jsi odehrál 11 tahů, také bez zaznamenané chyby.
+
+#### Klíčový moment
+Žádný flagovaný ani zlomový tah nebyl zaznamenán, takže z podkladů nelze určit konkrétní rozhodnutí ani jeho motiv.
+
+#### Co se povedlo
+Z celkem 21 tahů bylo 17 nejlepších a 4 dobré. Nejpevnější fází byla střední hra; zvládl jsi ji bez zaznamenané chyby.
+
+#### Do další hry
+Když po partii přehráváš zahájení, tak se u každého tahu zeptej: co změnil soupeřův poslední tah?  
+Cvičení (10 minut): bez enginu přehraj partii, rozděl tahy na zahájení a střední hru a ověř, že v obou fázích nebyla zaznamenána chyba.
+
+---
+
 ### gold-v1 · OpenRouter / anthropic/claude-haiku-5.5
 
 Model `anthropic/claude-haiku-5.5` (OpenRouter) · prompt `gold-v1` · 965 znaků · deterministický gate: **PASS**
@@ -657,6 +769,8 @@ Když se v zahájení rozhoduješ mezi dvěma rozvojovými tahy, tak před zahr�
 > Výsledek: 1-0. Hráč hraje za: bílý. Výsledek pro hráče: VÝHRA (bílý partii vyhrál). Zahájení: Rat Defense: Small Center Defense. Tempo: 180+2.
 > ACPL je zkreslená matovou odchylkou; nehodnoť podle ní úroveň hry.
 > Profil fází: zahájení (ACPL 9.8, tahů 10, chyb 0); střední hra (ACPL 59.0, tahů 15, chyb 8); koncovka (ACPL 764.0, tahů 12, chyb 2).
+> Fáze bez zaznamenané chyby: zahájení.
+> Tvoje tahy: celkem 37, nejlepších 21, dobrých 6, nepřesností 7, chyb 2, hrubých chyb 1.
 > Flagované tahy celkem: 10.
 > Zlomové tahy hráče (seřazeno podle dopadu na šanci na výhru):
 > - 13. d5, šance na výhru 90 % → 80 %, střední hra, chyba, správně bylo Bxh7, zahraný tah byl až 2. nejlepší. Pokračování nejlepšího tahu: 13. Bxh7 13... Rxh7 14. d5 14... exd5 15. cxd5. Po zahrání: 13... b5 14. cxb5 14... Nxe5 15. Nxe5
@@ -751,6 +865,26 @@ Když zvažuješ pěšcový tah a připadá v úvahu také tah figurou, tak poro
 
 ---
 
+### gold-v3 · OpenRouter / openai/gpt-6-luna (facts v0.2)
+
+Model `openai/gpt-6-luna` (OpenRouter) · prompt `gold-v3` · 882 znaků · deterministický gate: **PASS**
+
+- LLM recenze, deepseek-v4.1-flash (vs gold-v2/facts02): critical_error: **ne** · průměr 6 os: 4.67
+
+#### Co se stalo
+Partii jsi vyhrál. Chyb bylo 8 ve střední hře a 2 v koncovce; zahájení proběhlo bez zaznamenané chyby. ACPL nehodnotím, protože jej zkresluje matová odchylka.
+
+#### Klíčový moment
+U 13. d5 byla správná volba Bxh7; pokračování nejlepšího tahu je 13. Bxh7 13... Rxh7 14. d5 14... exd5 15. cxd5. U 19. f4 bylo správně Ng3; pokračování nejlepšího tahu je 19. Ng3 19... f6 20. Kg1 20... Kf8 21. Bg6. Konkrétní motiv, který vysvětluje, co jsi přehlédl, fakta neuvádějí.
+
+#### Co se povedlo
+Z tvých 37 tahů bylo 21 nejlepších a 6 dobrých. To jsou konkrétní povedená rozhodnutí, i když přehled neuvádí jejich čísla.
+
+#### Do další hry
+Když zvažuješ pěšcový tah podobný 13. d5 nebo 19. f4, tak se zeptej: porovnal jsem ho s uvedenou správnou alternativou? Cvičení (10 minut): zakryj si Bxh7 a Ng3, vybav si správné tahy pro obě rozhodnutí a ověř je proti pokračováním uvedeným výše.
+
+---
+
 ### gold-v1 · OpenRouter / anthropic/claude-haiku-5.5
 
 Model `anthropic/claude-haiku-5.5` (OpenRouter) · prompt `gold-v1` · 1300 znaků · deterministický gate: **PASS**
@@ -780,6 +914,7 @@ Cvičení (10 minut): Nastav pozici před 13. d5 a u obou kandidátů 13. Bxh7 a
 > Výsledek: 1/2-1/2. Hráč hraje za: bílý. Výsledek pro hráče: REMÍZA (partie skončila remízou). Zahájení: Ruy Lopez: Classical Variation. Tempo: 180+2.
 > Průměrná ztráta na tah: 48.9 (míra ztrát, ne známka).
 > Profil fází: zahájení (ACPL 25.4, tahů 10, chyb 2); střední hra (ACPL 23.1, tahů 15, chyb 3); koncovka (ACPL 70.4, tahů 29, chyb 8).
+> Tvoje tahy: celkem 54, nejlepších 34, dobrých 7, nepřesností 6, chyb 4, hrubých chyb 3.
 > Flagované tahy celkem: 13.
 > Zlomové tahy hráče (seřazeno podle dopadu na šanci na výhru):
 > - 4. d4, šance na výhru 60 % → 30 %, zahájení, chyba, správně bylo c3. Pokračování nejlepšího tahu: 4. c3 4... Nge7 5. O-O 5... d5 6. Nxe5
@@ -878,6 +1013,26 @@ Když v koncovce zvažuješ tah králem nebo pěšcem místo braní, tak se zept
 
 ---
 
+### gold-v3 · OpenRouter / openai/gpt-6-luna (facts v0.2)
+
+Model `openai/gpt-6-luna` (OpenRouter) · prompt `gold-v3` · 770 znaků · deterministický gate: **PASS**
+
+- LLM recenze, deepseek-v4.1-flash (vs gold-v2/facts02): critical_error: **ne** · průměr 6 os: 5.00
+
+#### Co se stalo
+Partie skončila remízou. Chyb se objevilo ve všech fázích: 2 v zahájení, 3 ve střední hře a 8 v koncovce.
+
+#### Klíčový moment
+V koncovce bylo po 33. b4 správně dxc6; fakta neuvádějí konkrétní motiv, takže nelze bezpečně říct, co přesně jsi přehlédl. Nejlepší pokračování bylo 33. dxc6 33... bxc6 34. b4 34... Ke7 35. b5 — jde o motorovou větev, ne průběh partie. Po zahraném tahu následovalo 33... c5.
+
+#### Co se povedlo
+Našel jsi 34 nejlepších a 7 dobrých tahů. Střední hra byla podle profilu nejpevnější fází.
+
+#### Do další hry
+Když v koncovce zvažuješ pěšcový tah jako 33. b4, tak ověř, zda máš k dispozici braní dxc6. Cvičení (10 minut): bez motoru porovnej 33. b4 s 33. dxc6 a ověř správnou volbu podle větve 33. dxc6 33... bxc6 34. b4 34... Ke7 35. b5.
+
+---
+
 ### gold-v1 · OpenRouter / anthropic/claude-haiku-5.5
 
 Model `anthropic/claude-haiku-5.5` (OpenRouter) · prompt `gold-v1` · 1167 znaků · deterministický gate: **PASS**
@@ -905,6 +1060,7 @@ Hypotéza z jedné partie: tunelové vidění, tedy soustředění na jeden plá
 > Výsledek: 0-1. Hráč hraje za: bílý. Výsledek pro hráče: PROHRA (bílý partii prohrál). Zahájení: Sicilian Defense: Closed. Tempo: 180+2.
 > Průměrná ztráta na tah: 42.6 (míra ztrát, ne známka).
 > Profil fází: zahájení (ACPL 39.3, tahů 10, chyb 4); střední hra (ACPL 46.0, tahů 10, chyb 4).
+> Tvoje tahy: celkem 20, nejlepších 12, nepřesností 6, chyb 2.
 > Flagované tahy celkem: 8.
 > Zlomové tahy hráče (seřazeno podle dopadu na šanci na výhru):
 > - 5. e5, šance na výhru 55 % → 45 %, zahájení, nepřesnost, správně bylo a4. Pokračování nejlepšího tahu: 5. a4 5... Nc6 6. g3 6... d6 7. Bg2
@@ -1000,6 +1156,26 @@ Když v zahájení zvažuješ tichý tah, tak se zeptej: jakou soupeřovu hrozbu
 
 ---
 
+### gold-v3 · OpenRouter / openai/gpt-6-luna (facts v0.2)
+
+Model `openai/gpt-6-luna` (OpenRouter) · prompt `gold-v3` · 789 znaků · deterministický gate: **PASS**
+
+- LLM recenze, deepseek-v4.1-flash (vs gold-v2/facts02): critical_error: **ne** · průměr 6 os: 5.00
+
+#### Co se stalo
+Partii jsi bílými prohrál. Chyby se rozdělily mezi zahájení a střední hru; v každé fázi jsou zaznamenány 4.
+
+#### Klíčový moment
+U tahu 10. Ne2 fakta neuvádějí konkrétní mechanismus ani hrozbu, kterou jsi přehlédl. Správně bylo 10. Nxb5; motorové pokračování nejlepšího tahu je 10. Nxb5 10... Qd8 11. c3 11... Bd7 12. Nbd4, nejde však o průběh partie.
+
+#### Co se povedlo
+Z tvých 20 tahů bylo 12 označeno jako nejlepších. To je konkrétní pozitivní výsledek partie, přestože se chyby objevily v obou fázích.
+
+#### Do další hry
+Když zvažuješ tichý tah, tak si polož otázku, zda soupeřova hrozba nevyžaduje jinou odpověď; jde o hypotézu z této partie, ne potvrzený návyk. Cvičení (10 minut): zpaměti si sestav motorové pokračování po 10. Nxb5 a hned ho porovnej s uvedenou variantou.
+
+---
+
 ### gold-v1 · OpenRouter / anthropic/claude-haiku-5.5
 
 Model `anthropic/claude-haiku-5.5` (OpenRouter) · prompt `gold-v1` · 1218 znaků · deterministický gate: **FAIL (claim_numbers)**
@@ -1027,6 +1203,8 @@ Když soupeř zahraje tichý tah a ty chceš pokračovat ve svém plánu, tak p�
 > Výsledek: 1-0. Hráč hraje za: bílý. Výsledek pro hráče: VÝHRA (bílý partii vyhrál). Zahájení: Ruy Lopez: Morphy Defense, Modern Steinitz Defense. Tempo: 180+2.
 > Průměrná ztráta na tah: 5.1 (míra ztrát, ne známka).
 > Profil fází: zahájení (ACPL 4.4, tahů 10, chyb 0); střední hra (ACPL 6.6, tahů 5, chyb 0).
+> Fáze bez zaznamenané chyby: zahájení, střední hra.
+> Tvoje tahy: celkem 15, nejlepších 13, dobrých 2.
 > Nejpevnější fáze: zahájení.
 
 ### base-v2 · OpenCode Go / glm-5.3-flash (produkční prompt)
@@ -1115,6 +1293,27 @@ Když po partii hledáš, co rozhodlo, tak nejprve ověř, že máš úplný zá
 
 ---
 
+### gold-v3 · OpenRouter / openai/gpt-6-luna (facts v0.2)
+
+Model `openai/gpt-6-luna` (OpenRouter) · prompt `gold-v3` · 710 znaků · deterministický gate: **PASS**
+
+- LLM recenze, deepseek-v4.1-flash (vs gold-v2/facts02): critical_error: **ne** · průměr 6 os: 4.83
+
+#### Co se stalo
+Vyhrál jsi bílými v Ruy Lopez: Morphy Defense, Modern Steinitz Defense. Hodnocení pokrývá zahájení a střední hru.
+
+#### Klíčový moment
+Žádný flagovaný ani zlomový tah nebyl zaznamenán. V dodaných faktech nejsou konkrétní tahy, takže nelze určit přehlédnutí ani citovat průběh partie.
+
+#### Co se povedlo
+V zahájení i střední hře nebyla zaznamenána chyba. Z tvých tahů bylo 13 nejlepších a 2 dobré; bez zápisu partie ale nelze ukázat konkrétní příklady.
+
+#### Do další hry
+Když soupeř zahraje tah v zahájení nebo střední hře, tak se zeptej: „Co jeho poslední tah napadá?“  
+Cvičení (10 minut): bez enginu projdi svůj zápis partie po tazích soupeře a u každého napiš, co napadá; ověř to přímo na pozici.
+
+---
+
 ### gold-v1 · OpenRouter / anthropic/claude-haiku-5.5
 
 Model `anthropic/claude-haiku-5.5` (OpenRouter) · prompt `gold-v1` · 1277 znaků · deterministický gate: **PASS**
@@ -1143,6 +1342,7 @@ Cvičení (10 minut): z této partie si po 10. tahu zastav záznam, zahraj 5 tah
 > Výsledek: 1-0. Hráč hraje za: bílý. Výsledek pro hráče: VÝHRA (bílý partii vyhrál). Zahájení: Ware Defense. Tempo: 600+0.
 > ACPL je zkreslená matovou odchylkou; nehodnoť podle ní úroveň hry.
 > Profil fází: zahájení (ACPL 80.2, tahů 10, chyb 3); střední hra (ACPL 635.1, tahů 15, chyb 5); koncovka (ACPL 2093.6, tahů 13, chyb 4).
+> Tvoje tahy: celkem 38, nejlepších 22, dobrých 4, nepřesností 6, chyb 1, hrubých chyb 5.
 > Flagované tahy celkem: 12.
 > Zlomové tahy hráče (seřazeno podle dopadu na šanci na výhru):
 > - 7. Bb5+, šance na výhru 90 % → 80 %, zahájení, nepřesnost, správně bylo Ne5, zahraný tah byl až 2. nejlepší, motiv: šach. Pokračování nejlepšího tahu: 7. Ne5 7... e6 8. Bb5+ 8... Ke7 9. c4. Po zahrání: 7... Bd7 8. Bxd7+ 8... Qxd7 9. Ne5
@@ -1239,6 +1439,26 @@ Když zvažuješ šach jako v klíčovém momentu, tak ověř, zda mezi kandidá
 
 ---
 
+### gold-v3 · OpenRouter / openai/gpt-6-luna (facts v0.2)
+
+Model `openai/gpt-6-luna` (OpenRouter) · prompt `gold-v3` · 898 znaků · deterministický gate: **PASS**
+
+- LLM recenze, deepseek-v4.1-flash (vs gold-v2/facts02): critical_error: **ne** · průměr 6 os: 4.67
+
+#### Co se stalo
+Vyhrál jsi; chyby se objevily ve všech fázích: 3 v zahájení, 5 ve střední hře a 4 v koncovce. Nejvíc jich připadlo na střední hru, ale bez rozboru konkrétních tahů z té fáze nelze určit jejich společnou příčinu.
+
+#### Klíčový moment
+V tahu 7. Bb5+ jsi zvolil šach, ale správně bylo Ne5. Konkrétně přehlédnutý bod fakta neuvádějí; pojmenovaný motiv je šach. Pokračování nejlepšího tahu bylo 7. Ne5 7... e6 8. Bb5+ 8... Ke7 9. c4 — jde o větev analýzy, ne o průběh partie.
+
+#### Co se povedlo
+22 tvých tahů bylo označeno jako nejlepších a 4 jako dobré. To je doložený pozitivní výsledek; ACPL kvůli matové odchylce k hodnocení výkonu nepoužívám.
+
+#### Do další hry
+Když zvažuješ šach jako 7. Bb5+, tak ověř, zda kandidát Ne5 není přesnější. Cvičení (10 minut): bez motoru porovnej 7. Bb5+ s větví nejlepšího tahu 7. Ne5 7... e6 8. Bb5+ 8... Ke7 9. c4 a správnost ověř podle uvedené varianty.
+
+---
+
 ### gold-v1 · OpenRouter / anthropic/claude-haiku-5.5
 
 Model `anthropic/claude-haiku-5.5` (OpenRouter) · prompt `gold-v1` · 1013 znaků · deterministický gate: **PASS**
@@ -1272,6 +1492,7 @@ Cvičení (10 minut): Vezmi tahy 7. Bb5+ a 7. Ne5 z této partie, u každého na
 > Výsledek: 0-1. Hráč hraje za: bílý. Výsledek pro hráče: PROHRA (bílý partii prohrál). Zahájení: King's Gambit Declined: Queen's Knight Defense. Tempo: 180+2.
 > ACPL je zkreslená matovou odchylkou; nehodnoť podle ní úroveň hry.
 > Profil fází: zahájení (ACPL 54.3, tahů 10, chyb 4); střední hra (ACPL 40.1, tahů 15, chyb 4); koncovka (ACPL 1138.3, tahů 9, chyb 2).
+> Tvoje tahy: celkem 34, nejlepších 16, dobrých 8, nepřesností 6, chyb 2, hrubých chyb 2.
 > Flagované tahy celkem: 10.
 > Zlomové tahy hráče (seřazeno podle dopadu na šanci na výhru):
 > - 9. Nf1, šance na výhru 50 % → 25 %, zahájení, chyba, správně bylo Qe2. Pokračování nejlepšího tahu: 9. Qe2 9... b5 10. Ba2 10... Bb7 11. c3
@@ -1370,6 +1591,26 @@ Když se nabízí braní cenné figury, tak si polož otázku: Existuje v této 
 
 ---
 
+### gold-v3 · OpenRouter / openai/gpt-6-luna (facts v0.2)
+
+Model `openai/gpt-6-luna` (OpenRouter) · prompt `gold-v3` · 811 znaků · deterministický gate: **PASS**
+
+- LLM recenze, deepseek-v4.1-flash (vs gold-v2/facts02): critical_error: **ne** · průměr 6 os: 4.33
+
+#### Co se stalo
+Jako bílý jsi partii prohrál. Chyby se objevily ve všech fázích: 4 v zahájení, 4 ve střední hře a 2 v koncovce.
+
+#### Klíčový moment
+V zahájení zahrané 9. Nf1 místo správného Qe2 změnilo šanci na výhru z 50 % na 25 %. V koncovce po 32. bxc3 byla správná volba Qa7; uvedeným motivem bylo braní cenné figury. Tady se rozhodnutí pro braní odchýlilo od tahu označeného jako správný.
+
+#### Co se povedlo
+Záznam uvádí 16 nejlepších a 8 dobrých tahů. Střední hra byla označena jako nejpevnější fáze, přestože v ní byly zaznamenány 4 chyby.
+
+#### Do další hry
+Když tě láká braní cenné figury, tak si polož otázku: je braní lepší než kandidátní tah, jako bylo Qa7 po 32. bxc3? Cvičení (10 minut): Vrať se k rozhodnutí po 32. bxc3, porovnej tento tah s Qa7 a ověř odpověď podle uvedeného správného tahu a motivu.
+
+---
+
 ### gold-v1 · OpenRouter / anthropic/claude-haiku-5.5
 
 Model `anthropic/claude-haiku-5.5` (OpenRouter) · prompt `gold-v1` · 1378 znaků · deterministický gate: **PASS**
@@ -1403,6 +1644,7 @@ Cvičení (10 minut): Od tahu 31. Nc3 si rozehraj pozici a u každého tahu zapi
 > Výsledek: 1-0. Hráč hraje za: černý. Výsledek pro hráče: PROHRA (černý partii prohrál). Zahájení: Van Geet Opening. Tempo: 180+2.
 > ACPL je zkreslená matovou odchylkou; nehodnoť podle ní úroveň hry.
 > Profil fází: zahájení (ACPL 46.0, tahů 10, chyb 5); střední hra (ACPL 738.6, tahů 13, chyb 4).
+> Tvoje tahy: celkem 23, nejlepších 11, dobrých 3, nepřesností 8, hrubých chyb 1.
 > Flagované tahy celkem: 9.
 > Zlomové tahy hráče (seřazeno podle dopadu na šanci na výhru):
 > - 7... h6, šance na výhru 30 % → 20 %, zahájení, nepřesnost, správně bylo d6. Pokračování nejlepšího tahu: 7... d6 8. Ne4 8... dxe5 9. Nxe5 9... Nxe5
@@ -1501,6 +1743,26 @@ Když v zahájení zvažuješ 7... h6 nebo 8... Nd5, ověř si otázkou: „Bylo
 
 ---
 
+### gold-v3 · OpenRouter / openai/gpt-6-luna (facts v0.2)
+
+Model `openai/gpt-6-luna` (OpenRouter) · prompt `gold-v3` · 761 znaků · deterministický gate: **PASS**
+
+- LLM recenze, deepseek-v4.1-flash (vs gold-v2/facts02): critical_error: **ne** · průměr 6 os: 4.83
+
+#### Co se stalo
+Prohrál jsi jako černý. Chyby se rozdělily mezi zahájení (5) a střední hru (4); ACPL zkresluje matová odchylka, proto z něj výkon nehodnotím. V zahájení se stejná oprava objevila u 7... h6 i 8... Nd5: správně bylo d6.
+
+#### Klíčový moment
+Rozhodující byl 20... Bxf3: tah vedl do matu a správně bylo Na5. Fakta neuvádějí mechanismus matu, takže nelze bezpečně říct, co přesně jsi přehlédl.
+
+#### Co se povedlo
+Z celkem 23 tahů bylo 11 nejlepších a 3 dobré. Fakta neuvádějí jejich zápis, proto konkrétní povedený tah nepřipisuji.
+
+#### Do další hry
+Když zvažuješ braní v rozhodující pozici, tak se zeptej: „Jaká je ověřená alternativa?“ Cvičení (10 minut): v partii si znovu projdi rozhodnutí o braní, zapiš svou volbu a ověř ji podle uvedené opravy Na5.
+
+---
+
 ### gold-v1 · OpenRouter / anthropic/claude-haiku-5.5
 
 Model `anthropic/claude-haiku-5.5` (OpenRouter) · prompt `gold-v1` · 1372 znaků · deterministický gate: **PASS**
@@ -1528,6 +1790,8 @@ Když soupeř v zahájení nabídne výměnu nebo tě přiměje k rozhodnutí me
 > Výsledek: 0-1. Hráč hraje za: černý. Výsledek pro hráče: VÝHRA (černý partii vyhrál). Zahájení: King's Gambit Declined: Falkbeer Countergambit. Tempo: 180+2.
 > Průměrná ztráta na tah: 14.9 (míra ztrát, ne známka).
 > Profil fází: zahájení (ACPL 16.6, tahů 10, chyb 1); střední hra (ACPL 6.5, tahů 2, chyb 0).
+> Fáze bez zaznamenané chyby: střední hra.
+> Tvoje tahy: celkem 12, nejlepších 10, dobrých 1, nepřesností 1.
 > Flagované tahy celkem: 1.
 > Zlomové tahy hráče (seřazeno podle dopadu na šanci na výhru):
 > - 3... Nf6, šance na výhru 60 % → 40 %, zahájení, nepřesnost, správně bylo dxe4. Pokračování nejlepšího tahu: 3... dxe4 4. Nc3 4... Nc6 5. Nxe4 5... Nf6
@@ -1623,6 +1887,26 @@ Když v této zahajovací pozici volíš mezi tahem jezdce a braním pěšcem, t
 
 ---
 
+### gold-v3 · OpenRouter / openai/gpt-6-luna (facts v0.2)
+
+Model `openai/gpt-6-luna` (OpenRouter) · prompt `gold-v3` · 829 znaků · deterministický gate: **PASS**
+
+- LLM recenze, deepseek-v4.1-flash (vs gold-v2/facts02): critical_error: **ne** · průměr 6 os: 4.67
+
+#### Co se stalo
+V zahájení King's Gambit Declined: Falkbeer Countergambit jsi jako černý vyhrál. Jediná nepřesnost přišla v zahájení; střední hra proběhla bez zaznamenané chyby.
+
+#### Klíčový moment
+Po 3... Nf6 klesla šance na výhru z 60 % na 40 %; správně bylo 3... dxe4. Fakta neuvádějí konkrétní taktický mechanismus, takže nelze určit, co přesně jsi přehlédl. Alternativní větev po správném tahu pokračuje 4. Nc3 4... Nc6 5. Nxe4 5... Nf6; nejde o skutečný průběh partie.
+
+#### Co se povedlo
+Z tvých tahů bylo 10 nejlepších a jeden dobrý. Ve střední hře jsi odehrál oba tahy bez zaznamenané chyby.
+
+#### Do další hry
+Když v této pozici zvažuješ 3... Nf6, tak se zeptej: „Co ukazuje pokračování po 3... dxe4?“ Cvičení (10 minut): Přehraj uvedenou alternativní větev po 3... dxe4 a bez motoru ověř, že každý tah navazuje na předchozí.
+
+---
+
 ### gold-v1 · OpenRouter / anthropic/claude-haiku-5.5
 
 Model `anthropic/claude-haiku-5.5` (OpenRouter) · prompt `gold-v1` · 1290 znaků · deterministický gate: **PASS**
@@ -1658,6 +1942,7 @@ Jde zatím jen o jeden tah z jedné partie, takže to není potvrzený návyk.
 > Výsledek: 1-0. Hráč hraje za: černý. Výsledek pro hráče: PROHRA (černý partii prohrál). Zahájení: Indian Defense: Accelerated London System. Tempo: 180+2.
 > ACPL je zkreslená matovou odchylkou; nehodnoť podle ní úroveň hry.
 > Profil fází: zahájení (ACPL 52.1, tahů 10, chyb 3); střední hra (ACPL 26.7, tahů 15, chyb 4); koncovka (ACPL 1009.0, tahů 10, chyb 4).
+> Tvoje tahy: celkem 35, nejlepších 18, dobrých 6, nepřesností 6, chyb 3, hrubých chyb 2.
 > Flagované tahy celkem: 11.
 > Zlomové tahy hráče (seřazeno podle dopadu na šanci na výhru):
 > - 3... Nc6, šance na výhru 55 % → 35 %, zahájení, chyba, správně bylo cxd4. Pokračování nejlepšího tahu: 3... cxd4
@@ -1757,6 +2042,26 @@ Když v koncovce zvažuješ pěšcový tah, tak si ověř: „Je c4 lepší volb
 
 ---
 
+### gold-v3 · OpenRouter / openai/gpt-6-luna (facts v0.2)
+
+Model `openai/gpt-6-luna` (OpenRouter) · prompt `gold-v3` · 819 znaků · deterministický gate: **PASS**
+
+- LLM recenze, deepseek-v4.1-flash (vs gold-v2/facts02): critical_error: **ne** · průměr 6 os: 4.67
+
+#### Co se stalo
+Prohrál jsi; chyby se rozdělily mezi zahájení (3), střední hru (4) a koncovku (4). Hodnocení výkonu neopírám o průměrné ztráty, protože je zkresluje matová odchylka.
+
+#### Klíčový moment
+V koncovce bylo po 29... e4 správně 29... c4; po 30... f5 bylo správně 30... c4. Fakta neuvádějí motiv ani důvod těchto voleb, takže jejich příčinu nelze určit. Větev po nejlepší volbě je hypotetická, ne průběh partie: 30... c4 31. Kg1 31... Qe6 32. Rxc4 32... Qxc4.
+
+#### Co se povedlo
+Z tvých 35 tahů bylo 18 nejlepších a 6 dobrých. Podle profilu byla střední hra nejpevnější fází.
+
+#### Do další hry
+Když v koncovce vybíráš pěšcový tah, tak se zeptej: je c4 v téhle pozici lepší než můj kandidát? Cvičení (10 minut): bez motoru projdi obě zmíněné koncovkové pozice, zapiš svůj kandidát a ověř ho proti správnému tahu c4.
+
+---
+
 ### gold-v1 · OpenRouter / anthropic/claude-haiku-5.5
 
 Model `anthropic/claude-haiku-5.5` (OpenRouter) · prompt `gold-v1` · 1117 znaků · deterministický gate: **PASS**
@@ -1786,6 +2091,7 @@ Cvičení (10 minut): Z pozice před 29... e4 si v analýze zapiš obě varianty
 > Výsledek: 1/2-1/2. Hráč hraje za: bílý. Výsledek pro hráče: REMÍZA (partie skončila remízou). Zahájení: Vienna Game: Max Lange Defense. Tempo: 300+3.
 > Průměrná ztráta na tah: 56.6 (míra ztrát, ne známka).
 > Profil fází: zahájení (ACPL 14.4, tahů 10, chyb 1); střední hra (ACPL 54.1, tahů 15, chyb 2); koncovka (ACPL 63.5, tahů 66, chyb 16).
+> Tvoje tahy: celkem 91, nejlepších 55, dobrých 17, nepřesností 11, chyb 2, hrubých chyb 6.
 > Flagované tahy celkem: 19.
 > Zlomové tahy hráče (seřazeno podle dopadu na šanci na výhru):
 > - 75. Rf4, šance na výhru 95 % → 50 %, koncovka, hrubá chyba, správně bylo Ra5. Pokračování nejlepšího tahu: 75. Kd3 75... a3 76. Ra5 76... Kb2 77. Kc4
@@ -1887,6 +2193,27 @@ Cvičení (10 minut): bez motoru přehraj uvedené pokračování nejlepšího t
 
 ---
 
+### gold-v3 · OpenRouter / openai/gpt-6-luna (facts v0.2)
+
+Model `openai/gpt-6-luna` (OpenRouter) · prompt `gold-v3` · 788 znaků · deterministický gate: **PASS**
+
+- LLM recenze, deepseek-v4.1-flash (vs gold-v2/facts02): critical_error: **ne** · průměr 6 os: 4.67
+
+#### Co se stalo
+Partie skončila remízou. Chyby se soustředily v koncovce: 16, oproti 2 ve střední hře a 1 v zahájení.
+
+#### Klíčový moment
+V koncovce 75. Rf4 snížil šanci na výhru z 95 % na 50 %; správně bylo Ra5. Poté 80. Kc2 změnil šanci z 50 % na 0 %; správně bylo Rf7. Fakta neuvádějí konkrétní motiv ani co jsi přehlédl, takže příčinu těchto voleb nelze určit.
+
+#### Co se povedlo
+Zahrál jsi 55 nejlepších a 17 dobrých tahů z celkových 91. To jsou konkrétní povedené části tvé hry, i když pozdější chyby v koncovce ovlivnily výsledek.
+
+#### Do další hry
+Když v koncovce volíš tah věží nebo králem, tak se zeptej: „Který kandidátní tah odpovídá správnému pokračování?“
+Cvičení (10 minut): Přehraj obě uvedené koncovkové pozice, vyber tah bez nápovědy a hned ověř, zda jím bylo Ra5, nebo Rf7.
+
+---
+
 ### gold-v1 · OpenRouter / anthropic/claude-haiku-5.5
 
 Model `anthropic/claude-haiku-5.5` (OpenRouter) · prompt `gold-v1` · 1216 znaků · deterministický gate: **PASS**
@@ -1915,6 +2242,8 @@ Cvičení (10 minut): Vrať se k pozici před 75. tahem, najdi 75. Ra5 a porovne
 > Výsledek: 1-0. Hráč hraje za: bílý. Výsledek pro hráče: VÝHRA (bílý partii vyhrál). Zahájení: Philidor Defense: Nimzowitsch Variation. Tempo: 180+2.
 > Průměrná ztráta na tah: 1.8 (míra ztrát, ne známka).
 > Profil fází: zahájení (ACPL 1.7, tahů 10, chyb 0); střední hra (ACPL 2.1, tahů 15, chyb 0); koncovka (ACPL 0.3, tahů 3, chyb 0).
+> Fáze bez zaznamenané chyby: zahájení, střední hra, koncovka.
+> Tvoje tahy: celkem 28, nejlepších 27, dobrých 1.
 > Nejpevnější fáze: koncovka.
 
 ### base-v2 · OpenCode Go / glm-5.3-flash (produkční prompt)
@@ -1998,6 +2327,26 @@ Profil uvádí 0 chyb v zahájení, 0 ve střední hře a 0 v koncovce. Bez taho
 
 #### Do další hry
 Když přijde tah, u kterého váháš, tak si polož otázku: jakou soupeřovu odpověď musím prověřit? Cvičení (10 minut): přehraj si partii z vlastní notace, u každého tahu najdi jednu legální odpověď soupeře a ověř ji na šachovnici; bez notace ani tahů z faktů nelze cvičení navázat na konkrétní motiv.
+
+---
+
+### gold-v3 · OpenRouter / openai/gpt-6-luna (facts v0.2)
+
+Model `openai/gpt-6-luna` (OpenRouter) · prompt `gold-v3` · 718 znaků · deterministický gate: **PASS**
+
+- LLM recenze, deepseek-v4.1-flash (vs gold-v2/facts02): critical_error: **ne** · průměr 6 os: 4.33
+
+#### Co se stalo
+Partii jsi vyhrál bílými v Philidor Defense: Nimzowitsch Variation. Dodaná fakta neobsahují zápis tahů, takže nemohu popsat konkrétní průběh.
+
+#### Klíčový moment
+Profil neuvádí chyby v žádné fázi a žádný zlomový tah není v podkladech označený. Bez zápisu tahů nelze určit konkrétní rozhodovací moment ani citovat tahy.
+
+#### Co se povedlo
+V zahájení, střední hře i koncovce máš zaznamenaných 0 chyb. Z celkem 28 tahů bylo 27 nejlepších a 1 dobrý; konkrétní tahy ale z dostupných faktů určit nejde.
+
+#### Do další hry
+Když po partii kontroluješ vlastní průběh, tak porovnej počet chyb v každé fázi s profilem. Cvičení (10 minut): projdi zahájení, střední hru a koncovku a ověř, že profil u každé uvádí 0 chyb.
 
 ---
 

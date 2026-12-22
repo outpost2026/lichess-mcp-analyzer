@@ -9,6 +9,8 @@ from lichess_analyzer_mcp.services.narrative_gold import (
     GOLD_NARRATIVE_SYSTEM_PROMPT,
     GOLD_V2_PROMPT_VERSION,
     GOLD_V2_SYSTEM_PROMPT,
+    GOLD_V3_PROMPT_VERSION,
+    GOLD_V3_SYSTEM_PROMPT,
     build_gold_prompt,
     gold_prompt_identity,
     prompt_contract,
@@ -109,6 +111,19 @@ def test_gold_v2_is_separate_versioned_prompt_with_failure_lessons():
         "Koučovský standard",
     ):
         assert marker in system
+
+
+def test_gold_v3_adds_positive_fact_and_habit_rules():
+    identity = prompt_contract(GOLD_V3_PROMPT_VERSION)
+    assert identity["prompt_version"] == GOLD_V3_PROMPT_VERSION == "gold-v3"
+    assert identity["prompt_hash"] != prompt_contract(GOLD_V2_PROMPT_VERSION)["prompt_hash"]
+    assert identity["system_prompt"] == GOLD_V3_SYSTEM_PROMPT
+    assert GOLD_V2_SYSTEM_PROMPT in identity["system_prompt"]
+    for marker in ("Čistá partie", "Tvoje tahy", "Když …,\n   tak …", "Fáze bez"):
+        assert marker in identity["system_prompt"]
+    bundle = prepare_bundle(_gold(), prompt_variant=GOLD_V3_PROMPT_VERSION)
+    assert bundle["prompt"]["prompt_version"] == "gold-v3"
+    assert bundle["requests"][0]["prompt_version"] == "gold-v3"
 
 
 def test_prepare_bundle_supports_gold_v2_variant():

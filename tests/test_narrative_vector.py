@@ -7,6 +7,7 @@ from lichess_analyzer_mcp.services.narrative_vector import (
     FACT_STATUSES,
     build_narrative_vector_from_report,
     build_narrative_vector_v2,
+    build_positive_profile,
     narrative_vector_hash,
     render_fact_pack_v2,
 )
@@ -55,7 +56,7 @@ def _by_id(vector):
 def test_vector_is_atomic_with_source_and_status():
     vector = build_narrative_vector_v2(META, MOVES)
     assert vector["schema"] == "narrative_fact_vector"
-    assert vector["version"] == "0.1"
+    assert vector["version"] == "0.2"
     facts = vector["facts"]
     assert facts
     ids = [fact["id"] for fact in facts]
@@ -135,6 +136,44 @@ def test_no_measured_swing_does_not_create_a_turning_fact():
     vector = build_narrative_vector_v2(META, quiet)
     assert not any(fact["entity"].startswith("turning.") for fact in vector["facts"])
     assert "Zlomové tahy hráče" not in render_fact_pack_v2(vector)
+
+
+def test_positive_profile_lists_move_quality_and_clean_phases():
+    profile = build_positive_profile(
+        [
+            {"classification": "best"},
+            {"classification": "best"},
+            {"classification": "good"},
+            {"classification": "inaccuracy"},
+            {"classification": "blunder"},
+            {"classification": None},
+        ]
+    )
+    assert profile == {
+        "total": 5,
+        "best": 2,
+        "good": 1,
+        "inaccuracy": 1,
+        "mistake": 0,
+        "blunder": 1,
+    }
+    assert build_positive_profile([{"classification": None}]) is None
+    meta = dict(
+        META,
+        positive_profile=profile,
+        phase_stats={
+            "opening": {"acpl": 20.0, "move_count": 10, "flagged": 0},
+            "middlegame": {"acpl": 41.1, "move_count": 14, "flagged": 2},
+        },
+    )
+    vector = build_narrative_vector_v2(meta, MOVES)
+    facts = _by_id(vector)
+    assert facts["positive.total"]["source"] == "analysis.moves[].classification"
+    assert facts["positive.best"]["value"] == 2
+    assert facts["positive.blunder"]["status"] == "derived"
+    pack = render_fact_pack_v2(vector)
+    assert "Fáze bez zaznamenané chyby: zahájení." in pack
+    assert "Tvoje tahy: celkem 5, nejlepších 2, dobrých 1, nepřesností 1, hrubých chyb 1." in pack
 
 
 def test_patterns_are_hypotheses_and_coverage_is_measured():

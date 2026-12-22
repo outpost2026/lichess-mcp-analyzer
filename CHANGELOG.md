@@ -8,6 +8,36 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [LLM-GOLD-V3-FACTS02] - 2026-12-22
+
+Pozitivní fact pack v0.2 a prompt `gold-v3` (čisté partie + využití pozitivních faktů).
+
+- **`services/narrative_vector.py`:** v0.2. `build_positive_profile()` počítá
+  klasifikace tahů hráče z `analysis.moves`; vector nese fakta `positive.*`
+  a renderer přidává `Tvoje tahy: ...` a `Fáze bez zaznamenané chyby: ...`.
+  `build_narrative_vector_from_report()` přijímá volitelný `positive_profile`.
+- **`tools/coaching_single_game.py` + `scripts/build_narrative_gold_set.py`:**
+  produkční vektor i gold reference vector plní `positive_profile` ze stejného
+  deterministického zdroje; gold sada zůstává stejných 16 partií.
+- **`services/narrative_gold.py` + `scripts/prepare_gold_narratives.py`:**
+  prompt `gold-v3` (hash `9a0a381b4d36882b`) nad `gold-v2`: pravidla pro
+  partii bez flagovaných tahů (žádné „fakta neobsahují zápis“), povinné použití
+  `Tvoje tahy`/`Fáze bez zaznamenané chyby` v „Co se povedlo“ a přesná šablona
+  „Když …, tak …“.
+- **Měření `gold-v2` vs `gold-v2 + facts02` (Luna, 16 partií):** samotný
+  pozitivní fact pack je neutrální (Ø 6 os 4,62 vs 4,65; coaching_value 3,75 vs
+  3,69; páry 4/7/5). **`gold-v3` + facts02:** gate **16/16**, 201 supported /
+  0 unsupported, Ø 767 znaků, Ø $0,001325/narace, Ø 15,9 s; slepá recenze
+  DeepSeek proti `gold-v2/facts02`: Ø 6 os **4,66 vs 4,54**, coaching_value
+  **3,88 vs 3,62**, causality 4,50 vs 4,19, evidence_coverage 4,81 vs 4,69,
+  critical 0/16 vs 0/16, páry 9/6/1 ve prospěch `gold-v3`.
+- **`scripts/render_narrative_review_pack.py` + `samples/narrative_review_gold.md`:**
+  pack nyní obsahuje i `gold-v3` (96 plných narací, aktuální facts v0.2 u partie);
+  submission JSON ukládá `latency_s` a `usage` z `cascade_log`.
+- **Testy:** `tests/test_narrative_vector.py` (positive profile, clean phases,
+  v0.2), `tests/test_prepare_gold_narratives.py` (gold-v3 kontrakt). Produkční
+  prompt zůstává `base-v2`.
+
 ## [LLM-GOLD-V2-REVIEW-PACK] - 2026-12-22
 
 Prompt `gold-v2` a lidská čtecí vrstva plných textů zlaté sady.

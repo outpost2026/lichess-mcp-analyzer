@@ -25,7 +25,7 @@ from collections.abc import Iterable
 from typing import Any
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_REQUESTS = os.path.join(ROOT, "data", "narrative_gold_requests.json")
+DEFAULT_REQUESTS = os.path.join(ROOT, "data", "narrative_gold_requests_gold_v2_facts02.json")
 DEFAULT_OUT = os.path.join(ROOT, "samples", "narrative_review_gold.md")
 
 # Local-only artifacts live in gitignored data/. Order = reading order in pack.
@@ -79,6 +79,19 @@ DEFAULT_SOURCES: list[dict[str, Any]] = [
                 "path": "data/narrative_llm_review_gold_v1_vs_gold_v2.json",
             }
         ],
+    },
+    {
+        "key": "gold-v3-facts02-luna",
+        "label": "gold-v3 · OpenRouter / openai/gpt-6-luna (facts v0.2)",
+        "submissions": "data/narrative_gold_submissions_gold_v3_facts02.json",
+        "eval_report": "data/narrative_eval_report_gold_v3_facts02.json",
+        "reviews": [
+            {
+                "label": "deepseek-v4.1-flash (vs gold-v2/facts02)",
+                "path": "data/narrative_llm_review_gold_v2_vs_gold_v3_facts02.json",
+            }
+        ],
+        "review_variant": "gold-v3-facts02",
     },
     {
         "key": "gold-v1-haiku",
@@ -286,12 +299,13 @@ def render_fixture(
         )
         lines.append("")
         prompt_version = str(entry.get("prompt_version") or spec.get("prompt") or "")
+        review_variant = str(spec.get("review_variant") or prompt_version)
         for review_label, review_index in _review_labels(spec):
-            review = _review_for(review_index, fixture, prompt_version)
+            review = _review_for(review_index, fixture, review_variant)
             if review:
                 lines.append(f"- LLM recenze, {review_label}: {_review_line(review)}")
         if any(
-            _review_for(review_index, fixture, prompt_version)
+            _review_for(review_index, fixture, review_variant)
             for _label, review_index in _review_labels(spec)
         ):
             lines.append("")
@@ -340,7 +354,7 @@ def render_summary(
                 f"{counts.get('unverifiable', 0)}"
             )
         review_bits = []
-        variant = next(
+        variant = str(spec.get("review_variant") or "") or next(
             (str(e.get("prompt_version")) for e in entries if e.get("prompt_version")),
             "",
         )
@@ -394,7 +408,9 @@ def render_pack(
         "Lidská čtecí vrstva pro vývoj. Kanonickým zdrojem faktů zůstává deterministický",
         "výsledek analýzy; tento soubor jen spojuje verzované fact packy, plné texty narací,",
         "deterministický gate a volitelné LLM recenze. Nadpisy uvnitř narací jsou posunuté",
-        "na úroveň `####`, text je jinak doslovný.",
+        "na úroveň `####`, text je jinak doslovný. Fakta u partie jsou aktuální kandidátní",
+        "fact pack v0.2 (`Tvoje tahy`, `Fáze bez zaznamenané chyby`); starší varianty vznikly",
+        "před přidáním těchto řádků.",
         "",
         "Generováno: `python -X utf8 scripts/render_narrative_review_pack.py`",
         "",

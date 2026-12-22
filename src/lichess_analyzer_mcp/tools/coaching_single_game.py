@@ -54,6 +54,7 @@ from lichess_analyzer_mcp.services.narrative_v2 import (
 )
 from lichess_analyzer_mcp.services.narrative_vector import (
     build_narrative_vector_v2,
+    build_positive_profile,
     render_fact_pack_v2,
 )
 from lichess_analyzer_mcp.services.logger import get_logger
@@ -776,6 +777,7 @@ async def build_response(
                 "clock_note": clock_text if clock_text != "clock_data_unavailable" else "",
                 "piece_reads": piece_signal,
                 "pattern_coverage": pattern_coverage,
+                "positive_profile": build_positive_profile(analysis.get("moves", [])),
             },
             flagged,
             include_pv=fact_variant == "rich",

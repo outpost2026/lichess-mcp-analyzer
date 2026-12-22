@@ -285,7 +285,7 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--char-limit", type=int, default=DEFAULT_CHAR_LIMIT)
     parser.add_argument(
         "--prompt-variant",
-        choices=("gold-v1", "gold-v2", "base-v2"),
+        choices=("gold-v1", "gold-v2", "gold-v3", "base-v2"),
         default=GOLD_NARRATIVE_PROMPT_VERSION,
     )
     parser.add_argument("--generate", action="store_true")

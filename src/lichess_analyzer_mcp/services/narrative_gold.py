@@ -18,10 +18,12 @@ from lichess_analyzer_mcp.services.narrative_v2 import (
 
 GOLD_NARRATIVE_PROMPT_VERSION = "gold-v1"
 GOLD_V2_PROMPT_VERSION = "gold-v2"
+GOLD_V3_PROMPT_VERSION = "gold-v3"
 BASE_NARRATIVE_PROMPT_VERSION = "base-v2"
 PROMPT_VARIANTS = (
     GOLD_NARRATIVE_PROMPT_VERSION,
     GOLD_V2_PROMPT_VERSION,
+    GOLD_V3_PROMPT_VERSION,
     BASE_NARRATIVE_PROMPT_VERSION,
 )
 
@@ -92,6 +94,22 @@ P. Dva ukotvené tahy: v celém textu uveď alespoň dva různé tahy v plném t
 
 GOLD_V2_SYSTEM_PROMPT = GOLD_NARRATIVE_SYSTEM_PROMPT + "\n\n" + GOLD_V2_ADDENDUM
 
+GOLD_V3_ADDENDUM = """DODATKOVÁ PRAVIDLA PRO gold-v3 (využití pozitivních faktů a čisté partie):
+Q. Čistá partie: když ve faktech není žádný flagovaný tah ani zlomový tah,
+   netvrď, že „fakta neobsahují zápis/průběh partie“. V „Klíčovém momentu“ napiš,
+   že žádný flagovaný problém nebyl zaznamenán, a opři text o fakta, která tam
+   jsou (výsledek, profil fází, fáze bez zaznamenané chyby, Tvoje tahy).
+R. Pozitivní fakta: jestliže fakta uvádějí „Tvoje tahy“ nebo „Fáze bez
+   zaznamenané chyby“, použij je v „Co se povedlo“ konkrétně s čísly z faktů;
+   nevynechávej je a netvrď, že žádný povedený tah nelze určit, když je tam
+   počet nejlepších či dobrých tahů.
+S. Přesná šablona návyku: věta v „Do další hry“ musí obsahovat přesně „Když …,
+   tak …“; tvary bez „, tak“ (např. „Když …, ověř si…“) jsou neplatné.
+   Nepoužívej cvičení na témata, která nejsou v partie (např. zápis výsledku),
+   když fakta nabízejí konkrétní tah, profil fází nebo čistou fázi."""
+
+GOLD_V3_SYSTEM_PROMPT = GOLD_V2_SYSTEM_PROMPT + "\n\n" + GOLD_V3_ADDENDUM
+
 
 def _sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
@@ -124,6 +142,13 @@ def prompt_contract(variant: str = GOLD_NARRATIVE_PROMPT_VERSION) -> dict[str, A
             "base_prompt_version": NARRATIVE_PROMPT_VERSION,
             "prompt_hash": _sha(GOLD_V2_SYSTEM_PROMPT),
             "system_prompt": GOLD_V2_SYSTEM_PROMPT,
+        }
+    if variant == GOLD_V3_PROMPT_VERSION:
+        return {
+            "prompt_version": GOLD_V3_PROMPT_VERSION,
+            "base_prompt_version": NARRATIVE_PROMPT_VERSION,
+            "prompt_hash": _sha(GOLD_V3_SYSTEM_PROMPT),
+            "system_prompt": GOLD_V3_SYSTEM_PROMPT,
         }
     if variant == BASE_NARRATIVE_PROMPT_VERSION:
         return {
