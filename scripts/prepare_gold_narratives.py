@@ -27,9 +27,9 @@ if SRC not in sys.path:
     sys.path.insert(0, SRC)
 
 from lichess_analyzer_mcp.services.narrative_gold import (  # noqa: E402
-    GOLD_NARRATIVE_SYSTEM_PROMPT,
-    build_gold_prompt,
-    gold_prompt_identity,
+    GOLD_NARRATIVE_PROMPT_VERSION,
+    build_prompt_for_variant,
+    prompt_contract,
 )
 from lichess_analyzer_mcp.services.narrative_vector import (  # noqa: E402
     render_fact_pack_v2,
@@ -41,12 +41,18 @@ SCHEMA_VERSION = "0.1"
 DEFAULT_CHAR_LIMIT = 1600
 
 
-def prepare_bundle(gold: dict[str, Any], *, char_limit: int = DEFAULT_CHAR_LIMIT) -> dict[str, Any]:
+def prepare_bundle(
+    gold: dict[str, Any],
+    *,
+    char_limit: int = DEFAULT_CHAR_LIMIT,
+    prompt_variant: str = GOLD_NARRATIVE_PROMPT_VERSION,
+) -> dict[str, Any]:
     """Build deterministic gold-set requests from the approved manifest."""
     candidates = gold.get("candidates")
     if not isinstance(candidates, list):
         raise ValueError("gold manifest has no candidates list")
-    identity = gold_prompt_identity()
+    contract = prompt_contract(prompt_variant)
+    system_prompt = str(contract.pop("system_prompt"))
     requests: list[dict[str, Any]] = []
     for index, candidate in enumerate(candidates, 1):
         if not isinstance(candidate, dict):
@@ -64,10 +70,14 @@ def prepare_bundle(gold: dict[str, Any], *, char_limit: int = DEFAULT_CHAR_LIMIT
                 "depth": candidate.get("depth"),
                 "char_limit": int(char_limit),
                 "reference_vector_hash": vector.get("hash"),
-                "prompt_version": identity["prompt_version"],
-                "prompt_hash": identity["prompt_hash"],
+                "prompt_version": contract["prompt_version"],
+                "prompt_hash": contract["prompt_hash"],
                 "fact_pack": fact_pack,
-                "user_prompt": build_gold_prompt(fact_pack, int(char_limit)),
+                "user_prompt": build_prompt_for_variant(
+                    fact_pack,
+                    int(char_limit),
+                    variant=prompt_variant,
+                ),
             }
         )
     return {
@@ -76,8 +86,8 @@ def prepare_bundle(gold: dict[str, Any], *, char_limit: int = DEFAULT_CHAR_LIMIT
         "gold_schema": gold.get("schema"),
         "gold_version": gold.get("version"),
         "char_limit": int(char_limit),
-        "prompt": identity,
-        "system_prompt": GOLD_NARRATIVE_SYSTEM_PROMPT,
+        "prompt": contract,
+        "system_prompt": system_prompt,
         "requests": requests,
     }
 
@@ -249,6 +259,11 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--out", default="")
     parser.add_argument("--char-limit", type=int, default=DEFAULT_CHAR_LIMIT)
+    parser.add_argument(
+        "--prompt-variant",
+        choices=("gold-v1", "base-v2"),
+        default=GOLD_NARRATIVE_PROMPT_VERSION,
+    )
     parser.add_argument("--generate", action="store_true")
     parser.add_argument("--timeout-s", type=float, default=25.0)
     parser.add_argument("--limit", type=int, default=0)
@@ -259,9 +274,18 @@ def main() -> int:
     args = _parse_args()
     with open(args.gold, encoding="utf-8") as handle:
         gold = json.load(handle)
-    bundle = prepare_bundle(gold, char_limit=args.char_limit)
+    bundle = prepare_bundle(
+        gold,
+        char_limit=args.char_limit,
+        prompt_variant=args.prompt_variant,
+    )
+    suffix = (
+        ""
+        if args.prompt_variant == GOLD_NARRATIVE_PROMPT_VERSION
+        else f"_{args.prompt_variant.replace('-', '_')}"
+    )
     if args.generate:
-        out = args.out or os.path.join(ROOT, "data", "narrative_gold_submissions.json")
+        out = args.out or os.path.join(ROOT, "data", f"narrative_gold_submissions{suffix}.json")
         result = generate_submissions(
             bundle,
             out,
@@ -280,7 +304,7 @@ def main() -> int:
             )
         )
         return 0
-    out = args.out or os.path.join(ROOT, "data", "narrative_gold_requests.json")
+    out = args.out or os.path.join(ROOT, "data", f"narrative_gold_requests{suffix}.json")
     _write_json(out, bundle)
     print(
         json.dumps(

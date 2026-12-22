@@ -17,6 +17,7 @@ from lichess_analyzer_mcp.services.narrative_v2 import (
 )
 
 GOLD_NARRATIVE_PROMPT_VERSION = "gold-v1"
+BASE_NARRATIVE_PROMPT_VERSION = "base-v2"
 
 GOLD_RESEARCH_ADDENDUM = """DOPLŇUJÍCÍ PRAVIDLA PRO HODNOCENÍ GOLD SETU (gold-v1):
 A. Hlavní mechanismus: vyber jeden nejdůležitější vzorec nebo rozhodnutí.
@@ -60,6 +61,35 @@ def gold_prompt_identity() -> dict[str, str]:
 
 def build_gold_prompt(fact_pack: str, char_limit: int = 1600, retry_note: str = "") -> str:
     """User prompt for the gold-set generator; same soft-limit policy as v2."""
+    return build_prompt_v2(fact_pack, char_limit, retry_note)
+
+
+def prompt_contract(variant: str = GOLD_NARRATIVE_PROMPT_VERSION) -> dict[str, Any]:
+    """Return prompt identity + system text for a named experimental variant."""
+    if variant == GOLD_NARRATIVE_PROMPT_VERSION:
+        return {
+            **gold_prompt_identity(),
+            "system_prompt": GOLD_NARRATIVE_SYSTEM_PROMPT,
+        }
+    if variant == BASE_NARRATIVE_PROMPT_VERSION:
+        return {
+            "prompt_version": BASE_NARRATIVE_PROMPT_VERSION,
+            "base_prompt_version": NARRATIVE_PROMPT_VERSION,
+            "prompt_hash": _sha(NARRATIVE_SYSTEM_PROMPT_V2),
+            "system_prompt": NARRATIVE_SYSTEM_PROMPT_V2,
+        }
+    raise ValueError(f"unknown prompt variant {variant!r}")
+
+
+def build_prompt_for_variant(
+    fact_pack: str,
+    char_limit: int = 1600,
+    retry_note: str = "",
+    *,
+    variant: str = GOLD_NARRATIVE_PROMPT_VERSION,
+) -> str:
+    if variant not in (GOLD_NARRATIVE_PROMPT_VERSION, BASE_NARRATIVE_PROMPT_VERSION):
+        raise ValueError(f"unknown prompt variant {variant!r}")
     return build_prompt_v2(fact_pack, char_limit, retry_note)
 
 

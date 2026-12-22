@@ -80,6 +80,16 @@ def test_prepare_bundle_builds_requests_from_reference_vector():
     assert "23. Qxb7" in request["user_prompt"]
 
 
+def test_prepare_bundle_supports_base_v2_baseline():
+    bundle = prepare_bundle(_gold(), prompt_variant="base-v2")
+    assert bundle["prompt"]["prompt_version"] == "base-v2"
+    assert bundle["prompt"]["prompt_hash"] != "767441a2f9b5da4f"
+    assert "DOPLŇUJÍCÍ PRAVIDLA PRO HODNOCENÍ GOLD SETU" not in bundle["system_prompt"]
+    request = bundle["requests"][0]
+    assert request["prompt_version"] == "base-v2"
+    assert "23. Qxb7" in request["user_prompt"]
+
+
 def test_generate_submissions_uses_injected_call_and_resumes(tmp_path):
     bundle = prepare_bundle(_gold())
     out = str(tmp_path / "submissions.json")

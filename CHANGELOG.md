@@ -8,6 +8,33 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [NARRATIVE-PROMPT-AB] - 2026-12-22
+
+Srovnání výzkumného promptu `gold-v1` proti stávajícímu produkčnímu promptu
+`base-v2` na stejné schválené 16členné zlaté sadě, stejném modelu
+(OpenCode Go / `glm-5.3-flash`), jednom běhu na variantu, bez změny produkčního
+promptu.
+
+- **`services/narrative_gold.py`:** `prompt_contract()` a
+  `build_prompt_for_variant()` pro `gold-v1` a `base-v2`.
+- **`scripts/prepare_gold_narratives.py`:** `--prompt-variant gold-v1|base-v2`;
+  oddělené lokální soubory requestů/submissions podle varianty.
+- **Lokální běhy:** oba 16/16 narací, 0 provider failures.
+- **Deterministická evaluace (popisný výsledek, n=16, jeden běh, bez lidské
+  rubriky):**
+
+  | Varianta | Gate pass | Supported claimy | Unsupported | Ø znaků |
+  |---|---:|---:|---:|---:|
+  | `gold-v1` | **15/16** | 346 | 1 | 1376,8 |
+  | `base-v2` | 14/16 | 311 | 2 | 1288,1 |
+
+  `gold-v1` jediný nález: `GBjpFDms` `3. exd5` (známé, uživatelem přijaté).
+  `base-v2` nálezy: `pzWCOnl0` `31. Rxc3` (hard validator + claim audit)
+  a `GBjpFDms` číslo `20` (claim audit).
+- **Testy:** přidán test baseline varianty; gates pytest **730 passed /
+  18 deselected**, Ruff PASS, mypy PASS (79), docs trimming PASS, version
+  gate PASS. Nejde o důkaz superiority; rozhodne lidská rubrika.
+
 ## [NARRATIVE-GOLD-PREMATURE-FILTER] - 2026-12-22
 
 Revize zlaté sady po lidské kontrole: žádná předčasně ukončená partie nesmí

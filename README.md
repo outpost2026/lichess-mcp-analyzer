@@ -8,7 +8,7 @@
 
 > **Standing goal (dev notes 2026-12-21):** vytvořit custom originální coaching a analytický nástroj pro zlepšení a pochopení šachové hry. Každá iterace zvyšuje SNR (deterministický fakt → narativ → board), ne objem dat.
 
-Verze: `0.1.0` (balíček) | Bridge **`0.4.3`** | Extension **`0.4.2`** | Stav (2026-12-22, po P0/P1 opravách, verzovacím bumpu, N1 cache identitě, N1b LLM opt-inu, volbách složek reportů, interním narrative vektoru v0.1 a obsahovém hashi faktů v cache): **single-game pipeline [2.9]** (compact 2.9 default, detailed 1.2) + LLM narativní coaching na OpenCode Go (`glm-5.3-flash`) | Testy: **729 passed / 18 deselected** (real-engine) | mypy: **PASS** | Nástrojů: **18** | Schémata: compact 2.9 / detailed 1.2 / cross-game 1.4 / game_full 1.0
+Verze: `0.1.0` (balíček) | Bridge **`0.4.3`** | Extension **`0.4.2`** | Stav (2026-12-22, po P0/P1 opravách, verzovacím bumpu, N1 cache identitě, N1b LLM opt-inu, volbách složek reportů, interním narrative vektoru v0.1 a obsahovém hashi faktů v cache): **single-game pipeline [2.9]** (compact 2.9 default, detailed 1.2) + LLM narativní coaching na OpenCode Go (`glm-5.3-flash`) | Testy: **730 passed / 18 deselected** (real-engine) | mypy: **PASS** | Nástrojů: **18** | Schémata: compact 2.9 / detailed 1.2 / cross-game 1.4 / game_full 1.0
 
 
 ## Proč?
@@ -227,8 +227,8 @@ Od 2026-12-22 je zdrojem textového fact packu interní deterministický
 (`measured`/`derived`/`hypothesis`) a odděleným `hash` obsahu faktů.
 `build_fact_pack_v2()` je jeho renderer; report JSON nese v `llm.narrative_vector`
 jen metadata (schema/version/hash/počty), nikoli nový veřejný kontrakt.
-`scripts/audit_narrative_corpus.py` vytváří privacy-safe manifest lokálního
-korpusu pro gold set. Navazující `scripts/build_narrative_gold_set.py` vybírá
+`scripts/prepare_gold_narratives.py` podporuje varianty `gold-v1` a `base-v2`
+pro A/B na zlaté sadě. Navazující `scripts/build_narrative_gold_set.py` vybírá
 deterministicky 16 kandidátů (vyvážené barvy, výsledky, fáze, PV a rozhodující
 momenty) s referenčním vektorem a prázdným lidským review template; výběr je
 schválený a vyřazuje předčasně ukončené partie (`Termination != Normal`, méně
