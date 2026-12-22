@@ -8,6 +8,33 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [NARRATIVE-VECTOR-I3] - 2026-12-22
+
+Interní deterministický `narrative_fact_vector` (v0.1) a read-only I1 audit
+korpusu. Bridge ani extension se nemění, veřejné JSON kontrakty (compact 2.9 /
+detailed 1.2 / game_full 1.0) zůstávají beze změny.
+
+- **`services/narrative_vector.py`:** odvozený typovaný vektor s atomickými
+  fakty (`id`, `entity`, `kind`, `claim`, `value`, `source`, `status`
+  `measured`/`derived`/`hypothesis`), odděleným seznamem `gaps` a
+  `narrative_vector_hash()` počítaným z obsahu faktů konkrétní partie (nejen
+  z verze kódu/contractu). `render_fact_pack_v2()` je jediný textový renderer.
+- **`services/narrative_v2.py`:** `build_fact_pack_v2()` deleguje na vektor;
+  faktický text a vektor nemohou driftovat. `phase_profile` je zároveň v
+  exportech pro render.
+- **`tools/coaching_single_game.py`:** v2 pipeline staví vektor jednou a do
+  `llm.narrative_vector` publikuje pouze metadata (schema, version, hash,
+  počet faktů/gapů), nikoli nový veřejný report. Cache identita se tím nemění.
+- **`scripts/audit_narrative_corpus.py`:** privacy-safe manifest lokálních
+  reportů, game_cache a `analytics.db` narací (počty, verze, identity,
+  linked/cache-only/report-only klíče, kandidáti pro gold set; bez jmen, textů
+  narací, PGN, tokenů a secrets).
+- **Testy:** `tests/test_narrative_vector.py` (atomicita, provenience, statusy,
+  obsahový hash, PV větve, chybějící měření, render konzistence) a
+  `tests/test_audit_narrative_corpus.py` (linking, invalid JSON, privacy, DB
+  identity). Gates: pytest **713 passed / 18 deselected**, Ruff PASS, mypy PASS
+  (77 souborů), docs trimming PASS.
+
 ## [EXT-DOWNLOAD-DIRS] - 2026-12-21
 
 Extension **`0.4.2`** (bridge beze změny `0.4.2`): volitelné složky pro ukládání

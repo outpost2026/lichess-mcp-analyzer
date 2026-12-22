@@ -20,7 +20,6 @@ import hashlib
 import json
 import os
 import re
-from collections import Counter
 from typing import Any, Iterable
 
 HEADINGS = ("## Co se stalo", "## Klíčový moment", "## Co se povedlo", "## Do další hry")
@@ -205,182 +204,24 @@ def build_fact_pack_v2(
     max_turning: int = 3,
     include_pv: bool = False,
 ) -> str:
-    """Compact, retellable facts. `moves` = the player's flagged moves.
+    """Render the v2 fact pack from the deterministic narrative vector.
 
-    `include_pv=True` (experimental variant B / NARRATIVE_FACT_VARIANT=rich)
-    adds the engine continuation after the best move and after the played
-    move, so the model can explain the mechanism from concrete lines instead
-    of guessing it from a motif label.
+    The vector (services/narrative_vector.py) is the structured source; this
+    wrapper keeps the historical text API for callers and tests.
     """
-    moves = [m for m in moves if m.get("ply") is not None]
-    opp = [m for m in opponent_moves if m.get("ply") is not None]
-    color_raw = str(meta.get("color", "?") or "?")
-    color_cs = COLOR_CS.get(color_raw.lower(), color_raw)
-    result_raw = meta.get("result", "?")
-    outcome = player_outcome(result_raw, color_raw)
-    outcome_detail = OUTCOME_DETAIL_CS[outcome].format(color=color_cs)
-    out = [
-        f"Výsledek: {result_raw}. Hráč hraje za: {color_cs}. "
-        f"Výsledek pro hráče: {OUTCOME_CS[outcome]} ({outcome_detail}). "
-        f"Zahájení: {meta.get('opening', '?')}. Tempo: {meta.get('time_control', '?')}.",
-    ]
-    if meta.get("accuracy_warning") and "mate" in str(meta["accuracy_warning"]):
-        out.append("ACPL je zkreslená matovou odchylkou; nehodnoť podle ní úroveň hry.")
-    elif meta.get("acpl") is not None:
-        out.append(f"Průměrná ztráta na tah: {meta['acpl']} (míra ztrát, ne známka).")
-    profile = _phase_profile(meta)
-    if profile:
-        out.append(f"Profil fází: {profile}.")
-    if moves:
-        out.append(f"Flagované tahy celkem: {len(moves)}.")
+    from lichess_analyzer_mcp.services.narrative_vector import (
+        build_narrative_vector_v2,
+        render_fact_pack_v2,
+    )
 
-    # 1) turning points: ranked by win-probability swing, not by raw cp
-    turning = sorted(moves, key=_swing, reverse=True)[:max_turning]
-    # No swing >= 10 means there is no measured turning point. Fabricating one
-    # from the least-bad move would violate the grounding contract (GT-079/P63).
-    turning = [m for m in turning if _swing(m) >= 10]
-    if turning:
-        out.append("Zlomové tahy hráče (seřazeno podle dopadu na šanci na výhru):")
-        for m in sorted(turning, key=lambda x: int(x["ply"])):
-            b, a = _pct(m.get("win_prob_before")), _pct(m.get("win_prob_after"))
-            parts = [move_label(m["ply"], m.get("san"))]
-            if b is not None and a is not None:
-                parts.append(f"šance na výhru {b} % → {a} %")
-            parts.append(PHASE_CS.get(str(m.get("phase")), str(m.get("phase") or "?")))
-            if m.get("classification") in CLASS_CS:
-                parts.append(CLASS_CS[m["classification"]])
-            if m.get("best_move_san"):
-                parts.append(f"správně bylo {m['best_move_san']}")
-            if m.get("played_rank"):
-                parts.append(f"zahraný tah byl až {m['played_rank']}. nejlepší")
-            motif = MOTIF_CS.get(str(m.get("motif")), "")
-            if motif:
-                parts.append(f"motiv: {motif}")
-            if m.get("mate_missed"):
-                parts.append("přehlédnutý mat")
-            if m.get("in_check_before"):
-                parts.append("hráč byl před tahem v šachu")
-            line = "- " + ", ".join(parts)
-            mechanism = _clean_mechanism(m.get("explanation"))
-            if mechanism:
-                line += f". Okolnosti: {_short(mechanism)}"
-            if include_pv:
-                ply = int(m["ply"])
-                lines = m.get("engine_lines") or []
-                best_pv: list[Any] = []
-                if isinstance(lines, list) and lines and isinstance(lines[0], dict):
-                    best_pv = lines[0].get("pv") or []
-                extras = []
-                if best_pv:
-                    best_line = _format_pv(ply, best_pv)
-                    if best_line:
-                        extras.append(f"Pokračování nejlepšího tahu: {best_line}")
-                played_pv = m.get("pv_played") or []
-                if played_pv and m.get("pv_played_unavailable") is None:
-                    played_line = _format_pv(ply + 1, played_pv)
-                    if played_line:
-                        extras.append(f"Po zahrání: {played_line}")
-                if extras:
-                    line += ". " + ". ".join(extras)
-            out.append(line)
-
-    # 1b) decisive impact that the swing filter may have dropped (2.8/2.9).
-    # A 60 cp move can be the only one that left "equal"; it belongs in the
-    # story even when its rounded win-probability swing is below 10 points.
-    decisive = [m for m in moves if m.get("game_impact") in _DECISIVE_IMPACTS]
-    turning_plies = {int(m["ply"]) for m in turning}
-    for m in [x for x in decisive if int(x["ply"]) not in turning_plies][:2]:
-        impact = _IMPACT_CS.get(str(m.get("game_impact")), "změna průběhu")
-        parts = [move_label(m["ply"], m.get("san")), impact]
-        if m.get("best_move_san"):
-            parts.append(f"správně bylo {m['best_move_san']}")
-        out.append("- Rozhodující tah: " + ", ".join(parts))
-
-    # 1c) qualitative PV board facts (2.9 piece_reads). The PV starts at
-    # fen_before and replaces the played move; its coordinates belong to that
-    # sequential branch, never to the static board before the move.
-    reads = meta.get("piece_reads")
-    if isinstance(reads, dict):
-        by_ply = {int(m["ply"]): m.get("san") for m in moves if m.get("ply") is not None}
-        for key in sorted(reads, key=lambda k: int(k) if str(k).isdigit() else 0)[:2]:
-            items = reads[key]
-            if not isinstance(items, list) or not by_ply.get(int(key)):
-                continue
-            threat = next((r for r in items if r.get("semantic") == "threat"), None)
-            if not isinstance(threat, dict) or not threat.get("th"):
-                continue
-            label = move_label(int(key), by_ply[int(key)])
-            detail = f" z pole {threat['sq']}" if threat.get("sq") else ""
-            out.append(
-                f"- Motorová varianta z pozice před {label} ukazuje {threat['th']}"
-                + detail
-                + " (větev PV, ne odehraná pozice)."
-            )
-
-    # 2) opponent errors the player did not punish
-    missed = []
-    by_ply = {int(m["ply"]): m for m in moves}
-    for o in sorted(opp, key=_swing, reverse=True):
-        if _swing(o) < 15:
-            continue
-        reply = by_ply.get(int(o["ply"]) + 1)
-        if reply is not None and _swing(reply) >= 10:
-            missed.append((o, reply))
-    if missed:
-        out.append("Soupeřovy chyby, které hráč nevyužil:")
-        for o, r in missed[:2]:
-            out.append(
-                f"- soupeř {move_label(o['ply'], o.get('san'))} (chyba), "
-                f"hráč odpověděl {move_label(r['ply'], r.get('san'))}"
-                + (f", lepší {r['best_move_san']}" if r.get("best_move_san") else "")
-            )
-
-    # 3) error profile: where and what kind
-    if moves:
-        by_class = Counter(m.get("classification") for m in moves if m.get("classification"))
-        by_phase = Counter(str(m.get("phase")) for m in moves)
-        by_motif = Counter(str(m["motif"]) for m in moves if m.get("motif"))
-        cls = ", ".join(f"{n}× {CLASS_CS[k]}" for k, n in by_class.items() if k in CLASS_CS)
-        if cls:
-            out.append(f"Chyby celkem: {cls}.")
-        if by_phase:
-            dist = ", ".join(
-                f"{PHASE_CS.get(key, key)} {by_phase[key]}"
-                for key in ("opening", "middlegame", "endgame")
-                if by_phase.get(key)
-            )
-            if dist:
-                out.append(f"Chyby podle fází: {dist}.")
-            phase, n = by_phase.most_common(1)[0]
-            out.append(f"Nejvíc chyb ve fázi: {PHASE_CS.get(phase, phase)} ({n}).")
-        for motif, n in by_motif.most_common(2):
-            if n >= 2 and motif in MOTIF_CS:
-                out.append(
-                    f"Opakovaný motiv chyb: {MOTIF_CS[motif]} ({n}×) — hypotéza, ne potvrzený návyk."
-                )
-
-    hypotheses = meta.get("pattern_hypotheses") or []
-    if isinstance(hypotheses, list):
-        czech = []
-        for item in hypotheses[:2]:
-            if not isinstance(item, dict):
-                continue
-            pattern_label = PATTERN_CS.get(str(item.get("pattern_id") or ""))
-            if pattern_label and pattern_label not in czech:
-                czech.append(pattern_label)
-        if czech:
-            out.append("Možné vzorce (hypotézy, ne potvrzené návyky): " + "; ".join(czech) + ".")
-    coverage = meta.get("pattern_coverage")
-    if isinstance(coverage, dict) and coverage.get("flagged") and "matched" in coverage:
-        out.append(
-            f"Patterny jsou hypotézy z jedné partie: {coverage['matched']} z "
-            f"{coverage['flagged']} flagovaných tahů mělo pojmenovaný vzorec."
-        )
-    if meta.get("what_worked"):
-        out.append(f"Nejpevnější fáze: {PHASE_CS.get(meta['what_worked'], meta['what_worked'])}.")
-    if meta.get("clock_note"):
-        out.append(f"Čas: {meta['clock_note']}.")
-    return "\n".join(out)
+    vector = build_narrative_vector_v2(
+        meta,
+        moves,
+        opponent_moves,
+        max_turning=max_turning,
+        include_pv=include_pv,
+    )
+    return render_fact_pack_v2(vector)
 
 
 NARRATIVE_SYSTEM_PROMPT_V2 = """Jsi zkušený šachový trenér pro hráče 1200–1800 Elo. Z ověřených faktů píšeš

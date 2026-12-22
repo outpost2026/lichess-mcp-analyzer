@@ -1,0 +1,888 @@
+"""Deterministic narrative fact vector (derived projection, not a new report).
+
+The vector is the single structured source for the LLM fact pack. Every fact
+carries a stable id, a source reference, and an explicit status (measured /
+derived / hypothesis). `render_fact_pack_v2()` is the only prompt renderer, so
+the text prompt and the machine-readable facts cannot drift apart.
+
+This is a view over deterministic analysis fields, not another persisted
+report contract. `narrative_vector_hash()` hashes the actual facts of one game,
+which is distinct from the contract/code hash in `narrative_v2`.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections import Counter
+from collections.abc import Iterable, Mapping
+from typing import Any
+
+from lichess_analyzer_mcp.services.narrative_v2 import (
+    CLASS_CS,
+    COLOR_CS,
+    MOTIF_CS,
+    OUTCOME_CS,
+    OUTCOME_DETAIL_CS,
+    PATTERN_CS,
+    PHASE_CS,
+    _DECISIVE_IMPACTS,
+    _IMPACT_CS,
+    _clean_mechanism,
+    _format_pv,
+    _pct,
+    _swing,
+    move_label,
+    player_outcome,
+)
+
+NARRATIVE_VECTOR_SCHEMA = "narrative_fact_vector"
+NARRATIVE_VECTOR_VERSION = "0.1"
+FACT_STATUSES = frozenset({"measured", "derived", "hypothesis"})
+
+
+def _add(
+    facts: list[dict[str, Any]],
+    entity: str,
+    claim: str,
+    value: Any,
+    *,
+    kind: str,
+    source: str,
+    status: str = "measured",
+) -> None:
+    if status not in FACT_STATUSES:
+        raise ValueError(f"unknown fact status {status!r}")
+    facts.append(
+        {
+            "id": f"{entity}.{claim}",
+            "entity": entity,
+            "kind": kind,
+            "claim": claim,
+            "value": value,
+            "source": source,
+            "status": status,
+        }
+    )
+
+
+def _gap(
+    gaps: list[dict[str, Any]],
+    entity: str,
+    claim: str,
+    reason: Any,
+    *,
+    source: str,
+) -> None:
+    gaps.append(
+        {
+            "id": f"{entity}.{claim}",
+            "entity": entity,
+            "claim": claim,
+            "reason": str(reason),
+            "source": source,
+        }
+    )
+
+
+def build_narrative_vector_v2(
+    meta: dict[str, Any],
+    moves: Iterable[dict[str, Any]],
+    opponent_moves: Iterable[dict[str, Any]] = (),
+    *,
+    max_turning: int = 3,
+    include_pv: bool = False,
+) -> dict[str, Any]:
+    """Build the versioned fact vector from the same fields as the v2 pack."""
+    move_list = [m for m in moves if m.get("ply") is not None]
+    opp_list = [m for m in opponent_moves if m.get("ply") is not None]
+    facts: list[dict[str, Any]] = []
+    gaps: list[dict[str, Any]] = []
+
+    color_raw = str(meta.get("color", "?") or "?")
+    color_cs = COLOR_CS.get(color_raw.lower(), color_raw)
+    result_raw = meta.get("result", "?")
+    outcome = player_outcome(result_raw, color_raw)
+    outcome_detail = OUTCOME_DETAIL_CS[outcome].format(color=color_cs)
+
+    _add(facts, "game", "result", result_raw, kind="summary", source="game.result")
+    _add(facts, "game", "color", color_raw, kind="summary", source="game.color")
+    _add(
+        facts,
+        "game",
+        "color_label",
+        color_cs,
+        kind="summary",
+        source="derived:COLOR_CS(game.color)",
+        status="derived",
+    )
+    _add(
+        facts,
+        "game",
+        "player_result",
+        OUTCOME_CS[outcome],
+        kind="summary",
+        source="derived:player_outcome(game.result, game.color)",
+        status="derived",
+    )
+    _add(
+        facts,
+        "game",
+        "player_result_detail",
+        outcome_detail,
+        kind="summary",
+        source="derived:player_outcome(game.result, game.color)",
+        status="derived",
+    )
+    _add(
+        facts,
+        "game",
+        "opening",
+        meta.get("opening", "?"),
+        kind="summary",
+        source="game.opening",
+    )
+    _add(
+        facts,
+        "game",
+        "time_control",
+        meta.get("time_control", "?"),
+        kind="summary",
+        source="game.time_control",
+    )
+
+    warning = meta.get("accuracy_warning")
+    if warning and "mate" in str(warning):
+        _add(
+            facts,
+            "game",
+            "accuracy_warning",
+            str(warning),
+            kind="summary",
+            source="analysis.accuracy_warning",
+        )
+    elif meta.get("acpl") is not None:
+        _add(
+            facts,
+            "game",
+            "acpl",
+            meta["acpl"],
+            kind="summary",
+            source="analysis.acpl",
+        )
+
+    stats = meta.get("phase_stats")
+    if isinstance(stats, dict) and stats:
+        for key in ("opening", "middlegame", "endgame"):
+            item = stats.get(key)
+            if not isinstance(item, dict):
+                continue
+            move_count = item.get("move_count")
+            if move_count is not None and int(move_count) <= 0:
+                continue
+            entity = f"phase_profile.{key}"
+            if item.get("acpl") is not None:
+                _add(
+                    facts,
+                    entity,
+                    "acpl",
+                    item["acpl"],
+                    kind="phase_profile",
+                    source=f"analysis.phase_stats.{key}.acpl",
+                    status="derived",
+                )
+            if move_count is not None:
+                _add(
+                    facts,
+                    entity,
+                    "move_count",
+                    move_count,
+                    kind="phase_profile",
+                    source=f"analysis.phase_stats.{key}.move_count",
+                    status="derived",
+                )
+            if item.get("flagged") is not None:
+                _add(
+                    facts,
+                    entity,
+                    "flagged",
+                    item["flagged"],
+                    kind="phase_profile",
+                    source=f"analysis.phase_stats.{key}.flagged",
+                    status="derived",
+                )
+
+    if move_list:
+        _add(
+            facts,
+            "flags",
+            "count",
+            len(move_list),
+            kind="flagged_count",
+            source="flagged_moves",
+            status="derived",
+        )
+
+    # 1) turning points ranked by win-probability swing, never by raw cp.
+    turning = sorted(move_list, key=_swing, reverse=True)[:max_turning]
+    turning = [m for m in turning if _swing(m) >= 10]
+    for m in sorted(turning, key=lambda x: int(x["ply"])):
+        ply = int(m["ply"])
+        entity = f"turning.{ply}"
+        _add(
+            facts,
+            entity,
+            "move_label",
+            move_label(ply, m.get("san")),
+            kind="turning_point",
+            source=f"flagged_moves[ply={ply}].ply+san",
+            status="derived",
+        )
+        before = _pct(m.get("win_prob_before"))
+        after = _pct(m.get("win_prob_after"))
+        if before is not None:
+            _add(
+                facts,
+                entity,
+                "win_prob_before_pct",
+                before,
+                kind="turning_point",
+                source=f"flagged_moves[ply={ply}].win_prob_before",
+                status="derived",
+            )
+        if after is not None:
+            _add(
+                facts,
+                entity,
+                "win_prob_after_pct",
+                after,
+                kind="turning_point",
+                source=f"flagged_moves[ply={ply}].win_prob_after",
+                status="derived",
+            )
+        phase_raw = str(m.get("phase") or "?")
+        _add(
+            facts,
+            entity,
+            "phase",
+            phase_raw,
+            kind="turning_point",
+            source=f"flagged_moves[ply={ply}].phase",
+        )
+        _add(
+            facts,
+            entity,
+            "phase_label",
+            PHASE_CS.get(phase_raw, phase_raw),
+            kind="turning_point",
+            source="derived:PHASE_CS(flagged_moves.phase)",
+            status="derived",
+        )
+        cls_raw = m.get("classification")
+        if cls_raw in CLASS_CS:
+            _add(
+                facts,
+                entity,
+                "classification",
+                str(cls_raw),
+                kind="turning_point",
+                source=f"flagged_moves[ply={ply}].classification",
+            )
+            _add(
+                facts,
+                entity,
+                "classification_label",
+                CLASS_CS[str(cls_raw)],
+                kind="turning_point",
+                source="derived:CLASS_CS(flagged_moves.classification)",
+                status="derived",
+            )
+        if m.get("best_move_san"):
+            _add(
+                facts,
+                entity,
+                "best_move_san",
+                m["best_move_san"],
+                kind="turning_point",
+                source=f"flagged_moves[ply={ply}].best_move_san",
+            )
+        if m.get("played_rank"):
+            _add(
+                facts,
+                entity,
+                "played_rank",
+                m["played_rank"],
+                kind="turning_point",
+                source=f"flagged_moves[ply={ply}].played_rank",
+            )
+        motif_raw = m.get("motif")
+        if motif_raw:
+            _add(
+                facts,
+                entity,
+                "motif",
+                str(motif_raw),
+                kind="turning_point",
+                source=f"flagged_moves[ply={ply}].motif",
+            )
+            motif_label = MOTIF_CS.get(str(motif_raw))
+            if motif_label:
+                _add(
+                    facts,
+                    entity,
+                    "motif_label",
+                    motif_label,
+                    kind="turning_point",
+                    source="derived:MOTIF_CS(flagged_moves.motif)",
+                    status="derived",
+                )
+        if m.get("mate_missed"):
+            _add(
+                facts,
+                entity,
+                "mate_missed",
+                m["mate_missed"],
+                kind="turning_point",
+                source=f"flagged_moves[ply={ply}].mate_missed",
+            )
+        if m.get("in_check_before"):
+            _add(
+                facts,
+                entity,
+                "in_check_before",
+                m["in_check_before"],
+                kind="turning_point",
+                source=f"flagged_moves[ply={ply}].in_check_before",
+            )
+        mechanism = _clean_mechanism(m.get("explanation"))
+        if mechanism:
+            _add(
+                facts,
+                entity,
+                "mechanism",
+                mechanism,
+                kind="turning_point",
+                source=f"flagged_moves[ply={ply}].explanation (sanitized)",
+                status="derived",
+            )
+        if include_pv:
+            lines = m.get("engine_lines") or []
+            best_pv: list[Any] = []
+            if isinstance(lines, list) and lines and isinstance(lines[0], dict):
+                best_pv = lines[0].get("pv") or []
+            if best_pv:
+                best_line = _format_pv(ply, best_pv)
+                if best_line:
+                    _add(
+                        facts,
+                        entity,
+                        "engine_lines_pv",
+                        best_line,
+                        kind="turning_point",
+                        source=f"flagged_moves[ply={ply}].engine_lines[0].pv",
+                        status="derived",
+                    )
+            played_pv = m.get("pv_played") or []
+            if played_pv and m.get("pv_played_unavailable") is None:
+                played_line = _format_pv(ply + 1, played_pv)
+                if played_line:
+                    _add(
+                        facts,
+                        entity,
+                        "played_pv",
+                        played_line,
+                        kind="turning_point",
+                        source=f"flagged_moves[ply={ply}].pv_played",
+                        status="derived",
+                    )
+        if m.get("pv_played_unavailable") is not None:
+            _gap(
+                gaps,
+                entity,
+                "played_pv_unavailable",
+                m.get("pv_played_unavailable"),
+                source=f"flagged_moves[ply={ply}].pv_played_unavailable",
+            )
+
+    # 1b) decisive impact that the swing filter may have dropped.
+    decisive = [m for m in move_list if m.get("game_impact") in _DECISIVE_IMPACTS]
+    turning_plies = {int(m["ply"]) for m in turning}
+    for m in [x for x in decisive if int(x["ply"]) not in turning_plies][:2]:
+        ply = int(m["ply"])
+        entity = f"decisive.{ply}"
+        _add(
+            facts,
+            entity,
+            "move_label",
+            move_label(ply, m.get("san")),
+            kind="decisive_point",
+            source=f"flagged_moves[ply={ply}].ply+san",
+            status="derived",
+        )
+        impact_raw = str(m.get("game_impact"))
+        _add(
+            facts,
+            entity,
+            "game_impact",
+            impact_raw,
+            kind="decisive_point",
+            source=f"flagged_moves[ply={ply}].game_impact",
+        )
+        _add(
+            facts,
+            entity,
+            "impact_label",
+            _IMPACT_CS.get(impact_raw, "změna průběhu"),
+            kind="decisive_point",
+            source="derived:_IMPACT_CS(flagged_moves.game_impact)",
+            status="derived",
+        )
+        if m.get("best_move_san"):
+            _add(
+                facts,
+                entity,
+                "best_move_san",
+                m["best_move_san"],
+                kind="decisive_point",
+                source=f"flagged_moves[ply={ply}].best_move_san",
+            )
+        if m.get("pv_played_unavailable") is not None:
+            _gap(
+                gaps,
+                entity,
+                "played_pv_unavailable",
+                m.get("pv_played_unavailable"),
+                source=f"flagged_moves[ply={ply}].pv_played_unavailable",
+            )
+
+    # 1c) qualitative PV board facts. Coordinates belong to the PV branch.
+    reads = meta.get("piece_reads")
+    if isinstance(reads, dict):
+        by_ply = {int(m["ply"]): m.get("san") for m in move_list if m.get("ply") is not None}
+
+        def _read_key(value: Any) -> int:
+            text = str(value)
+            return int(text) if text.isdigit() else 0
+
+        for key in sorted(reads, key=_read_key)[:2]:
+            if not str(key).isdigit():
+                continue
+            ply = int(key)
+            items = reads[key]
+            if not isinstance(items, list) or not by_ply.get(ply):
+                continue
+            threat = next(
+                (r for r in items if isinstance(r, dict) and r.get("semantic") == "threat"),
+                None,
+            )
+            if not isinstance(threat, dict) or not threat.get("th"):
+                continue
+            entity = f"piece_read.{ply}"
+            _add(
+                facts,
+                entity,
+                "move_label",
+                move_label(ply, by_ply[ply]),
+                kind="piece_read",
+                source=f"flagged_moves[ply={ply}].ply+san",
+                status="derived",
+            )
+            _add(
+                facts,
+                entity,
+                "threat",
+                threat["th"],
+                kind="piece_read",
+                source=f"piece_reads[ply={key}][semantic=threat].th",
+            )
+            if threat.get("sq"):
+                _add(
+                    facts,
+                    entity,
+                    "square",
+                    threat["sq"],
+                    kind="piece_read",
+                    source=f"piece_reads[ply={key}][semantic=threat].sq",
+                )
+
+    # 2) opponent errors the player did not punish.
+    missed: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    by_ply = {int(m["ply"]): m for m in move_list}
+    for o in sorted(opp_list, key=_swing, reverse=True):
+        if _swing(o) < 15:
+            continue
+        reply = by_ply.get(int(o["ply"]) + 1)
+        if reply is not None and _swing(reply) >= 10:
+            missed.append((o, reply))
+    if missed:
+        for o, r in missed[:2]:
+            o_ply = int(o["ply"])
+            r_ply = int(r["ply"])
+            entity = f"missed.{o_ply}.{r_ply}"
+            _add(
+                facts,
+                entity,
+                "opponent_move_label",
+                move_label(o_ply, o.get("san")),
+                kind="missed_opportunity",
+                source=f"opponent_moves[ply={o_ply}].ply+san",
+                status="derived",
+            )
+            _add(
+                facts,
+                entity,
+                "opponent_san",
+                o.get("san"),
+                kind="missed_opportunity",
+                source=f"opponent_moves[ply={o_ply}].san",
+            )
+            _add(
+                facts,
+                entity,
+                "reply_move_label",
+                move_label(r_ply, r.get("san")),
+                kind="missed_opportunity",
+                source=f"flagged_moves[ply={r_ply}].ply+san",
+                status="derived",
+            )
+            _add(
+                facts,
+                entity,
+                "reply_san",
+                r.get("san"),
+                kind="missed_opportunity",
+                source=f"flagged_moves[ply={r_ply}].san",
+            )
+            if r.get("best_move_san"):
+                _add(
+                    facts,
+                    entity,
+                    "reply_best_move_san",
+                    r["best_move_san"],
+                    kind="missed_opportunity",
+                    source=f"flagged_moves[ply={r_ply}].best_move_san",
+                )
+
+    # 3) error profile: counts are derived measurements, patterns are hypotheses.
+    if move_list:
+        by_class = Counter(m.get("classification") for m in move_list if m.get("classification"))
+        for cls_key in ("blunder", "mistake", "inaccuracy"):
+            count = by_class.get(cls_key)
+            if count:
+                _add(
+                    facts,
+                    f"error_profile.by_class.{cls_key}",
+                    "count",
+                    count,
+                    kind="error_profile",
+                    source="flagged_moves[].classification",
+                    status="derived",
+                )
+        by_phase = Counter(str(m.get("phase")) for m in move_list)
+        for phase_key in ("opening", "middlegame", "endgame"):
+            count = by_phase.get(phase_key)
+            if count:
+                _add(
+                    facts,
+                    f"error_profile.by_phase.{phase_key}",
+                    "count",
+                    count,
+                    kind="error_profile",
+                    source="flagged_moves[].phase",
+                    status="derived",
+                )
+        if by_phase:
+            phase, count = by_phase.most_common(1)[0]
+            _add(
+                facts,
+                "error_profile",
+                "most_common_phase",
+                {"phase": phase, "count": count},
+                kind="error_profile",
+                source="derived:Counter(flagged_moves[].phase).most_common(1)",
+                status="derived",
+            )
+        by_motif = Counter(str(m["motif"]) for m in move_list if m.get("motif"))
+        for motif, count in sorted(by_motif.items(), key=lambda kv: (-kv[1], kv[0]))[:2]:
+            if count >= 2 and motif in MOTIF_CS:
+                _add(
+                    facts,
+                    f"error_profile.repeated_motif.{motif}",
+                    "count",
+                    count,
+                    kind="error_profile",
+                    source="flagged_moves[].motif",
+                    status="hypothesis",
+                )
+
+    hypotheses = meta.get("pattern_hypotheses") or []
+    if isinstance(hypotheses, list):
+        seen_labels: set[str] = set()
+        order = 0
+        for item in hypotheses[:2]:
+            if not isinstance(item, dict):
+                continue
+            pattern_id = str(item.get("pattern_id") or "")
+            label = PATTERN_CS.get(pattern_id)
+            if not label or label in seen_labels:
+                continue
+            seen_labels.add(label)
+            order += 1
+            _add(
+                facts,
+                f"pattern_hypothesis.{pattern_id or order}",
+                "label",
+                label,
+                kind="pattern_hypothesis",
+                source=f"patterns[pattern_id={pattern_id}].pattern_id",
+                status="hypothesis",
+            )
+    coverage = meta.get("pattern_coverage")
+    if isinstance(coverage, dict) and coverage.get("flagged") and "matched" in coverage:
+        _add(
+            facts,
+            "pattern_coverage",
+            "flagged",
+            coverage["flagged"],
+            kind="pattern_coverage",
+            source="patterns_meta.coverage.flagged",
+            status="derived",
+        )
+        _add(
+            facts,
+            "pattern_coverage",
+            "matched",
+            coverage["matched"],
+            kind="pattern_coverage",
+            source="patterns_meta.coverage.matched",
+            status="derived",
+        )
+    if meta.get("what_worked"):
+        worked = meta["what_worked"]
+        _add(
+            facts,
+            "what_worked",
+            "phase",
+            worked,
+            kind="what_worked",
+            source="derived:best_phase(analysis.phase_stats)",
+            status="derived",
+        )
+        _add(
+            facts,
+            "what_worked",
+            "phase_label",
+            PHASE_CS.get(worked, worked),
+            kind="what_worked",
+            source="derived:PHASE_CS(what_worked.phase)",
+            status="derived",
+        )
+    if meta.get("clock_note"):
+        _add(
+            facts,
+            "clock",
+            "note",
+            meta["clock_note"],
+            kind="clock",
+            source="clock_data.plies",
+            status="derived",
+        )
+
+    vector: dict[str, Any] = {
+        "schema": NARRATIVE_VECTOR_SCHEMA,
+        "version": NARRATIVE_VECTOR_VERSION,
+        "facts": facts,
+        "gaps": gaps,
+    }
+    vector["hash"] = narrative_vector_hash(vector)
+    return vector
+
+
+def narrative_vector_hash(vector: Mapping[str, Any]) -> str:
+    """Canonical content hash of the vector facts/gaps, excluding `hash`."""
+    payload = {
+        "schema": vector.get("schema"),
+        "version": vector.get("version"),
+        "facts": sorted(
+            vector.get("facts", []),
+            key=lambda item: str(item.get("id", "")) if isinstance(item, Mapping) else "",
+        ),
+        "gaps": sorted(
+            vector.get("gaps", []),
+            key=lambda item: str(item.get("id", "")) if isinstance(item, Mapping) else "",
+        ),
+    }
+    blob = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
+
+
+def _groups(vector: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    grouped: dict[str, dict[str, Any]] = {}
+    for fact in vector.get("facts", []):
+        if not isinstance(fact, Mapping):
+            continue
+        entity = fact.get("entity")
+        claim = fact.get("claim")
+        if not isinstance(entity, str) or not isinstance(claim, str):
+            continue
+        grouped.setdefault(entity, {})[claim] = fact.get("value")
+    return grouped
+
+
+def render_fact_pack_v2(vector: Mapping[str, Any]) -> str:
+    """Render the existing Czech fact-pack text solely from the vector."""
+    groups = _groups(vector)
+    out: list[str] = []
+
+    game = groups.get("game", {})
+    out.append(
+        f"Výsledek: {game.get('result', '?')}. Hráč hraje za: {game.get('color_label', '?')}. "
+        f"Výsledek pro hráče: {game.get('player_result', 'NEZNÁMÝ')} "
+        f"({game.get('player_result_detail', 'výsledek není známý')}). "
+        f"Zahájení: {game.get('opening', '?')}. Tempo: {game.get('time_control', '?')}."
+    )
+    warning = game.get("accuracy_warning")
+    if warning and "mate" in str(warning):
+        out.append("ACPL je zkreslená matovou odchylkou; nehodnoť podle ní úroveň hry.")
+    elif game.get("acpl") is not None:
+        out.append(f"Průměrná ztráta na tah: {game['acpl']} (míra ztrát, ne známka).")
+
+    phase_entries: list[str] = []
+    for key in ("opening", "middlegame", "endgame"):
+        profile = groups.get(f"phase_profile.{key}")
+        if not profile:
+            continue
+        bits: list[str] = []
+        if profile.get("acpl") is not None:
+            bits.append(f"ACPL {profile['acpl']}")
+        if profile.get("move_count") is not None:
+            bits.append(f"tahů {profile['move_count']}")
+        if profile.get("flagged") is not None:
+            bits.append(f"chyb {profile['flagged']}")
+        if bits:
+            phase_entries.append(f"{PHASE_CS.get(key, key)} ({', '.join(bits)})")
+    if phase_entries:
+        out.append("Profil fází: " + "; ".join(phase_entries) + ".")
+
+    if groups.get("flags", {}).get("count") is not None:
+        out.append(f"Flagované tahy celkem: {groups['flags']['count']}.")
+
+    turning_entities = [entity for entity in groups if entity.startswith("turning.")]
+    if turning_entities:
+        out.append("Zlomové tahy hráče (seřazeno podle dopadu na šanci na výhru):")
+    for entity in turning_entities:
+        item = groups[entity]
+        parts = [str(item.get("move_label", "?"))]
+        before = item.get("win_prob_before_pct")
+        after = item.get("win_prob_after_pct")
+        if before is not None and after is not None:
+            parts.append(f"šance na výhru {before} % → {after} %")
+        parts.append(str(item.get("phase_label", "?")))
+        if item.get("classification_label"):
+            parts.append(str(item["classification_label"]))
+        if item.get("best_move_san"):
+            parts.append(f"správně bylo {item['best_move_san']}")
+        if item.get("played_rank"):
+            parts.append(f"zahraný tah byl až {item['played_rank']}. nejlepší")
+        if item.get("motif_label"):
+            parts.append(f"motiv: {item['motif_label']}")
+        if item.get("mate_missed"):
+            parts.append("přehlédnutý mat")
+        if item.get("in_check_before"):
+            parts.append("hráč byl před tahem v šachu")
+        line = "- " + ", ".join(parts)
+        if item.get("mechanism"):
+            line += f". Okolnosti: {item['mechanism']}"
+        extras: list[str] = []
+        if item.get("engine_lines_pv"):
+            extras.append(f"Pokračování nejlepšího tahu: {item['engine_lines_pv']}")
+        if item.get("played_pv"):
+            extras.append(f"Po zahrání: {item['played_pv']}")
+        if extras:
+            line += ". " + ". ".join(extras)
+        out.append(line)
+
+    for entity in [entity for entity in groups if entity.startswith("decisive.")]:
+        item = groups[entity]
+        parts = [str(item.get("move_label", "?")), str(item.get("impact_label", "změna průběhu"))]
+        if item.get("best_move_san"):
+            parts.append(f"správně bylo {item['best_move_san']}")
+        out.append("- Rozhodující tah: " + ", ".join(parts))
+
+    for entity in [entity for entity in groups if entity.startswith("piece_read.")]:
+        item = groups[entity]
+        square = f" z pole {item['square']}" if item.get("square") else ""
+        out.append(
+            f"- Motorová varianta z pozice před {item.get('move_label', '?')} "
+            f"ukazuje {item.get('threat', '?')}{square} (větev PV, ne odehraná pozice)."
+        )
+
+    missed_entities = [entity for entity in groups if entity.startswith("missed.")]
+    if missed_entities:
+        out.append("Soupeřovy chyby, které hráč nevyužil:")
+    for entity in missed_entities:
+        item = groups[entity]
+        line = (
+            f"- soupeř {item.get('opponent_move_label', '?')} (chyba), "
+            f"hráč odpověděl {item.get('reply_move_label', '?')}"
+        )
+        if item.get("reply_best_move_san"):
+            line += f", lepší {item['reply_best_move_san']}"
+        out.append(line)
+
+    class_parts: list[str] = []
+    for cls_key in ("blunder", "mistake", "inaccuracy"):
+        item = groups.get(f"error_profile.by_class.{cls_key}", {})
+        if item.get("count"):
+            class_parts.append(f"{item['count']}× {CLASS_CS[cls_key]}")
+    if class_parts:
+        out.append("Chyby celkem: " + ", ".join(class_parts) + ".")
+
+    phase_parts: list[str] = []
+    for phase_key in ("opening", "middlegame", "endgame"):
+        item = groups.get(f"error_profile.by_phase.{phase_key}", {})
+        if item.get("count"):
+            phase_parts.append(f"{PHASE_CS.get(phase_key, phase_key)} {item['count']}")
+    if phase_parts:
+        out.append("Chyby podle fází: " + ", ".join(phase_parts) + ".")
+
+    most_common = groups.get("error_profile", {}).get("most_common_phase")
+    if isinstance(most_common, dict):
+        phase = str(most_common.get("phase", "?"))
+        out.append(
+            f"Nejvíc chyb ve fázi: {PHASE_CS.get(phase, phase)} ({most_common.get('count')})."
+        )
+
+    for entity in [
+        entity for entity in groups if entity.startswith("error_profile.repeated_motif.")
+    ]:
+        motif = entity.rsplit(".", 1)[-1]
+        count = groups[entity].get("count")
+        out.append(
+            f"Opakovaný motiv chyb: {MOTIF_CS[motif]} ({count}×) — hypotéza, ne potvrzený návyk."
+        )
+
+    labels: list[str] = []
+    for entity in [entity for entity in groups if entity.startswith("pattern_hypothesis.")]:
+        label = groups[entity].get("label")
+        if label and str(label) not in labels:
+            labels.append(str(label))
+    if labels:
+        out.append("Možné vzorce (hypotézy, ne potvrzené návyky): " + "; ".join(labels) + ".")
+
+    coverage = groups.get("pattern_coverage", {})
+    if coverage.get("flagged") and "matched" in coverage:
+        out.append(
+            f"Patterny jsou hypotézy z jedné partie: {coverage['matched']} z "
+            f"{coverage['flagged']} flagovaných tahů mělo pojmenovaný vzorec."
+        )
+
+    worked = groups.get("what_worked", {})
+    if worked.get("phase_label"):
+        out.append(f"Nejpevnější fáze: {worked['phase_label']}.")
+
+    clock = groups.get("clock", {})
+    if clock.get("note"):
+        out.append(f"Čas: {clock['note']}.")
+
+    return "\n".join(out)

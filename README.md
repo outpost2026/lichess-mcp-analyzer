@@ -8,7 +8,7 @@
 
 > **Standing goal (dev notes 2026-12-21):** vytvořit custom originální coaching a analytický nástroj pro zlepšení a pochopení šachové hry. Každá iterace zvyšuje SNR (deterministický fakt → narativ → board), ne objem dat.
 
-Verze: `0.1.0` (balíček) | Bridge **`0.4.2`** | Extension **`0.4.2`** | Stav (2026-12-21, po P0/P1 opravách, verzovacím bumpu, N1 cache identitě, N1b LLM opt-inu a volbách složek reportů): **single-game pipeline [2.9]** (compact 2.9 default, detailed 1.2) + LLM narativní coaching na OpenCode Go (`glm-5.3-flash`) | Testy: **703 passed / 18 deselected** (real-engine) | mypy: **PASS** | Nástrojů: **18** | Schémata: compact 2.9 / detailed 1.2 / cross-game 1.4 / game_full 1.0
+Verze: `0.1.0` (balíček) | Bridge **`0.4.2`** | Extension **`0.4.2`** | Stav (2026-12-22, po P0/P1 opravách, verzovacím bumpu, N1 cache identitě, N1b LLM opt-inu, volbách složek reportů a interním narrative vektoru v0.1): **single-game pipeline [2.9]** (compact 2.9 default, detailed 1.2) + LLM narativní coaching na OpenCode Go (`glm-5.3-flash`) | Testy: **713 passed / 18 deselected** (real-engine) | mypy: **PASS** | Nástrojů: **18** | Schémata: compact 2.9 / detailed 1.2 / cross-game 1.4 / game_full 1.0
 
 
 ## Proč?
@@ -221,6 +221,14 @@ v2 zvyšuje na 1 600 znaků i pro Pollinations. `NARRATIVE_V2=0` je kill switch
 zpět na v1. Když fact pack neobsahuje žádný tah, kontrola konkrétnosti se
 přeskočí místo vynuceného retry; když neobsahuje zlom se změnou šance >= 10 %,
 zlomový tah se nevymýšlí.
+
+Od 2026-12-22 je zdrojem textového fact packu interní deterministický
+`narrative_fact_vector` (v0.1): atomické fakty s `id`, `source`, `status`
+(`measured`/`derived`/`hypothesis`) a odděleným `hash` obsahu faktů.
+`build_fact_pack_v2()` je jeho renderer; report JSON nese v `llm.narrative_vector`
+jen metadata (schema/version/hash/počty), nikoli nový veřejný kontrakt.
+`scripts/audit_narrative_corpus.py` vytváří privacy-safe manifest lokálního
+korpusu pro gold set.
 
 Extension si narativ vyžádá přes `GET /games/{id}/narrative?color=<pov>`; výchozí
 volání vrací jen uloženou naraci z `data/analytics.db` nebo z reportu. Při cache miss

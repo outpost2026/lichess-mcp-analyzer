@@ -45,13 +45,16 @@ from lichess_analyzer_mcp.services.llm_client import (
 )
 from lichess_analyzer_mcp.services.narrative_v2 import (
     NARRATIVE_SYSTEM_PROMPT_V2,
-    build_fact_pack_v2,
     build_prompt_v2,
     fact_pack_variant,
     grounding_ready,
     narrative_contract_identity,
     validate_outcome_claim,
     validate_specificity,
+)
+from lichess_analyzer_mcp.services.narrative_vector import (
+    build_narrative_vector_v2,
+    render_fact_pack_v2,
 )
 from lichess_analyzer_mcp.services.logger import get_logger
 from lichess_analyzer_mcp.services.pipeline_status import pipeline_block
@@ -726,6 +729,7 @@ async def build_response(
     }
     narrative_system = NARRATIVE_SYSTEM_PROMPT
     v2_pack = ""
+    narrative_vector_summary: dict[str, Any] | None = None
 
     def _make_prompt(limit: int, note: str = "") -> str:
         if use_v2:
@@ -748,7 +752,7 @@ async def build_response(
         }
         # v2 (docs/AUDIT_NARRATIVE_V2.md): grounded move references + if-then habit.
         # `flagged` holds the player's moves only; opponent errors need a follow-up.
-        v2_pack = build_fact_pack_v2(
+        narrative_vector = build_narrative_vector_v2(
             {
                 "result": game_info.get("result", "?"),
                 "color": detected_color,
@@ -773,6 +777,14 @@ async def build_response(
             flagged,
             include_pv=fact_variant == "rich",
         )
+        v2_pack = render_fact_pack_v2(narrative_vector)
+        narrative_vector_summary = {
+            "schema": narrative_vector["schema"],
+            "version": narrative_vector["version"],
+            "hash": narrative_vector["hash"],
+            "facts": len(narrative_vector["facts"]),
+            "gaps": len(narrative_vector["gaps"]),
+        }
         narrative_system = NARRATIVE_SYSTEM_PROMPT_V2
     prompt = _make_prompt(char_limit)
 
@@ -1026,6 +1038,7 @@ async def build_response(
             "format_valid": not format_violations,
             "format_violations": format_violations,
             "narrative_identity": narrative_identity,
+            "narrative_vector": narrative_vector_summary,
         },
         "report": report_text,
         "report_meta": {

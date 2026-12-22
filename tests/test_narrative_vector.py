@@ -1,0 +1,191 @@
+"""Deterministic narrative fact vector: provenance, content hash, rendering."""
+
+from __future__ import annotations
+
+from lichess_analyzer_mcp.services.narrative_v2 import build_fact_pack_v2
+from lichess_analyzer_mcp.services.narrative_vector import (
+    FACT_STATUSES,
+    build_narrative_vector_v2,
+    narrative_vector_hash,
+    render_fact_pack_v2,
+)
+
+META = {
+    "result": "0-1",
+    "color": "white",
+    "opening": "Vienna Game",
+    "time_control": "180+2",
+    "acpl": 41.1,
+}
+MOVES = [
+    {
+        "ply": 45,
+        "san": "Qxb7",
+        "classification": "blunder",
+        "cp_loss": 420,
+        "phase": "middlegame",
+        "win_prob_before": 0.62,
+        "win_prob_after": 0.18,
+        "best_move_san": "Qd2",
+        "motif": "hanging_piece",
+        "played_rank": 6,
+        "explanation": "Dáma po braní nemá únik.",
+        "engine_lines": [{"rank": 1, "san": "Qd2", "pv": ["Qd2", "Nf3", "Qd6"]}],
+        "pv_played": ["Nf3", "Qe4"],
+    },
+    {
+        "ply": 31,
+        "san": "Nd5",
+        "classification": "mistake",
+        "cp_loss": 160,
+        "phase": "middlegame",
+        "win_prob_before": 0.55,
+        "win_prob_after": 0.40,
+        "best_move_san": "Bg5",
+        "motif": "hanging_piece",
+    },
+]
+
+
+def _by_id(vector):
+    return {fact["id"]: fact for fact in vector["facts"]}
+
+
+def test_vector_is_atomic_with_source_and_status():
+    vector = build_narrative_vector_v2(META, MOVES)
+    assert vector["schema"] == "narrative_fact_vector"
+    assert vector["version"] == "0.1"
+    facts = vector["facts"]
+    assert facts
+    ids = [fact["id"] for fact in facts]
+    assert len(ids) == len(set(ids))
+    for fact in facts:
+        assert fact["id"] == f"{fact['entity']}.{fact['claim']}"
+        assert fact["kind"]
+        assert fact["source"]
+        assert fact["status"] in FACT_STATUSES
+        assert "value" in fact
+    assert vector["hash"] == narrative_vector_hash(vector)
+
+
+def test_content_hash_tracks_facts_not_insertion_order_or_hash_field():
+    first = build_narrative_vector_v2(META, MOVES)
+    second = build_narrative_vector_v2(META, MOVES)
+    assert first["hash"] == second["hash"]
+    reordered = {
+        **first,
+        "facts": list(reversed(first["facts"])),
+        "gaps": list(reversed(first["gaps"])),
+    }
+    assert narrative_vector_hash(reordered) == first["hash"]
+
+    changed_meta = {**META, "acpl": 42.0}
+    changed = build_narrative_vector_v2(changed_meta, MOVES)
+    assert changed["hash"] != first["hash"]
+
+
+def test_rendered_pack_is_projection_of_the_vector():
+    vector = build_narrative_vector_v2(META, MOVES)
+    pack = render_fact_pack_v2(vector)
+    assert pack == build_fact_pack_v2(META, MOVES)
+    assert "23. Qxb7" in pack
+    assert "Výsledek pro hráče: PROHRA (bílý partii prohrál)." in pack
+    assert "správně bylo Qd2" in pack
+    assert "Opakovaný motiv chyb: nechráněná figura (2×)" in pack
+
+
+def test_outcome_is_explicit_for_black_win_and_gaps_are_separate():
+    moves = [dict(MOVES[0], pv_played=[], pv_played_unavailable="no_continuation")]
+    vector = build_narrative_vector_v2(
+        dict(META, result="0-1", color="black"), moves, include_pv=False
+    )
+    facts = _by_id(vector)
+    assert facts["game.player_result"]["value"] == "VÝHRA"
+    assert facts["game.player_result"]["status"] == "derived"
+    assert facts["game.player_result_detail"]["value"] == "černý partii vyhrál"
+    assert facts["game.result"]["value"] == "0-1"
+    assert any(gap["id"] == "turning.45.played_pv_unavailable" for gap in vector["gaps"])
+    assert "turning.45.engine_lines_pv" not in facts
+
+
+def test_rich_variant_adds_pv_facts_with_branch_sources():
+    vector = build_narrative_vector_v2(META, MOVES, include_pv=True)
+    facts = _by_id(vector)
+    assert facts["turning.45.engine_lines_pv"]["value"] == "23. Qd2 23... Nf3 24. Qd6"
+    assert facts["turning.45.engine_lines_pv"]["source"].endswith("engine_lines[0].pv")
+    assert facts["turning.45.played_pv"]["value"] == "23... Nf3 24. Qe4"
+    assert facts["turning.45.played_pv"]["source"].endswith("pv_played")
+    assert facts["turning.45.played_pv"]["status"] == "derived"
+    assert "Pokračování nejlepšího tahu: 23. Qd2 23... Nf3 24. Qd6" in render_fact_pack_v2(vector)
+
+
+def test_no_measured_swing_does_not_create_a_turning_fact():
+    quiet = [
+        {
+            "ply": 10,
+            "san": "Nf3",
+            "classification": "inaccuracy",
+            "cp_loss": 10,
+            "phase": "opening",
+            "win_prob_before": 0.52,
+            "win_prob_after": 0.50,
+        }
+    ]
+    vector = build_narrative_vector_v2(META, quiet)
+    assert not any(fact["entity"].startswith("turning.") for fact in vector["facts"])
+    assert "Zlomové tahy hráče" not in render_fact_pack_v2(vector)
+
+
+def test_patterns_are_hypotheses_and_coverage_is_measured():
+    meta = dict(
+        META,
+        pattern_hypotheses=[{"pattern_id": "B"}, {"pattern_id": "U"}],
+        pattern_coverage={"flagged": 4, "matched": 2},
+    )
+    vector = build_narrative_vector_v2(meta, MOVES)
+    facts = _by_id(vector)
+    assert facts["pattern_hypothesis.B.label"]["status"] == "hypothesis"
+    assert facts["pattern_hypothesis.B.label"]["value"] == "automatické braní"
+    assert facts["pattern_coverage.matched"]["status"] == "derived"
+    assert facts["pattern_coverage.matched"]["source"] == "patterns_meta.coverage.matched"
+
+
+def test_piece_read_and_missed_opportunity_keep_provenance():
+    meta = dict(
+        META,
+        pattern_coverage={"flagged": 3, "matched": 1},
+        piece_reads={
+            "45": [
+                {
+                    "sq": "b7",
+                    "pc": "q",
+                    "role": "monster",
+                    "th": "Qxb7",
+                    "side": "black",
+                    "target": "c6",
+                    "victim": None,
+                    "kind": "capture",
+                    "semantic": "threat",
+                }
+            ]
+        },
+    )
+    opp = [
+        {
+            "ply": 44,
+            "san": "Qe7",
+            "cp_loss": 300,
+            "win_prob_before": 0.60,
+            "win_prob_after": 0.35,
+        }
+    ]
+    vector = build_narrative_vector_v2(meta, MOVES, opp)
+    facts = _by_id(vector)
+    assert facts["piece_read.45.threat"]["source"].startswith("piece_reads[ply=45]")
+    assert facts["piece_read.45.square"]["value"] == "b7"
+    assert facts["missed.44.45.opponent_move_label"]["value"] == "22... Qe7"
+    assert facts["missed.44.45.reply_move_label"]["value"] == "23. Qxb7"
+    rendered = render_fact_pack_v2(vector)
+    assert "Motorová varianta z pozice před 23. Qxb7" in rendered
+    assert "(větev PV, ne odehraná pozice)" in rendered
+    assert "Soupeřovy chyby, které hráč nevyužil:" in rendered
