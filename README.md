@@ -233,8 +233,9 @@ Od 2026-12-22 je zdrojem textového fact packu interní deterministický
 (`measured`/`derived`/`hypothesis`) a odděleným `hash` obsahu faktů.
 `build_fact_pack_v2()` je jeho renderer; report JSON nese v `llm.narrative_vector`
 jen metadata (schema/version/hash/počty), nikoli nový veřejný kontrakt.
-`scripts/prepare_gold_narratives.py` podporuje varianty `gold-v1` a `base-v2`
-pro A/B na zlaté sadě. Navazující `scripts/build_narrative_gold_set.py` vybírá
+`scripts/prepare_gold_narratives.py` podporuje varianty `gold-v1`, `gold-v2` a
+`base-v2` pro A/B na zlaté sadě; při opakovaném `--generate` znovu použije jen
+texty se stejným `prompt_hash`. Navazující `scripts/build_narrative_gold_set.py` vybírá
 deterministicky 16 kandidátů (vyvážené barvy, výsledky, fáze, PV a rozhodující
 momenty) s referenčním vektorem a prázdným lidským review template; výběr je
 schválený a vyřazuje předčasně ukončené partie (`Termination != Normal`, méně
@@ -244,8 +245,14 @@ s `evidence_fact_ids`. `scripts/evaluate_narrative_gold.py` přes ně spouští
 offline evaluaci schválené sady (validátory, claim audit, prázdná lidská
 rubrika, deterministická brána) a vydává lokální JSON report. Prompt `gold-v1`
 (`services/narrative_gold.py`) přidává k v2 pravidlům poznatky z rešerše
-šachové pedagogiky; `scripts/prepare_gold_narratives.py` připraví requesty
-a explicitně přes `--generate` vygeneruje submission soubor pro harness.
+šachové pedagogiky; `gold-v2` k němu doplňuje tvrdá pravidla z měření (zákaz
+řadicích tvrzení a připsané kauzality, přesná atribuce PV a druhu tahu, ACPL
+varování, dva ukotvené tahy). `scripts/prepare_gold_narratives.py` připraví
+requesty a explicitně přes `--generate` vygeneruje submission soubor pro
+harness. `scripts/render_narrative_review_pack.py` z lokálních artefaktů staví
+lidskou čtecí vrstvu se **plnými texty** všech variant, fact packem, gate a LLM
+recenzemi (`samples/narrative_review_gold.md`, commitovaný vzorek; pro rychlé
+čtení jedné partie `--fixture gold-02`).
 
 Extension si narativ vyžádá přes `GET /games/{id}/narrative?color=<pov>`; výchozí
 volání vrací jen uloženou naraci z `data/analytics.db` nebo z reportu. Při cache miss

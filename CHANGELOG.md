@@ -8,6 +8,34 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [LLM-GOLD-V2-REVIEW-PACK] - 2026-12-22
+
+Prompt `gold-v2` a lidská čtecí vrstva plných textů zlaté sady.
+
+- **`services/narrative_gold.py`:** nová verzovaná varianta `gold-v2`
+  (hash `9b1f4e01e71744f4`) = `gold-v1` + pravidla z měření: zákaz řadicích
+  tvrzení („největší propad“) bez opory ve faktech, přesná atribuce PV a slova
+  „správně“, klasifikace tahu podle SAN (pěšec vs figura), zákaz připsané
+  kauzality/psychologie, ACPL varování, koučovský standard a nejméně dva
+  ukotvené tahy v plném tvaru.
+- **`scripts/prepare_gold_narratives.py`:** podpora `gold-v2`; při opakovaném
+  `--generate` se znovu použije jen text se shodným `prompt_hash` (jinak by
+  stará narace po změně promptu tiše zůstala).
+- **`scripts/render_narrative_review_pack.py` + `samples/narrative_review_gold.md`:**
+  offline renderer a commitovaný vzorek se **plnými texty** všech 16 partií
+  (base-v2/glm, gold-v1/glm, gold-v1/luna, gold-v2/luna, gold-v1/haiku),
+  fact packem, gate a LLM recenzemi; `--fixture gold-02` vypíše jednu partii.
+- **Měření `gold-v2` (OpenRouter `openai/gpt-6-luna`, 16 partií):** 16/16
+  vygenerováno, gate 15/16 (1× `no_if_then_habit`, `gold-12`), claim audit
+  145 supported / 0 unsupported, Ø 764 znaků. Slepá recenze
+  `deepseek-v4.1-flash` (`gold-v1` vs `gold-v2`, 32/32 OK): critical 0/16 vs
+  2/16, Ø 6 os 4,64 vs 4,46 (coaching_value 3,75 vs 3,88), páry 7/4/5 ve
+  prospěch `gold-v2`, factual_accuracy 4,94 vs 4,81, evidence_coverage 4,88
+  vs 4,19. Produkční prompt zůstává `base-v2`.
+- **Testy:** `tests/test_prepare_gold_narratives.py` (gold-v2, prompt-hash
+  invalidace) a `tests/test_render_narrative_review_pack.py` (plné texty,
+  gate, recenze, `--fixture` filtr).
+
 ## [LLM-PROVIDERS-LEGACY-POLLINATIONS] - 2026-12-22
 
 Pollinations (keyless `openai`) označen za legacy a odstraněn ze všech

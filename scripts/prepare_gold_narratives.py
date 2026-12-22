@@ -16,6 +16,7 @@ import argparse
 import json
 import os
 import sys
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -170,12 +171,16 @@ def generate_submissions(
         for request in requests
         if isinstance(request, dict)
     }
+    prompt_meta = bundle.get("prompt") if isinstance(bundle.get("prompt"), dict) else {}
+    prompt_hash = str(prompt_meta.get("prompt_hash") or "")
     existing = {
-        key: value for key, value in _load_existing(out_path).items() if key in requested_keys
+        key: value
+        for key, value in _load_existing(out_path).items()
+        if key in requested_keys
+        and (not prompt_hash or str(value.get("prompt_hash") or "") == prompt_hash)
     }
     failures: list[dict[str, Any]] = []
     call = call_fn or _default_call(bundle, timeout_s)
-    prompt_meta = bundle.get("prompt") if isinstance(bundle.get("prompt"), dict) else {}
     processed = 0
     for request in requests:
         if limit and processed >= limit:
@@ -186,6 +191,7 @@ def generate_submissions(
         if existing.get(key, {}).get("text"):
             continue
         processed += 1
+        started = time.perf_counter()
         try:
             report, cascade_log, exhausted, provider = call(
                 str(request.get("user_prompt") or ""),
@@ -213,6 +219,16 @@ def generate_submissions(
             )
             continue
         model = _model_from_log(cascade_log if isinstance(cascade_log, list) else [], provider)
+        usage_entry = next(
+            (
+                entry
+                for entry in (cascade_log if isinstance(cascade_log, list) else [])
+                if isinstance(entry, dict)
+                and not entry.get("skipped")
+                and entry.get("provider") == provider
+            ),
+            {},
+        )
         existing[key] = {
             "game_id": game_id,
             "color": color,
@@ -225,6 +241,14 @@ def generate_submissions(
             "prompt_version": request.get("prompt_version"),
             "prompt_hash": request.get("prompt_hash"),
             "reference_vector_hash": request.get("reference_vector_hash"),
+            "latency_s": round(time.perf_counter() - started, 2),
+            "usage": {
+                "prompt_tokens": usage_entry.get("prompt_tokens"),
+                "completion_tokens": usage_entry.get("completion_tokens"),
+                "reasoning_tokens": usage_entry.get("reasoning_tokens"),
+                "cost_usd": usage_entry.get("cost_usd"),
+                "provider_route": usage_entry.get("provider_route"),
+            },
         }
         payload = {
             "schema": SUBMISSION_SCHEMA,
@@ -261,7 +285,7 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--char-limit", type=int, default=DEFAULT_CHAR_LIMIT)
     parser.add_argument(
         "--prompt-variant",
-        choices=("gold-v1", "base-v2"),
+        choices=("gold-v1", "gold-v2", "base-v2"),
         default=GOLD_NARRATIVE_PROMPT_VERSION,
     )
     parser.add_argument("--generate", action="store_true")

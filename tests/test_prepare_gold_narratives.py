@@ -7,8 +7,11 @@ import json
 from lichess_analyzer_mcp.services.narrative_gold import (
     GOLD_NARRATIVE_PROMPT_VERSION,
     GOLD_NARRATIVE_SYSTEM_PROMPT,
+    GOLD_V2_PROMPT_VERSION,
+    GOLD_V2_SYSTEM_PROMPT,
     build_gold_prompt,
     gold_prompt_identity,
+    prompt_contract,
 )
 from lichess_analyzer_mcp.services.narrative_vector import build_narrative_vector_v2
 from scripts.prepare_gold_narratives import generate_submissions, prepare_bundle
@@ -90,6 +93,34 @@ def test_prepare_bundle_supports_base_v2_baseline():
     assert "23. Qxb7" in request["user_prompt"]
 
 
+def test_gold_v2_is_separate_versioned_prompt_with_failure_lessons():
+    identity = prompt_contract(GOLD_V2_PROMPT_VERSION)
+    assert identity["prompt_version"] == GOLD_V2_PROMPT_VERSION == "gold-v2"
+    assert identity["prompt_hash"] != gold_prompt_identity()["prompt_hash"]
+    assert "GOLD_V2_ADDENDUM" not in identity
+    system = identity["system_prompt"]
+    assert system == GOLD_V2_SYSTEM_PROMPT
+    assert GOLD_NARRATIVE_SYSTEM_PROMPT in system
+    for marker in (
+        "největší propad",
+        "Pěšcové braní",
+        "mechanismus ve faktech není",
+        "varování",
+        "Koučovský standard",
+    ):
+        assert marker in system
+
+
+def test_prepare_bundle_supports_gold_v2_variant():
+    bundle = prepare_bundle(_gold(), prompt_variant=GOLD_V2_PROMPT_VERSION)
+    assert bundle["prompt"]["prompt_version"] == "gold-v2"
+    assert "DODATKOVÁ PRAVIDLA PRO gold-v2" in bundle["system_prompt"]
+    request = bundle["requests"][0]
+    assert request["prompt_version"] == "gold-v2"
+    assert request["prompt_hash"] == bundle["prompt"]["prompt_hash"]
+    assert "23. Qxb7" in request["user_prompt"]
+
+
 def test_generate_submissions_uses_injected_call_and_resumes(tmp_path):
     bundle = prepare_bundle(_gold())
     out = str(tmp_path / "submissions.json")
@@ -109,6 +140,14 @@ def test_generate_submissions_uses_injected_call_and_resumes(tmp_path):
     assert len(first["narratives"]) == 1
     assert first["narratives"][0]["model"] == "test-model"
     assert first["narratives"][0]["prompt_version"] == "gold-v1"
+    assert isinstance(first["narratives"][0]["latency_s"], float)
+    assert set(first["narratives"][0]["usage"]) == {
+        "prompt_tokens",
+        "completion_tokens",
+        "reasoning_tokens",
+        "cost_usd",
+        "provider_route",
+    }
     assert first["failures"] == []
 
     second = generate_submissions(bundle, out, call_fn=fake_call)
@@ -124,6 +163,23 @@ def test_generate_submissions_uses_injected_call_and_resumes(tmp_path):
     third = generate_submissions(bundle, out, call_fn=fake_call)
     assert len(third["narratives"]) == 1
     assert calls["count"] == 1
+
+
+def test_generate_submissions_regenerates_when_prompt_hash_changes(tmp_path):
+    out = str(tmp_path / "submissions.json")
+    calls = {"count": 0}
+
+    def fake_call(prompt, context):
+        calls["count"] += 1
+        return ("## Co se stalo\nText.", [{"provider": "Test", "model": "m"}], False, "Test")
+
+    generate_submissions(prepare_bundle(_gold(), prompt_variant="gold-v1"), out, call_fn=fake_call)
+    assert calls["count"] == 1
+    result = generate_submissions(
+        prepare_bundle(_gold(), prompt_variant="gold-v2"), out, call_fn=fake_call
+    )
+    assert calls["count"] == 2
+    assert result["narratives"][0]["prompt_version"] == "gold-v2"
 
 
 def test_generate_submissions_records_provider_failure(tmp_path):

@@ -17,7 +17,13 @@ from lichess_analyzer_mcp.services.narrative_v2 import (
 )
 
 GOLD_NARRATIVE_PROMPT_VERSION = "gold-v1"
+GOLD_V2_PROMPT_VERSION = "gold-v2"
 BASE_NARRATIVE_PROMPT_VERSION = "base-v2"
+PROMPT_VARIANTS = (
+    GOLD_NARRATIVE_PROMPT_VERSION,
+    GOLD_V2_PROMPT_VERSION,
+    BASE_NARRATIVE_PROMPT_VERSION,
+)
 
 GOLD_RESEARCH_ADDENDUM = """DOPLŇUJÍCÍ PRAVIDLA PRO HODNOCENÍ GOLD SETU (gold-v1):
 A. Hlavní mechanismus: vyber jeden nejdůležitější vzorec nebo rozhodnutí.
@@ -45,6 +51,47 @@ H. Pokud fakta obsahují varování k ACPL nebo chybějící data, respektuj ho 
 
 GOLD_NARRATIVE_SYSTEM_PROMPT = NARRATIVE_SYSTEM_PROMPT_V2 + "\n\n" + GOLD_RESEARCH_ADDENDUM
 
+GOLD_V2_ADDENDUM = """DODATKOVÁ PRAVIDLA PRO gold-v2 (lekce z měření na zlaté sadě):
+I. Čísla a pořadí: nikdy netvrď, že některý tah je „největší propad“, „největší
+   chyba“ ani jiné pořadí, pokud to není doslova ve faktech. Zlomové tahy jsou
+   ve faktech seřazené; nečti z pořadí víc, než co tam stojí. Souhrnný rozsah
+   procent (např. „z 75 % na 0 %“) použij jen tehdy, když obě čísla patří ke
+   stejnému tahu; jinak cituj každý tah zvlášť.
+J. Přesná atribuce tahu a PV: motorová větev začíná tahem, u kterého je uvedená,
+   a čísly tahů z faktů. Neposouvej první tah větve, nevynechávej mezitahy a
+   nepřipojuj větvi z jednoho tahu k jinému. „Pokračování nejlepšího tahu“ patří
+   k danému zlomovému tahu; „Po zahrání“ je průběh po zahraném tahu. Slovo
+   „správně“ se váže jen k tahu, u kterého je ve faktech uvedené; netvrď, že
+   stejná oprava platí i po jiném tahu, pokud to u něj není napsané. Když si
+   nejsi jistý, větvi necituj vůbec a přiznej mezeru.
+K. Klasifikace tahu: SAN nese druh figury (N jezdec, B střelec, R věž, Q dáma,
+   K král; pěšcový tah písmeno nemá). Pěšcové braní (např. dxc6) nikdy neoznačuj
+   jako výměnu figury ani tah figurou; nebraní (např. Ng3) nikdy neoznačuj jako
+   „nejlepší braní“. Netvrď zisk, ztrátu ani návrat materiálu, pokud to není ve
+   faktech.
+L. Kauzalita a psychologie: nepřidávej mentální stavy, úmysly, časový stres,
+   únavu ani „co hráč přehlédl“, pokud to není ve faktech výslovně jako
+   hypotéza; i tehdy použij přesně slovo hypotéza. Místo vymyšlené příčiny napiš
+   jednou větou, že mechanismus ve faktech není, a pokračuj.
+M. Fáze a ACPL: porovnávej jen počty chyb a ACPL doslova z řádku „Profil fází“.
+   „Nejpevnější fáze“ neznamená fázi bez chyb. Je-li ve faktech varování
+   k ACPL, nepoužívej ACPL k hodnocení úrovně ani výkonu v žádné části včetně
+   „Co se povedlo“.
+N. Koučovský standard: piš jako trenér, který z jedné partie vytahuje přenositelné
+   rozhodovací pravidlo. Pojmenuj rozhodovací okamžik, uveď jen fakta z packu,
+   a v „Do další hry“ dej kontrolní otázku a cvičení, které hráč zvládne bez
+   motoru. Nejsi komentátor partie ani autor učebnice: nevysvětluj obecné
+   šachové principy, které ve faktech nejsou.
+O. Před odesláním zkontroluj každou větu: každý tah, číslo, procento, fáze,
+   figura a příčina musí být doslova ve faktech; co tam není, smaž nebo nahraď
+   větou o mezeře. Cvičení musí používat jen pozici a tahy uvedené ve faktech.
+P. Dva ukotvené tahy: v celém textu uveď alespoň dva různé tahy v plném tvaru
+   s číslem tahu přesně jako ve faktech (např. „20... Kf8“); samotné „Kg7“ bez
+   čísla tahu se nepočítá. Každý připomenutý tah napiš stejným tvarem jako
+   ve faktech."""
+
+GOLD_V2_SYSTEM_PROMPT = GOLD_NARRATIVE_SYSTEM_PROMPT + "\n\n" + GOLD_V2_ADDENDUM
+
 
 def _sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
@@ -71,6 +118,13 @@ def prompt_contract(variant: str = GOLD_NARRATIVE_PROMPT_VERSION) -> dict[str, A
             **gold_prompt_identity(),
             "system_prompt": GOLD_NARRATIVE_SYSTEM_PROMPT,
         }
+    if variant == GOLD_V2_PROMPT_VERSION:
+        return {
+            "prompt_version": GOLD_V2_PROMPT_VERSION,
+            "base_prompt_version": NARRATIVE_PROMPT_VERSION,
+            "prompt_hash": _sha(GOLD_V2_SYSTEM_PROMPT),
+            "system_prompt": GOLD_V2_SYSTEM_PROMPT,
+        }
     if variant == BASE_NARRATIVE_PROMPT_VERSION:
         return {
             "prompt_version": BASE_NARRATIVE_PROMPT_VERSION,
@@ -88,7 +142,7 @@ def build_prompt_for_variant(
     *,
     variant: str = GOLD_NARRATIVE_PROMPT_VERSION,
 ) -> str:
-    if variant not in (GOLD_NARRATIVE_PROMPT_VERSION, BASE_NARRATIVE_PROMPT_VERSION):
+    if variant not in PROMPT_VARIANTS:
         raise ValueError(f"unknown prompt variant {variant!r}")
     return build_prompt_v2(fact_pack, char_limit, retry_note)
 
