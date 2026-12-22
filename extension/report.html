@@ -571,6 +571,40 @@
         gap: 8px 12px;
         margin-top: 8px;
       }
+      .position-deepdive {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 10px;
+        margin-top: 10px;
+      }
+      .position-deepdive label {
+        color: #9a9a9a;
+        font-size: 12px;
+      }
+      .position-deepdive select {
+        background: #0f0f0f;
+        color: var(--text);
+        border: 1px solid #3a3a3a;
+        border-radius: 6px;
+        padding: 4px 8px;
+        font: inherit;
+        font-size: 12px;
+      }
+      .position-result {
+        margin-top: 8px;
+        padding: 8px 10px;
+        border: 1px solid #2a3239;
+        border-radius: 9px;
+        background: var(--panel-2);
+        color: #d0d0d0;
+        font-size: 12px;
+        line-height: 1.6;
+      }
+      .position-result .position-line {
+        margin-top: 3px;
+        overflow-wrap: anywhere;
+      }
       .cross-section {
         margin-top: 14px;
         padding: 12px;
@@ -1618,6 +1652,17 @@
               <div id="board-status" class="board-status">
                 modrá = odehraný tah · zelená = nejlepší tah enginu · oranžový kroužek = tah z varianty motoru
               </div>
+              <div class="position-deepdive" aria-label="Prozkoumat vybranou pozici hlouběji">
+                <label for="position-depth">Jedna pozice</label>
+                <select id="position-depth">
+                  <option value="20">d20</option>
+                  <option value="22">d22</option>
+                  <option value="24">d24</option>
+                </select>
+                <button id="position-run" class="btn" type="button">Prozkoumat pozici hlouběji</button>
+                <span id="position-status" class="axis-note">vybraný tah / pozice před ním; výsledek je derived anotace, nemění ACPL ani klasifikaci partie</span>
+              </div>
+              <div id="position-result" class="position-result" hidden></div>
             </div>
             <div class="chart-col">
               <div class="chart-wrap">

@@ -65,10 +65,13 @@ REPORTS_DIR = os.path.join(DATA_DIR, "reports")
 TOKEN_PATH = os.path.join(DATA_DIR, "bridge_token")
 COACH = os.path.join(ROOT, "scripts", "coach_single.py")
 COACH_FULL = os.path.join(ROOT, "scripts", "coach.py")
+POSITION_SCRIPT = os.path.join(ROOT, "scripts", "analyze_position.py")
 
-VERSION = "0.4.6"
+VERSION = "0.4.7"
 NARRATIVE_TIMEOUT_S = 28.0  # MV3 fetch ceiling is 30 s
 NARRATIVE_DEEP_TIMEOUT_S = 120.0  # deep is run as an async /jobs task
+POSITION_TIMEOUT_S = 240.0  # single-position MultiPV deep-dive (d20-d24)
+POSITION_DEPTHS = (16, 18, 20, 22, 24)
 DEFAULT_NARRATIVE_DEPTH = "compact"
 DEFAULT_NARRATIVE_PROFILE = "default"
 NARRATIVE_COLORS = ("white", "black")
@@ -1090,6 +1093,55 @@ def run_pipeline(
     }
 
 
+def run_position(
+    fen: str, depth: int = 20, multipv: int = 3, timeout_s: float = POSITION_TIMEOUT_S
+) -> dict[str, Any]:
+    """Analyze one FEN in a fresh process; derived data only, no game cache."""
+    with tempfile.TemporaryDirectory(prefix="lcb_position_") as tmp:
+        out_path = os.path.join(tmp, "position.json")
+        cmd = [
+            sys.executable,
+            "-X",
+            "utf8",
+            POSITION_SCRIPT,
+            "--fen",
+            str(fen),
+            "--depth",
+            str(int(depth)),
+            "--multipv",
+            str(int(multipv)),
+            "--timeout-s",
+            str(max(1.0, float(timeout_s) - 5.0)),
+            "--out",
+            out_path,
+        ]
+        try:
+            proc = subprocess.run(
+                cmd,
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=float(timeout_s),
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise PipelineError(
+                "position_timeout", f"position analysis exceeded {timeout_s} s"
+            ) from exc
+        if proc.returncode != 0:
+            tail = (proc.stderr or proc.stdout or "").strip().splitlines()[-3:]
+            raise PipelineError("position_failed", " | ".join(tail) or "position analysis failed")
+        try:
+            with open(out_path, encoding="utf-8") as handle:
+                payload = json.load(handle)
+        except (OSError, json.JSONDecodeError) as exc:
+            raise PipelineError("no_output", "position analysis produced no readable JSON") from exc
+    if not isinstance(payload, dict) or payload.get("schema") != "position_analysis":
+        raise PipelineError("no_output", "position payload is not position_analysis")
+    return payload
+
+
 def run_timeline(
     game_id: str, depth: int = 14, timeout_s: int = TIMELINE_TIMEOUT_S
 ) -> dict[str, Any]:
@@ -1152,14 +1204,33 @@ def worker_loop(
     reports_dir: str,
     analytics_path: str | None = None,
     env_getter: Callable[[], dict[str, str]] | None = None,
+    position_runner: Callable[..., dict[str, Any]] | None = None,
 ) -> None:
     analytics_path = analytics_path or default_db_path(reports_dir)
     while True:
         job = store.next_job()
         job_id = job["job_id"]
         request = job["request"]
-        game_id = request["game_id"]
+        if request.get("kind") == "position":
+            store.set_state(job_id, "running")
+            try:
+                position_result = (position_runner or run_position)(
+                    str(request["fen"]),
+                    int(request.get("depth") or 20),
+                    int(request.get("multipv") or 3),
+                )
+                store.set_state(job_id, "done", result=position_result)
+            except PipelineError as exc:
+                store.set_state(job_id, "error", error={"code": exc.code, "message": str(exc)})
+            except Exception as exc:  # noqa: BLE001 - report, never crash the worker
+                store.set_state(
+                    job_id,
+                    "error",
+                    error={"code": "position_failed", "message": f"{type(exc).__name__}: {exc}"},
+                )
+            continue
         if request.get("kind") == "narrative":
+            game_id = str(request["game_id"])
             started = time.time()
             store.set_state(job_id, "running")
             try:
@@ -1185,6 +1256,7 @@ def worker_loop(
                     error={"code": "narrative_failed", "message": f"{type(exc).__name__}: {exc}"},
                 )
             continue
+        game_id = str(request["game_id"])
         out_path = os.path.join(reports_dir, report_filename(game_id))
         started = time.time()
         store.set_state(job_id, "running")
@@ -1239,10 +1311,12 @@ class BridgeServer(ThreadingHTTPServer):
         verbose: bool = False,
         analytics_path: str | None = None,
         llm_config_path: str | None = None,
+        position_runner: Callable[..., dict[str, Any]] | None = None,
     ) -> None:
         super().__init__(address, BridgeHandler)
         self.token = token
         self.reports_dir = reports_dir
+        self.position_runner = position_runner or run_position
         self.analytics_path = analytics_path or default_db_path(reports_dir)
         self.llm_config_path = llm_config_path or os.path.join(
             os.path.dirname(os.path.abspath(self.analytics_path)), "llm_config.json"
@@ -1261,10 +1335,16 @@ class BridgeServer(ThreadingHTTPServer):
         self._worker = threading.Thread(
             target=worker_loop,
             args=(self.store, self.runner, self.reports_dir, self.analytics_path),
-            kwargs={"env_getter": self.environment_overrides},
+            kwargs={
+                "env_getter": self.environment_overrides,
+                "position_runner": self._run_position_job,
+            },
             daemon=True,
         )
         self._worker.start()
+
+    def _run_position_job(self, fen: str, depth: int, multipv: int) -> dict[str, Any]:
+        return self.position_runner(fen, depth, multipv)
 
     # -- local LLM profile/key store (redacted from every response) ----------
 
@@ -2066,6 +2146,64 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     "state": job["state"],
                     "dedup": None,
                     "kind": "narrative",
+                },
+            )
+            return
+        if kind == "position":
+            fen = str(body.get("fen") or "").strip()
+            if not fen or len(fen) > 200:
+                self._json(400, {"error": "invalid_fen"})
+                return
+            try:
+                import chess
+
+                chess.Board(fen)
+            except Exception:  # noqa: BLE001 - optional parser dependency
+                self._json(400, {"error": "invalid_fen"})
+                return
+            depth_raw = body.get("depth", 20)
+            if isinstance(depth_raw, bool):
+                position_depth = -1
+            else:
+                try:
+                    position_depth = int(depth_raw)
+                except (TypeError, ValueError):
+                    position_depth = -1
+            if position_depth not in POSITION_DEPTHS:
+                self._json(
+                    400,
+                    {"error": "invalid_position_depth", "allowed": list(POSITION_DEPTHS)},
+                )
+                return
+            multipv_raw = body.get("multipv", 3)
+            if isinstance(multipv_raw, bool):
+                multipv = -1
+            else:
+                try:
+                    multipv = int(multipv_raw)
+                except (TypeError, ValueError):
+                    multipv = -1
+            if multipv < 1 or multipv > 5:
+                self._json(400, {"error": "invalid_multipv", "min": 1, "max": 5})
+                return
+            job = self.server.store.submit(
+                {
+                    "kind": "position",
+                    "fen": fen,
+                    "depth": position_depth,
+                    "multipv": multipv,
+                }
+            )
+            if job is None:
+                self._json(409, {"error": "queue_full", "max": self.server.store.max_queue})
+                return
+            self._json(
+                202,
+                {
+                    "job_id": job["job_id"],
+                    "state": job["state"],
+                    "dedup": None,
+                    "kind": "position",
                 },
             )
             return

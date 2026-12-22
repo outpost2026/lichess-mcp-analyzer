@@ -8,7 +8,7 @@
 
 > **Standing goal (dev notes 2026-12-21):** vytvořit custom originální coaching a analytický nástroj pro zlepšení a pochopení šachové hry. Každá iterace zvyšuje SNR (deterministický fakt → narativ → board), ne objem dat.
 
-Verze: `0.1.0` (balíček) | Bridge **`0.4.6`** | Extension **`0.4.5`** | Stav (2026-12-22, po P0/P1 opravách, verzovacím bumpu, N1 cache identitě, N1b LLM opt-inu, volbách složek reportů, interním narrative vektoru v0.1 a obsahovém hashi faktů v cache): **single-game pipeline [2.9]** (compact 2.9 default, detailed 1.2) + LLM narativní coaching přes OpenRouter (`openai/gpt-6-luna`) s fallbackem OpenCode Go (`glm-5.3-flash`) | Testy: **753 passed / 18 deselected** (real-engine) | mypy: **PASS** | Nástrojů: **18** | Schémata: compact 2.9 / detailed 1.2 / cross-game 1.4 / game_full 1.0
+Verze: `0.1.0` (balíček) | Bridge **`0.4.7`** | Extension **`0.4.6`** | Stav (2026-12-22, po P0/P1 opravách, verzovacím bumpu, N1 cache identitě, N1b LLM opt-inu, volbách složek reportů, interním narrative vektoru v0.2 a obsahovém hashi faktů v cache): **single-game pipeline [2.9]** (compact 2.9 default, detailed 1.2) + LLM narativní coaching přes OpenRouter (`openai/gpt-6-luna`) s fallbackem OpenCode Go (`glm-5.3-flash`) | Testy: **757 passed / 18 deselected** (real-engine) | mypy: **PASS** | Nástrojů: **18** | Schémata: compact 2.9 / detailed 1.2 / cross-game 1.4 / game_full 1.0
 
 
 ## Proč?
@@ -220,7 +220,7 @@ engine lines, `[DATA]`/`[IM]` a bez opakování čísel z HTML dashboardu. Limit
 1 600 znaků; `validate_narrative_format` kontroluje kontrakt a při porušení
 následuje jeden kratší retry.
 
-Od verze 0.3.0 (nyní bridge 0.4.6 a extension 0.4.5) je výchozí **narativ v2** (`NARRATIVE_V2=1` v
+Od verze 0.3.0 (nyní bridge 0.4.7 a extension 0.4.6) je výchozí **narativ v2** (`NARRATIVE_V2=1` v
 `scripts/coach.py`): fact pack obsahuje zlomové tahy řazené podle poklesu šance
 na výhru, mechanismus, motiv, `played_rank` a přehlédnutý mat; výstup musí
 citovat 2–4 tahy z faktů a obsahovat jeden návyk „Když …, tak …“. Limit je
@@ -274,7 +274,7 @@ N1 cache identita (bridge 0.4.1): `narratives` ukládá contract/prompt/fact-pac
 variant+hash/validator verzi, `analysis_run_id`, `engine_policy` a `depth`; starý
 nebo nekonzistentní řádek (i report fallback bez identity) se odmítne a narace se
 vygeneruje znovu až po explicitním opt-inu. `refresh=1` zůstává force refresh.
-Bridge 0.4.6 přidává do identity `input_facts_hash` (otisk faktů partie), takže
+Bridge 0.4.7 přidává do identity `input_facts_hash` (otisk faktů partie), takže
 starý text se po změně faktů nevrátí.
 V nastavení extension lze zvolit relativní složky ve Stahování pro JSON reporty
 (`jsonDir`) i MD reporty LLM rozboru (`mdDir`, výchozí `chess`); LLM rozbor se po

@@ -1476,3 +1476,56 @@ def test_selection_overrides_resolve_all_profiles_and_custom(bridge):
         custom["profile_key"]
         == "custom:OpenRouter/openai/gpt-6-luna>custom:OpenCode Go/glm-5.3-flash"
     )
+
+def test_position_deep_dive_job_and_validation(bridge):
+    seen = {}
+
+    def fake_position(fen, depth, multipv):
+        seen.update(fen=fen, depth=depth, multipv=multipv)
+        return {
+            "schema": "position_analysis",
+            "version": "0.1",
+            "fen": fen,
+            "side_to_move": "white",
+            "score_pov": "side_to_move",
+            "depth_requested": depth,
+            "multipv": multipv,
+            "lines": [
+                {
+                    "rank": 1,
+                    "depth": depth,
+                    "score_cp": 38,
+                    "mate": None,
+                    "pv": ["e2e4"],
+                    "pv_san": ["e4"],
+                }
+            ],
+        }
+
+    bridge["server"].position_runner = fake_position
+    fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+    status, created, _ = call(
+        bridge["base"],
+        "/jobs",
+        method="POST",
+        token=TOKEN,
+        body={"kind": "position", "fen": fen, "depth": 20, "multipv": 3},
+    )
+    assert status == 202
+    assert created["kind"] == "position"
+    done = wait_done(bridge["base"], created["job_id"])
+    assert done["state"] == "done"
+    assert done["result"]["schema"] == "position_analysis"
+    assert done["result"]["lines"][0]["score_cp"] == 38
+    assert seen == {"fen": fen, "depth": 20, "multipv": 3}
+
+    for body, error in (
+        ({"kind": "position", "fen": "bad", "depth": 20}, "invalid_fen"),
+        ({"kind": "position", "fen": fen, "depth": 15}, "invalid_position_depth"),
+        ({"kind": "position", "fen": fen, "depth": 20, "multipv": 9}, "invalid_multipv"),
+    ):
+        status, payload, _ = call(
+            bridge["base"], "/jobs", method="POST", token=TOKEN, body=body
+        )
+        assert status == 400
+        assert payload["error"] == error

@@ -8,6 +8,29 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [POSITION-DEEPDIVE] - 2026-12-22
+
+Bridge 0.4.7, Extension 0.4.6: derived per-position deep-dive (d16–d24).
+
+- **`scripts/analyze_position.py`:** samostatný CLI pro jednu FEN (Stockfish
+  fresh process, MultiPV 1–5, výstup `position_analysis` v0.1: `fen`,
+  `side_to_move`, `score_pov=side_to_move`, `depth_requested`, `lines` s
+  `rank`/`depth`/`score_cp`/`mate`/`pv`/`pv_san`). Neukládá se do game cache
+  ani nemění ACPL/klasifikaci partie.
+- **`scripts/bridge.py`:** `run_position()` + `POST /jobs` `kind=position`
+  (`fen`, `depth` v 16/18/20/22/24, `multipv` 1–5), worker result přes
+  `GET /jobs/{id}`; timeout 240 s; async polling.
+- **`extension/report.html` + `report.js` + `background.js`:** u vybrané
+  pozice tlačítko „Prozkoumat pozici hlouběji“ a volba `d20/d22/d24`; výsledek
+  se zobrazí jako derived anotace (strana na tahu, hodnocení z její
+  perspektivy, MultiPV 3) přímo pod deskou. Při přepnutí pozice se starý
+  výsledek skryje.
+- **Testy:** `tests/test_analyze_position.py` (projekce řádků, invalid FEN,
+  engine error), `tests/test_bridge.py` (position job + validace vstupů).
+- **Debug / docs:** `docs/05_LLM_NARRATIVE_COACHING.md` přepsán na aktuální kánon;
+  historický audit 2026-12-21 je v `_ARCHIVE`. Celkem
+  **757 passed / 18 deselected**, mypy 80 PASS; docs budget 285 015 B.
+
 ## [REPORT-REANALYSIS] - 2026-12-22
 
 Bridge 0.4.6, Extension 0.4.5: akce „Přepočítat hru“ na vyšší hloubce přímo v HTML reportu.

@@ -249,6 +249,31 @@ async function narrativeJob(message) {
   throw new Error("Generování hlubokého rozboru překročilo 180 s.");
 }
 
+async function positionDeepDive(message) {
+  const created = await api("/jobs", {
+    method: "POST",
+    body: JSON.stringify({
+      kind: "position",
+      fen: String(message.fen || ""),
+      depth: Number(message.depth) || 20,
+      multipv: Number(message.multipv) || 3,
+    }),
+  });
+  if (created.state === "done" && created.result) return created.result;
+  const jobId = created.job_id;
+  if (!jobId) throw new Error("bridge nevrátil ID jobu pozice");
+  const deadline = Date.now() + 240000;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const job = await api(`/jobs/${encodeURIComponent(jobId)}`);
+    if (job.state === "done") return job.result;
+    if (job.state === "error") {
+      throw new Error(job.error?.message || "analýza pozice selhala");
+    }
+  }
+  throw new Error("analýza pozice překročila 240 s");
+}
+
 async function narrative(message) {
   const chosen = Number(message.depth);
   const stored = await settings();
@@ -284,6 +309,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     games: () => games(),
     timeline: () => timeline(message),
     narrative: () => narrative(message),
+    positionDeepDive: () => positionDeepDive(message),
     llmStatus: () => api("/llm/status"),
     llmConfig: () =>
       api("/llm/config", { method: "POST", body: JSON.stringify(message.config || {}) }),

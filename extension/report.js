@@ -1576,6 +1576,16 @@ function revealDetail() {
 function select(ply, opts = {}) {
   if (!ply) return;
   CURRENT_PLY = ply;
+  const stalePositionResult = $("position-result");
+  if (stalePositionResult) {
+    stalePositionResult.hidden = true;
+    stalePositionResult.textContent = "";
+  }
+  const stalePositionStatus = $("position-status");
+  if (stalePositionStatus) {
+    stalePositionStatus.textContent =
+      "vybraný tah / pozice před ním; výsledek je derived anotace, nemění ACPL ani klasifikaci partie";
+  }
   renderBoard(ply.fen_before, ply);
   updateEvalBar(ply);
   const root = $("detail");
@@ -2460,6 +2470,68 @@ document.addEventListener("keydown", (event) => {
   select(FLAGGED[next], { reveal: true });
 });
 
+async function runPositionDeepDive() {
+  const ply = CURRENT_PLY;
+  const button = $("position-run");
+  const status = $("position-status");
+  const result = $("position-result");
+  if (!ply?.fen_before) {
+    status.textContent = "Nejdřív vyber tah v grafu nebo seznamu chyb.";
+    return;
+  }
+  const depth = Number($("position-depth").value) || 20;
+  const label = moveLabel(ply.ply, ply.mover_color);
+  button.disabled = true;
+  result.hidden = true;
+  result.textContent = "";
+  status.textContent = `Počítám pozici před ${label} na hloubce ${depth} (MultiPV 3)…`;
+  try {
+    const response = await chrome.runtime.sendMessage({
+      type: "positionDeepDive",
+      fen: ply.fen_before,
+      depth,
+      multipv: 3,
+    });
+    if (!response?.ok) throw new Error(response?.error || "bridge neodpověděl");
+    const data = response.data || {};
+    result.textContent = "";
+    const head = document.createElement("div");
+    head.className = "axis-note";
+    head.textContent =
+      `Derived analýza pozice před ${label} na hloubce ${depth}; ` +
+      `strana na tahu: ${data.side_to_move === "black" ? "černý" : "bílý"}, ` +
+      "hodnocení z její perspektivy. Nemění ACPL ani klasifikaci partie.";
+    result.append(head);
+    const lines = Array.isArray(data.lines) ? data.lines : [];
+    if (!lines.length) {
+      const empty = document.createElement("div");
+      empty.className = "position-line";
+      empty.textContent = "Engine nevrátil žádné řádky (koncová pozice nebo timeout).";
+      result.append(empty);
+    }
+    for (const line of lines) {
+      const row = document.createElement("div");
+      row.className = "position-line";
+      let evalText = "?";
+      if (line.mate !== null && line.mate !== undefined) {
+        evalText = `${line.mate > 0 ? "+" : "-"}M${Math.abs(Number(line.mate))}`;
+      } else if (typeof line.score_cp === "number") {
+        const pawns = (line.score_cp / 100).toFixed(2);
+        evalText = line.score_cp > 0 ? `+${pawns}` : pawns;
+      }
+      const pv = (line.pv_san || []).join(" ");
+      row.textContent = `${line.rank || "?"}. ${evalText}${pv ? ` · ${pv}` : ""}`;
+      result.append(row);
+    }
+    result.hidden = false;
+    status.textContent = `Hotovo: ${label}, hloubka ${depth}.`;
+  } catch (error) {
+    status.textContent = `Analýza pozice selhala: ${error?.message || error}`;
+  } finally {
+    button.disabled = false;
+  }
+}
+
 for (const id of ["narrative-depth", "narrative-profile", "narrative-editor-profile"]) {
   $(id).addEventListener("change", async () => {
     syncNarrativeConfig();
@@ -2469,5 +2541,6 @@ for (const id of ["narrative-depth", "narrative-profile", "narrative-editor-prof
   });
 }
 $("reanalysis-run").addEventListener("click", runReanalysis);
+$("position-run").addEventListener("click", runPositionDeepDive);
 
 load(false);
