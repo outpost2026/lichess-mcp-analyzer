@@ -7,6 +7,9 @@ from lichess_analyzer_mcp.services import coaching_base, llm_client, provider_he
 
 
 def test_default_model_and_fast_budget():
+    assert llm_client.PROVIDERS[0]["name"] == "OpenRouter"
+    assert llm_client.PROVIDERS[0]["default_model"] == "openai/gpt-6-luna"
+    assert llm_client.PROVIDER_PRICING["OpenRouter"] == {"input": 0.10, "output": 0.50}
     opencode = next(p for p in llm_client.PROVIDERS if p["name"] == "OpenCode Go")
     assert opencode["default_model"] == "glm-5.3-flash"
     assert BUDGETS["fast"]["llm_s"] == 25.0
@@ -22,6 +25,7 @@ def test_default_model_and_fast_budget():
 
 def test_default_provider_is_keyless_pollinations(monkeypatch):
     monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.delenv("OPENCODE_API_KEY", raising=False)
     assert llm_client.get_llm_status()["pinned_provider"] == "Pollinations"
 
@@ -34,6 +38,7 @@ def test_legacy_cerebras_nvidia_providers_are_removed(monkeypatch):
     assert "Cerebras" not in llm_client.PROVIDER_PRICING
     monkeypatch.setenv("NVIDIA_API_KEY", "x")
     monkeypatch.setenv("CEREBRAS_API_KEY", "x")
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.setenv("OPENCODE_API_KEY", "y")
     monkeypatch.delenv("LLM_PROVIDER", raising=False)
     available = {p["provider"] for p in llm_client.list_available_providers()}
@@ -130,14 +135,62 @@ def test_reasoning_exhausted_is_not_leaked_as_content(monkeypatch):
     assert "Authorization" not in captured["headers"]
 
 
-def test_pinned_provider_prefers_go_when_key_present(monkeypatch):
+def test_pinned_provider_prefers_openrouter_then_go(monkeypatch):
     monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.setenv("OPENCODE_API_KEY", "x")
     assert llm_client._resolve_pinned_provider() == "OpenCode Go"
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or")
+    assert llm_client._resolve_pinned_provider() == "OpenRouter"
     monkeypatch.delenv("OPENCODE_API_KEY", raising=False)
+    assert llm_client._resolve_pinned_provider() == "OpenRouter"
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     assert llm_client._resolve_pinned_provider() == "Pollinations"
     monkeypatch.setenv("LLM_PROVIDER", "groq")
     assert llm_client._resolve_pinned_provider() == "groq"
+
+
+def test_openrouter_request_headers_model_override_and_reported_cost(monkeypatch):
+    captured = {}
+
+    def fake_post(url, headers, json, timeout):
+        captured["url"] = url
+        captured["headers"] = headers
+        captured["payload"] = json
+        return _Response(
+            {
+                "provider": "DeepInfra",
+                "choices": [{"message": {"content": "A" * 120}}],
+                "usage": {
+                    "prompt_tokens": 100,
+                    "completion_tokens": 20,
+                    "cost": 0.00043,
+                },
+            }
+        )
+
+    monkeypatch.setattr("httpx.post", fake_post)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-key")
+    monkeypatch.setenv("OPENROUTER_MODEL", "openai/gpt-oss-120b")
+    cfg = next(p for p in llm_client.PROVIDERS if p["name"] == "OpenRouter")
+    content, log = llm_client._call_llm("system", "user", cfg, timeout_s=5.0)
+    assert content == "A" * 120
+    assert captured["url"] == "https://openrouter.ai/api/v1/chat/completions"
+    assert captured["headers"]["Authorization"] == "Bearer or-key"
+    assert captured["headers"]["X-Title"] == "lichess-analyzer-mcp"
+    assert "x-opencode-session" not in captured["headers"]
+    assert captured["payload"]["model"] == "openai/gpt-oss-120b"
+    assert captured["payload"]["provider"] == {
+        "order": ["OpenAI"],
+        "allow_fallbacks": True,
+    }
+    assert "reasoning_effort" not in captured["payload"]
+    assert log["provider"] == "OpenRouter"
+    assert log["model"] == "openai/gpt-oss-120b"
+    assert log["provider_route"] == "DeepInfra"
+    assert log["reported_cost_usd"] == 0.00043
+    assert log["cost_usd"] == 0.00043
+    assert log["error"] is None
 
 
 def test_opencode_go_headers_and_allowance(monkeypatch):

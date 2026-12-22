@@ -8,6 +8,40 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [LLM-PROVIDERS-OPENROUTER] - 2026-12-22
+
+Zapojení OpenRouteru jako výchozího LLM provideru při `OPENROUTER_API_KEY`;
+výchozí model `openai/gpt-6-luna` vybrán na zlaté sadě 16 partií.
+
+- **`services/llm_client.py`:** nový provider `OpenRouter`
+  (`https://openrouter.ai/api/v1/chat/completions`, hlavička
+  `X-Title: lichess-analyzer-mcp`, routing přednostně na OpenAI s fallbackem,
+  `OPENROUTER_MODEL` override). `_build_headers` aplikuje `extra_headers`;
+  `usage.cost` se loguje jako `reported_cost_usd` a přepisuje odhad
+  `cost_usd`; `provider` z odpovědi se loguje jako `provider_route`.
+  `PROVIDER_PRICING["OpenRouter"]` = 0.10/0.50 USD/M tokenů (gpt-6-luna).
+- **Výchozí výběr:** explicitní `LLM_PROVIDER` vyhrává; jinak OpenRouter při
+  `OPENROUTER_API_KEY`, pak OpenCode Go při `OPENCODE_API_KEY`, jinak
+  Pollinations. Legacy Cerebras/NVIDIA zůstávají vyřazené.
+- **Měření zlaté sady (`gold-v1`, 16 partií, sekvenční probe, bez lidské
+  rubriky):** `openai/gpt-6-luna` 16/16 validních, 14/16 deterministický gate
+  (2× `too_few_move_refs`), 134 supported / 0 unsupported, Ø 14,8 s (max
+  20,9 s), Ø $0,00109/narace; `anthropic/claude-haiku-5.5` 14/16 gate, ale
+  2 vymyšlené tahy + 2 unsupported a Ø $0,00151; `openai/gpt-oss-120b` 8/16
+  gate při Ø $0,00060; `deepseek/deepseek-v4-flash` 1/16 gate při Ø $0,00028;
+  `google/gemini-3.1-flash-lite` 10/16 gate při Ø $0,00123. Reasoning modelům
+  (`glm-5.3-flash`, `deepseek-v4.1-flash-*`, `qwen3.8-flash`, `gpt-5-nano`)
+  vyčerpal `max_tokens` na reasoning (často 0 znaků). OpenCode Go
+  `glm-5.3-flash` zůstává fallback.
+- **Testy:** `tests/test_llm_pipeline_fix.py` ověřuje výchozí OpenRouter model
+  a ceník, prioritu OpenRouter → OpenCode Go → Pollinations, hlavičky, payload
+  routing a `reported_cost_usd`. pytest **732 passed / 18 deselected**,
+  Ruff PASS, mypy PASS (79 souborů).
+- **Dokumentace:** `README.md`, `README_en.md`,
+  `docs/05_LLM_NARRATIVE_COACHING.md` §6.1 (tabulka měření a rozhodnutí);
+  docs budget zvýšen na 322 kB (`scripts/verify_docs_trimming.py`). Bridge
+  0.4.3 a extension 0.4.2 beze změny.
+
 ## [LLM-PROVIDERS-LEGACY-REMOVAL] - 2026-12-22
 
 Vyřazení legacy přímých providerů Cerebras a NVIDIA; výchozí LLM kanál je

@@ -34,7 +34,7 @@ lichess-analyzer-mcp (Python FastMCP)
        +--- Pattern detector -------------- compression model (Mikolov)
        +--- BlunderFactSheet -------------- DBCL Phase 2 (context window, engine_lines, pattern_matches)
        +--- Narrative validator ----------- LLM hallucination guard (5 claim categories)
-       +--- LLM reasoning (OpenCode API) --- OpenCode Go (default glm-5.3-flash)
+       +--- LLM reasoning ----------------- OpenRouter (default openai/gpt-6-luna; fallback OpenCode Go glm-5.3-flash)
        +--- SM-2-like engine -------------- spaced repetition
        +--- KB writer --------------------- B2B-Knowledge-Base
        +--- MD reporter ------------------- data/reports/ (gitignored)
@@ -157,7 +157,8 @@ Pipeline data (patterns + weakness)
        |
        v LLM cascade (first success wins)
        |
-       +--- OpenCode Go (default) ..... OpenCode API mix, glm-5.3-flash
+       +--- OpenRouter (default) ..... openai/gpt-6-luna
+       +--- OpenCode Go .............. OpenCode API mix, glm-5.3-flash (fallback)
        +--- Groq / Gemini / DeepSeek ..... optional direct fallbacks
        +--- Pollinations (keyless) ...... last resort
        |
@@ -167,8 +168,9 @@ Pipeline data (patterns + weakness)
 ```
 
 Default selection: `LLM_PROVIDER` pins a provider explicitly; when unset,
-OpenCode Go (OpenCode API mix) is used when `OPENCODE_API_KEY` is set, else
-keyless Pollinations. Legacy direct Cerebras and NVIDIA providers were removed
+OpenRouter (`openai/gpt-6-luna`) is used when `OPENROUTER_API_KEY` is set, else
+OpenCode Go (OpenCode API mix) when `OPENCODE_API_KEY` is set, else keyless
+Pollinations. Legacy direct Cerebras and NVIDIA providers were removed
 (2026-12-22). Set `LLM_PROVIDER=""` for the optional cascade.
 
 ### Pipeline mode
@@ -184,9 +186,15 @@ keyless Pollinations. Legacy direct Cerebras and NVIDIA providers were removed
 ### Provider comparison (historical note)
 
 Removed legacy providers: NVIDIA (`nemotron`) and Cerebras (`gpt-oss-120b`).
-The current default is OpenCode Go (OpenCode API mix) with `glm-5.3-flash`.
-Earlier 5-game measurements are historical only and do not cover the current
-provider configuration.
+The current default is OpenRouter with `openai/gpt-6-luna` (when
+`OPENROUTER_API_KEY` is set); OpenCode Go with `glm-5.3-flash` remains the
+fallback. On the 16-game golden set (`gold-v1`, 2026-12-22, sequential probe):
+`openai/gpt-6-luna` 16/16 valid, 14/16 deterministic gate, 0 unsupported
+claims, avg 14.8 s (max 20.9 s), avg $0.00109/report;
+`anthropic/claude-haiku-5.5` 14/16 gate but 2 hallucinated moves and
+$0.00151; `openai/gpt-oss-120b` only 8/16 gate at $0.00060;
+`deepseek/deepseek-v4-flash` only 1/16 gate at $0.00028. OpenRouter reports
+the actual cost in `usage.cost` (logged as `reported_cost_usd`).
 
 ### API keys (optional)
 
@@ -195,11 +203,18 @@ In `.env` (optional providers):
 GROQ_API_KEY=gsk_...
 GEMINI_API_KEY=...
 DEEPSEEK_API_KEY=sk-...
-OPENCODE_API_KEY=oc_sk_...    # OpenCode Go subscription (default)
+OPENROUTER_API_KEY=sk-or-v1-...  # OpenRouter (default when set)
+OPENROUTER_MODEL=openai/gpt-6-luna  # optional, e.g. anthropic/claude-haiku-5.5
+OPENCODE_API_KEY=oc_sk_...    # OpenCode Go subscription (fallback)
 OPENCODE_GO_MODEL=glm-5.3-flash
+LLM_PROVIDER=OpenRouter       # or OpenCode Go / Pollinations / Groq / Gemini / DeepSeek
 LLM_MAX_TOKENS=4000           # default 5000, 4000 for a full report
 ```
 Legacy `NVIDIA_API_KEY` and `CEREBRAS_API_KEY` are no longer read.
+OpenRouter calls `https://openrouter.ai/api/v1/chat/completions` with
+`X-Title: lichess-analyzer-mcp` and routes to OpenAI first (fallbacks allowed).
+`max_tokens` includes reasoning tokens, so a reasoning model may return empty
+`content` within 5 000 tokens (`reasoning_exhausted`, never leaked as text).
 
 
 ## Quick start
@@ -409,7 +424,7 @@ lichess-analyzer-mcp/
 | Chess engine | chess>=1.11.0 (python-chess) + Stockfish 18 BMI2 |
 | Spaced repetition | SM-2-like (FSRS needs a separate implementation and state migration) |
 | HTTP / LLM API | httpx>=0.28.0 |
-| LLM providers | OpenCode Go (OpenCode API mix, default) / Groq / Gemini / DeepSeek / Pollinations (keyless) |
+| LLM providers | OpenRouter (default; openai/gpt-6-luna) / OpenCode Go (fallback; OpenCode API mix) / Groq / Gemini / DeepSeek / Pollinations (keyless) |
 | Documents | python-docx>=1.2.0 |
 | Persistence | B2B-Knowledge-Base (JSON + Markdown) |
 | Testing | pytest 8+, pytest-cov, mypy |

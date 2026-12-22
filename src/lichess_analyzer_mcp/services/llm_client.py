@@ -6,8 +6,9 @@ interprets existing data. Falls back to raw data dump when LLM unavailable.
 
 Supports multiple LLM providers with cascade fallback.
 Cascade order can be pinned with LLM_PROVIDER; otherwise the default is
-OpenCode Go (the OpenCode API mix) when OPENCODE_API_KEY is set, else
-Pollinations (keyless). Legacy direct providers were removed.
+OpenRouter when OPENROUTER_API_KEY is set, else OpenCode Go (the OpenCode
+API mix) when OPENCODE_API_KEY is set, else Pollinations (keyless). Legacy
+direct providers were removed.
 Token usage is tracked per call.
 """
 
@@ -19,6 +20,22 @@ from typing import Any, Optional
 # Order matters: first provider with valid API key is tried first.
 
 PROVIDERS: list[dict[str, Any]] = [
+    {
+        "name": "OpenRouter",
+        "api_key_var": "OPENROUTER_API_KEY",
+        "model_var": "OPENROUTER_MODEL",
+        # Selected in the 2026-12-22 OpenRouter golden-set probe (16 narrations,
+        # gold-v1): 16/16 valid, 14/16 deterministic gate (2x too_few_move_refs),
+        # 134 supported claims, 0 unsupported, avg 14.8 s (max 20.9 s),
+        # avg $0.00109/report. Haiku 5.5 also 14/16 gate but hallucinated
+        # 2 moves and cost $0.00151; gpt-oss-120b was cheap ($0.00060) but
+        # only 8/16 gate. Override with OPENROUTER_MODEL=<provider/model>.
+        "default_model": "openai/gpt-6-luna",
+        "base_url": "https://openrouter.ai/api/v1",
+        "extra_headers": {"X-Title": "lichess-analyzer-mcp"},
+        # Prefer OpenAI's native endpoint; other providers remain as fallback.
+        "provider_routing": {"order": ["OpenAI"], "allow_fallbacks": True},
+    },
     {
         "name": "OpenCode Go",
         "api_key_var": "OPENCODE_API_KEY",
@@ -69,10 +86,12 @@ PROVIDERS: list[dict[str, Any]] = [
 
 
 def _resolve_pinned_provider() -> str:
-    """Explicit LLM_PROVIDER wins; otherwise prefer Go when its key is set."""
+    """Explicit LLM_PROVIDER wins; otherwise prefer OpenRouter, then Go."""
     raw = os.environ.get("LLM_PROVIDER")
     if raw is not None:
         return raw.strip()
+    if os.environ.get("OPENROUTER_API_KEY", "").strip():
+        return "OpenRouter"
     if os.environ.get("OPENCODE_API_KEY", "").strip():
         return "OpenCode Go"
     return "Pollinations"
@@ -104,6 +123,7 @@ def list_available_providers() -> list[dict]:
 
 # Provider pricing (USD per 1M tokens) for cost estimation
 PROVIDER_PRICING = {
+    "OpenRouter": {"input": 0.10, "output": 0.50},  # openai/gpt-6-luna, 2026-12-22
     "OpenCode Go": {"input": 0.15, "output": 0.50},  # glm-5.3-flash, 2026-12-20
     "Groq": {"input": 0.33, "output": 0.71},  # docs 2026-12-11, not free
     "Gemini": {"input": 0.0, "output": 0.0},  # free tier, verify per account
@@ -141,6 +161,10 @@ def _build_headers(provider_config: dict, api_key: str) -> dict[str, str]:
     session_header = provider_config.get("session_header")
     if session_header:
         headers[str(session_header)] = _go_session_id()
+    extra_headers = provider_config.get("extra_headers")
+    if isinstance(extra_headers, dict):
+        for key, value in extra_headers.items():
+            headers[str(key)] = str(value)
     return headers
 
 
@@ -180,6 +204,9 @@ def _call_llm(
     reasoning_effort = provider_config.get("reasoning_effort")
     if reasoning_effort:
         payload["reasoning_effort"] = reasoning_effort
+    provider_routing = provider_config.get("provider_routing")
+    if isinstance(provider_routing, dict):
+        payload["provider"] = provider_routing
 
     headers = _build_headers(provider_config, api_key)
 
@@ -225,6 +252,10 @@ def _call_llm(
                     "list_cost": opencode_usage.get("list_cost"),
                 }
 
+        provider_route = data.get("provider")
+        if isinstance(provider_route, str) and provider_route:
+            token_log["provider_route"] = provider_route
+
         content = None
         if "choices" in data and len(data["choices"]) > 0:
             msg = data["choices"][0]["message"]
@@ -246,10 +277,15 @@ def _call_llm(
                     token_log.get("estimated_input_tokens", 0) + token_log["completion_tokens"]
                 )
 
-        # Cost estimate
+        # Cost estimate (prefer provider-reported cost when present, e.g. OpenRouter)
         pt = token_log.get("prompt_tokens", token_log.get("estimated_input_tokens", 0))
         ct = token_log.get("completion_tokens", 0)
-        token_log["cost_usd"] = round(_estimate_cost(provider_name, pt, ct), 6)
+        reported_cost = usage.get("cost") if isinstance(usage, dict) else None
+        if isinstance(reported_cost, (int, float)) and not isinstance(reported_cost, bool):
+            token_log["reported_cost_usd"] = round(float(reported_cost), 8)
+            token_log["cost_usd"] = round(float(reported_cost), 6)
+        else:
+            token_log["cost_usd"] = round(_estimate_cost(provider_name, pt, ct), 6)
 
         return content, token_log
 

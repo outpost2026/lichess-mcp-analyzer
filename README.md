@@ -8,7 +8,7 @@
 
 > **Standing goal (dev notes 2026-12-21):** vytvořit custom originální coaching a analytický nástroj pro zlepšení a pochopení šachové hry. Každá iterace zvyšuje SNR (deterministický fakt → narativ → board), ne objem dat.
 
-Verze: `0.1.0` (balíček) | Bridge **`0.4.3`** | Extension **`0.4.2`** | Stav (2026-12-22, po P0/P1 opravách, verzovacím bumpu, N1 cache identitě, N1b LLM opt-inu, volbách složek reportů, interním narrative vektoru v0.1 a obsahovém hashi faktů v cache): **single-game pipeline [2.9]** (compact 2.9 default, detailed 1.2) + LLM narativní coaching na OpenCode Go (`glm-5.3-flash`) | Testy: **731 passed / 18 deselected** (real-engine) | mypy: **PASS** | Nástrojů: **18** | Schémata: compact 2.9 / detailed 1.2 / cross-game 1.4 / game_full 1.0
+Verze: `0.1.0` (balíček) | Bridge **`0.4.3`** | Extension **`0.4.2`** | Stav (2026-12-22, po P0/P1 opravách, verzovacím bumpu, N1 cache identitě, N1b LLM opt-inu, volbách složek reportů, interním narrative vektoru v0.1 a obsahovém hashi faktů v cache): **single-game pipeline [2.9]** (compact 2.9 default, detailed 1.2) + LLM narativní coaching přes OpenRouter (`openai/gpt-6-luna`) s fallbackem OpenCode Go (`glm-5.3-flash`) | Testy: **732 passed / 18 deselected** (real-engine) | mypy: **PASS** | Nástrojů: **18** | Schémata: compact 2.9 / detailed 1.2 / cross-game 1.4 / game_full 1.0
 
 
 ## Proč?
@@ -36,7 +36,7 @@ lichess-analyzer-mcp (Python FastMCP)
        +--- Pattern detector -------------- kompresní model (Mikolov)
        +--- BlunderFactSheet -------------- DBCL Phase 2 (context window, engine_lines, pattern_matches)
        +--- Narrative validator ----------- LLM hallucination guard (5 claim categories)
-       +--- LLM reasoning (OpenCode API) --- OpenCode Go (mix LLM; default glm-5.3-flash)
+       +--- LLM reasoning ----------------- OpenRouter (default openai/gpt-6-luna; fallback OpenCode Go glm-5.3-flash)
        +--- SM-2-like engine -------------- spaced repetition
        +--- KB writer --------------------- B2B-Knowledge-Base
        +--- MD reporter ------------------- data/reports/ (gitignored)
@@ -157,7 +157,8 @@ Pipeline data (patterns + weakness)
        |
        v LLM cascade (první úspěšný vyhrává)
        |
-       +--- OpenCode Go ..... OpenCode API mix (výchozí; glm-5.3-flash)
+       +--- OpenRouter ...... openai/gpt-6-luna (výchozí při OPENROUTER_API_KEY)
+       +--- OpenCode Go ..... OpenCode API mix (fallback; glm-5.3-flash)
        +--- Groq ............ openai/gpt-oss-120b (volitelný fallback)
        +--- Gemini .......... gemini-3.5-flash-lite (volitelný fallback)
        +--- DeepSeek V4 ..... deepseek-v4-flash (volitelný fallback)
@@ -169,7 +170,8 @@ Pipeline data (patterns + weakness)
 ```
 
 `LLM_PROVIDER` pinuje výběr: pokud není nastavený a existuje
-`OPENCODE_API_KEY`, výchozí je `OpenCode Go` (OpenCode API mix), jinak
+`OPENROUTER_API_KEY`, výchozí je `OpenRouter` (`openai/gpt-6-luna`),
+jinak `OpenCode Go` (OpenCode API mix) při `OPENCODE_API_KEY`, jinak
 `Pollinations` (keyless). Legacy přímé providery Cerebras a NVIDIA byly
 vyřazeny i s jejich API voláními. Chcete-li kaskádu, nastavte `LLM_PROVIDER=""`.
 První provider dostane celý
@@ -190,10 +192,20 @@ se nikdy nepoužije jako narativ.
 
 ### Provider matice
 
-Výchozí kanál je **OpenCode Go / OpenCode API mix** (`glm-5.3-flash`; opt-in
-`deepseek-v4.1-flash`). Přímé providery Cerebras a NVIDIA byly jako legacy
-vyřazeny (2026-12-22). Ostatní volitelné fallbacky jsou Groq, Gemini, DeepSeek
-V4 Flash a keyless Pollinations.
+Výchozí kanál je **OpenRouter / `openai/gpt-6-luna`** (při
+`OPENROUTER_API_KEY`), s fallbackem **OpenCode Go / OpenCode API mix**
+(`glm-5.3-flash`; opt-in `deepseek-v4.1-flash`). Přímé providery Cerebras
+a NVIDIA byly jako legacy vyřazeny (2026-12-22). Ostatní volitelné fallbacky
+jsou Groq, Gemini, DeepSeek V4 Flash a keyless Pollinations.
+
+Měření na zlaté sadě 16 partií (`gold-v1`, 2026-12-22, sekvenční běh po
+modelech): OpenRouter `openai/gpt-6-luna` 16/16 validních, 14/16
+deterministická brána, 0 nepodložených tvrzení, Ø 14,8 s (max 20,9 s),
+Ø $0,00109/narace; `anthropic/claude-haiku-5.5` 14/16 brána, ale 2 vymyšlené
+tahy a Ø $0,00151; `openai/gpt-oss-120b` jen 8/16 brána při Ø $0,00060;
+`deepseek/deepseek-v4-flash` jen 1/16 brána při Ø $0,00028. OpenRouter vrací
+skutečnou cenu v `usage.cost` (loguje se jako `reported_cost_usd` a přepisuje
+odhad `cost_usd`).
 
 Reasoning-only modely (`lightning`, `nano-omni`, `super-vl`, `minimax`, `inkling-mini`)
 vracejí prázdné `content`; pipeline je označí `reasoning_exhausted`.
@@ -266,14 +278,21 @@ v lichess_clientu):
 GROQ_API_KEY=gsk_...
 GEMINI_API_KEY=...
 DEEPSEEK_API_KEY=sk-...
+OPENROUTER_API_KEY=sk-or-v1-...  # OpenRouter (výchozí při tomto klíči)
+OPENROUTER_MODEL=openai/gpt-6-luna  # volitelné; např. anthropic/claude-haiku-5.5
 OPENCODE_API_KEY=oc_sk_...    # OpenCode Go subscription (Console -> API keys)
 OPENCODE_GO_MODEL=glm-5.3-flash  # volitelné; deepseek-v4.1-flash je pomalejší
-LLM_PROVIDER=OpenCode Go       # nebo Pollinations / Groq / Gemini / DeepSeek
+LLM_PROVIDER=OpenRouter        # nebo OpenCode Go / Pollinations / Groq / Gemini / DeepSeek
 LLM_MAX_TOKENS=5000
 ```
 Pollinations je keyless a funguje i bez nastaveného klíče. Výchozí provider je
-OpenCode Go (OpenCode API mix). Legacy `NVIDIA_API_KEY` a `CEREBRAS_API_KEY`
-se už nečtou. OpenCode Go volá
+OpenRouter (`openai/gpt-6-luna`), při absenci jeho klíče OpenCode Go (OpenCode
+API mix). Legacy `NVIDIA_API_KEY` a `CEREBRAS_API_KEY` se už nečtou.
+OpenRouter volá `https://openrouter.ai/api/v1/chat/completions` s hlavičkou
+`X-Title: lichess-analyzer-mcp` a routingem přednostně na OpenAI (s fallbackem);
+cena se bere z `usage.cost`. Pozor: `max_tokens` zahrnuje reasoning tokeny, takže
+u reasoning modelů může být 5 000 tokenů málo (prázdný `content` = validace
+`reasoning_exhausted`, ne text). OpenCode Go volá
 `https://opencode.ai/inference/go/openai/v1/chat/completions` s hlavičkami
 `x-opencode-session` a vlastním `User-Agent`; výchozí model je `glm-5.3-flash`
 (17–18 s, vejde se do 25s budgetu a 28s limitu bridge), alternativně
@@ -520,7 +539,7 @@ lichess-analyzer-mcp/
 | Šachový engine | chess>=1.11.0 (python-chess) + Stockfish 18 BMI2 |
 | Spaced repetition | SM-2-like (FSRS vyžaduje samostatnou implementaci a migraci stavu) |
 | HTTP / LLM API | httpx>=0.28.0 |
-| LLM providers | OpenCode Go (OpenCode API mix, výchozí) / Groq / Gemini / DeepSeek / Pollinations (keyless) |
+| LLM providers | OpenRouter (výchozí; openai/gpt-6-luna) / OpenCode Go (záložní; OpenCode API mix) / Groq / Gemini / DeepSeek / Pollinations (keyless) |
 | Dokuments | python-docx>=1.2.0 |
 | Persistence | B2B-Knowledge-Base (JSON + Markdown) |
 | Testování | pytest 8+, pytest-cov, mypy |

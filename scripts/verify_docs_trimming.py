@@ -1,7 +1,8 @@
 """Verify docs trimming (81 -> 9 active files 2026-11-18; +1 aspirational doc 2026-11-20;
 +1 browser add-on plan 2026-12-03 = 11; + LLM narrative canon 2026-12-21 + new dated handoff
-+2026-12-21 = 13; old handoff kept as superseded historical snapshot). Budget 320 kB since
-+2026-12-21 to cover the durable LLM narrative canon (and its public-source deep-dive).
++2026-12-21 = 13; old handoff kept as superseded historical snapshot). Budget 322 kB since
++2026-12-22 (+2 kB over 320 kB) to cover the OpenRouter default-model selection table
++(`docs/05_LLM_NARRATIVE_COACHING.md` §6.1); durable LLM narrative canon.
 
 Mirror of B2B-Knowledge-Base/TEMP_TRIMMING/gt_v2_parts/assemble_verify.py:
 print [OK]/[FAIL] per assertion, exit 1 if any fails.
@@ -173,7 +174,7 @@ def stat(d):
 dn, db = stat(DOCS)
 an, ab = stat(ARCHIVE)
 print("     docs: %d files / %d B | _ARCHIVE: %d files / %d B" % (dn, db, an, ab))
-chk("docs byte budget < 320 KB", db < 320_000, "= %d B" % db)
+chk("docs byte budget < 322 KB", db < 322_000, "= %d B" % db)
 
 # 10. gates presence (actual gate commands are run separately)
 chk(
