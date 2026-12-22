@@ -8,6 +8,31 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [NARRATIVE-GOLD-CANDIDATES] - 2026-12-22
+
+Kandidátní zlatá sada pro evaluaci narací (I2) a adapter report → vektor.
+Bridge ani extension se nemění.
+
+- **`services/narrative_vector.py`:** `build_narrative_vector_from_report()`
+  staví referenční `narrative_fact_vector` z uloženého compact 2.9 + detailed 1.2
+  reportu (včetně PV faktů, piece_reads a pattern hypotéz) pro evaluaci bez
+  použití starého LLM textu jako pravdy.
+- **`scripts/build_narrative_gold_set.py`:** deterministický výběr kandidátů
+  z propojených report + cache dvojic (depth 14, kategoriální vyvážení barev,
+  výsledků, fází, rozhodujících momentů, PV, čistých partií a rozdílu
+  nejlepšího tahu). Jedna perspektiva na `game_id`, rozdělení `dev`/`test` po
+  hrách, prázdný `human_review` template; bez uživatelských jmen, textů reportů,
+  PGN, tokenů a secrets.
+- **Lokální výběr (`data/narrative_gold_candidates.json`, ignored):**
+  458 způsobilých párů → 16 kandidátů (8 white / 8 black; 8 výher / 6 proher /
+  2 remízy; 8 s endgame; 8 rozhodujících; 13 s PV; 8 s PV po odehraném tahu;
+  3 čisté partie; split 11 dev / 5 test).
+- **Testy:** `tests/test_narrative_vector.py` (adapter reportu) a
+  `tests/test_build_narrative_gold_set.py` (eligibility, vyváženost, unikátní
+  hry, split, reference vector, human review pending, privacy). Gates:
+  pytest **716 passed / 18 deselected**, Ruff PASS, mypy PASS (77), docs
+  trimming PASS, version gate PASS.
+
 ## [NARRATIVE-FACT-HASH-CACHE] - 2026-12-22
 
 Bridge **`0.4.3`** (extension beze změny `0.4.2`): cache identita narací nyní

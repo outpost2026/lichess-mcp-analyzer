@@ -698,6 +698,83 @@ def build_narrative_vector_v2(
     return vector
 
 
+def build_narrative_vector_from_report(
+    report: Mapping[str, Any], *, include_pv: bool = True
+) -> dict[str, Any]:
+    """Build the vector from a persisted compact 2.9 + detailed 1.2 report."""
+    raw_compact = report.get("compact")
+    compact: dict[str, Any] = raw_compact if isinstance(raw_compact, dict) else {}
+    raw_detailed = report.get("detailed")
+    detailed: dict[str, Any] = raw_detailed if isinstance(raw_detailed, dict) else {}
+    if not detailed:
+        raise ValueError("report has no detailed block")
+    raw_game = detailed.get("game")
+    game: dict[str, Any] = raw_game if isinstance(raw_game, dict) else {}
+    raw_analysis = detailed.get("analysis")
+    analysis: dict[str, Any] = raw_analysis if isinstance(raw_analysis, dict) else {}
+    raw_compact_game = compact.get("game")
+    compact_game: dict[str, Any] = raw_compact_game if isinstance(raw_compact_game, dict) else {}
+
+    result = game.get("result", compact_game.get("result", "?"))
+    color = detailed.get("color", compact_game.get("color", "?"))
+    opening = game.get("opening", compact_game.get("opening", "?"))
+    time_control = game.get("time_control", compact_game.get("time_control", "?"))
+    if time_control == "?" and compact_game.get("tc"):
+        time_control = compact_game.get("tc")
+
+    raw_phase_stats = analysis.get("phase_stats")
+    phase_stats: dict[str, Any] = raw_phase_stats if isinstance(raw_phase_stats, dict) else {}
+    present_phases: dict[str, dict[str, Any]] = {}
+    for key, value in phase_stats.items():
+        if isinstance(value, dict) and (value.get("move_count") or 0) > 0:
+            present_phases[str(key)] = value
+    best_phase = ""
+    if present_phases:
+        best_key = min(
+            present_phases,
+            key=lambda key: float(present_phases[key].get("acpl") or 0),
+        )
+        best_phase = str(best_key)
+
+    raw_patterns = detailed.get("patterns")
+    patterns: list[Any] = raw_patterns if isinstance(raw_patterns, list) else []
+    pattern_hypotheses: list[dict[str, Any]] = []
+    for item in patterns[:2]:
+        if isinstance(item, dict):
+            pattern_hypotheses.append(
+                {
+                    "pattern_id": item.get("pattern_id"),
+                    "pattern_name": item.get("pattern_name"),
+                }
+            )
+    raw_flagged = detailed.get("flagged_moves")
+    flagged: list[dict[str, Any]] = (
+        [move for move in raw_flagged if isinstance(move, dict)]
+        if isinstance(raw_flagged, list)
+        else []
+    )
+    pattern_coverage = {
+        "flagged": len(flagged),
+        "matched": sum(1 for move in flagged if move.get("pattern_status") == "matched"),
+    }
+    meta: dict[str, Any] = {
+        "result": result,
+        "color": color,
+        "opening": opening,
+        "time_control": time_control,
+        "acpl": analysis.get("acpl"),
+        "accuracy_warning": analysis.get("accuracy_warning") or "none",
+        "what_worked": best_phase,
+        "phase_stats": phase_stats,
+        "pattern_hypotheses": pattern_hypotheses,
+        "pattern_coverage": pattern_coverage,
+    }
+    piece_reads = compact.get("piece_reads")
+    if isinstance(piece_reads, dict):
+        meta["piece_reads"] = piece_reads
+    return build_narrative_vector_v2(meta, flagged, include_pv=include_pv)
+
+
 def narrative_vector_hash(vector: Mapping[str, Any]) -> str:
     """Canonical content hash of the vector facts/gaps, excluding `hash`."""
     payload = {

@@ -5,6 +5,7 @@ from __future__ import annotations
 from lichess_analyzer_mcp.services.narrative_v2 import build_fact_pack_v2
 from lichess_analyzer_mcp.services.narrative_vector import (
     FACT_STATUSES,
+    build_narrative_vector_from_report,
     build_narrative_vector_v2,
     narrative_vector_hash,
     render_fact_pack_v2,
@@ -148,6 +149,68 @@ def test_patterns_are_hypotheses_and_coverage_is_measured():
     assert facts["pattern_hypothesis.B.label"]["value"] == "automatické braní"
     assert facts["pattern_coverage.matched"]["status"] == "derived"
     assert facts["pattern_coverage.matched"]["source"] == "patterns_meta.coverage.matched"
+
+
+def test_report_adapter_rebuilds_facts_from_persisted_blocks():
+    report = {
+        "compact": {
+            "game": {"id": "abcd1234", "color": "white", "depth": 14},
+            "piece_reads": {
+                "45": [
+                    {
+                        "sq": "b7",
+                        "pc": "q",
+                        "role": "monster",
+                        "th": "Qxb7",
+                        "semantic": "threat",
+                    }
+                ]
+            },
+        },
+        "detailed": {
+            "schema_version": "1.2",
+            "game": {
+                "result": "0-1",
+                "opening": "Vienna Game",
+                "time_control": "180+2",
+            },
+            "color": "white",
+            "analysis": {
+                "acpl": 41.1,
+                "phase_stats": {
+                    "opening": {"acpl": 20.0, "move_count": 10, "flagged": 1},
+                    "middlegame": {"acpl": 41.1, "move_count": 14, "flagged": 2},
+                },
+            },
+            "patterns": [{"pattern_id": "B", "pattern_name": "Automatic grab"}],
+            "flagged_moves": [
+                {
+                    "ply": 45,
+                    "san": "Qxb7",
+                    "classification": "blunder",
+                    "phase": "middlegame",
+                    "win_prob_before": 0.62,
+                    "win_prob_after": 0.18,
+                    "best_move_san": "Qd2",
+                    "played_rank": 6,
+                    "motif": "hanging_piece",
+                    "explanation": "Dáma po braní nemá únik.",
+                    "pattern_status": "matched",
+                    "engine_lines": [{"rank": 1, "san": "Qd2", "pv": ["Qd2", "Nf3"]}],
+                }
+            ],
+        },
+    }
+    vector = build_narrative_vector_from_report(report)
+    facts = _by_id(vector)
+    assert facts["game.player_result"]["value"] == "PROHRA"
+    assert facts["turning.45.move_label"]["value"] == "23. Qxb7"
+    assert facts["turning.45.engine_lines_pv"]["value"] == "23. Qd2 23... Nf3"
+    assert facts["piece_read.45.threat"]["value"] == "Qxb7"
+    assert facts["pattern_hypothesis.B.label"]["status"] == "hypothesis"
+    assert facts["pattern_coverage.matched"]["value"] == 1
+    assert facts["what_worked.phase_label"]["value"] == "zahájení"
+    assert vector["hash"] == narrative_vector_hash(vector)
 
 
 def test_piece_read_and_missed_opportunity_keep_provenance():
