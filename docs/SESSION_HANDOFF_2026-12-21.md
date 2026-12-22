@@ -4,7 +4,7 @@ status: CURRENT STATE / PŘEDÁVACÍ ARTIFACT
 repo: outpost2026/lichess-mcp-analyzer
 branch: main
 contracts: compact 2.9 | detailed 1.2 | cross-game 1.4 | game_full 1.0
-bridge_version: 0.4.2
+bridge_version: 0.4.3
 extension_version: 0.4.2
 detector: DBCL-20261117-dev
 last_audited_head: 0cea379
@@ -18,6 +18,9 @@ Tento dokument je **vstupní bod pro novou session**. Nahrazuje `docs/SESSION_HA
 který zůstává jako historický datovaný snapshot (s bannerem SUPERSEDED). Stav kódu byl znovu
 ověřen na HEAD `0cea379` dne 2026-12-21; níže uvedená providerová měření zůstávají historická
 data z 2026-12-20, pokud není výslovně řečeno jinak.
+
+> Novější stav (2026-12-22): bridge 0.4.3, 714 testů, narrative_vector v0.1,
+> audit korpusu a obsahový hash v cache identity; viz `.session/2026-12-22_context.md`.
 
 ## 0. Rychlý start
 

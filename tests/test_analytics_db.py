@@ -276,6 +276,7 @@ def _narrative_identity(**overrides):
         "analysis_run_id": "134de57d58c889ad",
         "engine_policy": "d14n150k_h128_live",
         "depth": 14,
+        "input_facts_hash": "c" * 16,
     }
     identity.update(overrides)
     return identity
@@ -302,6 +303,7 @@ def test_narrative_identity_roundtrip_and_stale_matching(tmp_path):
         ("analysis_run_id", "0000000000000000"),
         ("engine_policy", "d16n400k_h128_live"),
         ("depth", 16),
+        ("input_facts_hash", "d" * 16),
     ):
         expected = _narrative_identity(**{key: value})
         assert not narrative_identity_matches(cached, expected), key
@@ -342,5 +344,6 @@ def test_legacy_narratives_table_is_migrated_additively(tmp_path):
         "analysis_run_id",
         "engine_policy",
         "depth",
+        "input_facts_hash",
         "cache_identity",
     } <= cols

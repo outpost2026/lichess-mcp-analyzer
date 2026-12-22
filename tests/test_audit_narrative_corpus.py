@@ -112,6 +112,7 @@ def test_audit_corpus_reports_db_identity_completeness(tmp_path):
         "analysis_run_id",
         "engine_policy",
         "depth",
+        "input_facts_hash",
         "cache_identity",
     )
     with sqlite3.connect(db) as conn:

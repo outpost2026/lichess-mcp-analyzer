@@ -1,3 +1,4 @@
+import hashlib
 import os
 import time
 from typing import Any, cast
@@ -730,6 +731,9 @@ async def build_response(
     narrative_system = NARRATIVE_SYSTEM_PROMPT
     v2_pack = ""
     narrative_vector_summary: dict[str, Any] | None = None
+    input_facts_hash = hashlib.sha256(
+        str(prompt_data.get("fact_pack") or "").encode("utf-8")
+    ).hexdigest()[:16]
 
     def _make_prompt(limit: int, note: str = "") -> str:
         if use_v2:
@@ -778,6 +782,7 @@ async def build_response(
             include_pv=fact_variant == "rich",
         )
         v2_pack = render_fact_pack_v2(narrative_vector)
+        input_facts_hash = narrative_vector["hash"]
         narrative_vector_summary = {
             "schema": narrative_vector["schema"],
             "version": narrative_vector["version"],
@@ -786,6 +791,7 @@ async def build_response(
             "gaps": len(narrative_vector["gaps"]),
         }
         narrative_system = NARRATIVE_SYSTEM_PROMPT_V2
+    narrative_identity = {**narrative_identity, "input_facts_hash": input_facts_hash}
     prompt = _make_prompt(char_limit)
 
     elapsed = time.perf_counter() - call_started

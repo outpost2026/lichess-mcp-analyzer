@@ -801,6 +801,7 @@ def test_narrative_endpoint(bridge):
         "status": "ok",
         "provider": "Pollinations",
         "narrative_identity": narrative_contract_identity(),
+        "narrative_vector": {"hash": "a" * 16, "version": "0.1"},
     }
     with open(os.path.join(str(bridge["dir"]), name), "w", encoding="utf-8") as fh:
         json.dump(doc, fh)
@@ -938,6 +939,7 @@ def test_narrative_fallback_respects_color_and_depth(bridge, monkeypatch):
         "status": "ok",
         "provider": "Pollinations",
         "narrative_identity": narrative_contract_identity(),
+        "narrative_vector": {"hash": "a" * 16, "version": "0.1"},
     }
     black = _block("abcd1234", "black", False)
     black["detailed"]["report"] = "# deterministický souhrn"
@@ -1036,6 +1038,7 @@ def test_depth_validation_and_job(bridge):
 def _cache_identity(directory, game_id, color="white", depth=14):
     identity = bridge_module._expected_narrative_identity(directory, game_id, color, depth)
     identity["engine_policy"] = "d14n150k_h64_live"
+    identity.setdefault("input_facts_hash", "b" * 16)
     return identity
 
 
@@ -1222,7 +1225,8 @@ def test_generate_narrative_persists_identity_and_reuses_current_cache(tmp_path,
             "format_valid": True,
             "format_violations": [],
             "attempts": [{"model": "glm-5.3-flash"}],
-            "narrative_identity": contract,
+            "narrative_identity": {**contract, "input_facts_hash": "c" * 16},
+            "narrative_vector": {"hash": "c" * 16, "version": "0.1"},
         },
         "report": "## Co se stalo\nObsah.",
     }
@@ -1251,8 +1255,40 @@ def test_generate_narrative_persists_identity_and_reuses_current_cache(tmp_path,
     assert first["fact_pack_variant"] == contract["fact_pack_variant"]
     assert first["prompt_version"] == contract["prompt_version"]
     assert first["validator_version"] == contract["validator_version"]
+    assert first["input_facts_hash"] == "c" * 16
     assert first["cache_identity"]
     second = bridge_module.generate_narrative(reports, db, "abcd1234", "white", depth=14)
     assert second["source"] == "cache"
     assert second["cache_hit"] is True
     assert counter["calls"] == 1
+
+
+def test_narrative_db_cache_rejects_changed_fact_hash_from_current_report(bridge, monkeypatch):
+    name = "single_game_abcd1234_20261211_180000.json"
+    doc = _payload("abcd1234", "white", True)
+    doc["detailed"]["report"] = ""
+    doc["detailed"]["llm"] = {
+        "status": "ok",
+        "provider": "Pollinations",
+        "narrative_identity": {**narrative_contract_identity(), "input_facts_hash": "a" * 16},
+        "narrative_vector": {"hash": "a" * 16, "version": "0.1"},
+    }
+    with open(os.path.join(str(bridge["dir"]), name), "w", encoding="utf-8") as fh:
+        json.dump(doc, fh)
+    stale = _cache_identity(bridge["dir"], "abcd1234")
+    stale["input_facts_hash"] = "b" * 16
+    bridge_module.put_narrative(
+        os.path.join(bridge["dir"], "analytics.db"),
+        "abcd1234",
+        "white",
+        "## Narrative from older facts",
+        "Pollinations",
+        "old",
+        identity=stale,
+    )
+    status, body, _ = call(
+        bridge["base"], f"/games/abcd1234/narrative?color=white&depth=14&token={TOKEN}"
+    )
+    assert status == 200
+    assert body["status"] == "not_generated"
+    assert body["source"] == "none"

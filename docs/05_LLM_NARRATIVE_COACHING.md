@@ -271,8 +271,8 @@ Reprodukce: skript variantního běhu nebyl committed (dočasný nástroj); jeho
   (1 600 znaků, 1 LLM pass do 28 s) a `deep` (full semantic assessment) řešit až
   jako samostatný opt-in tier (vlastní prompt/validátor/verze, klíč cache `level`,
   delší výstup → async job/SSE mimo 28s limit bridge).
-- **Stav (2026-12-22):** v `services/narrative_vector.py` je interní
-  `narrative_fact_vector` v0.1 s atomickými fakty, zdroji, statusem a hashem
-  obsahu; `build_fact_pack_v2()` je jeho renderer. Report nese
-  `llm.narrative_vector` metadata. Cache identity zatím obsahový hash
-  nezahrnuje. `scripts/audit_narrative_corpus.py` je read-only I1 audit.
+- **Stav (2026-12-22):** `services/narrative_vector.py` je interní
+  `narrative_fact_vector` v0.1 (atomická fakta, zdroje, status, obsahový hash);
+  `build_fact_pack_v2()` je renderer. Report nese `llm.narrative_vector`.
+  Bridge 0.4.3 přidává `input_facts_hash` do cache identity. I1 audit je
+  `scripts/audit_narrative_corpus.py`.

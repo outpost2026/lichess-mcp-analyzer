@@ -8,6 +8,29 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [NARRATIVE-FACT-HASH-CACHE] - 2026-12-22
+
+Bridge **`0.4.3`** (extension beze změny `0.4.2`): cache identita narací nyní
+nese `input_facts_hash` — obsahový otisk skutečných faktů dané partie.
+
+- **`tools/coaching_single_game.py`:** v2 nastavuje `input_facts_hash` na
+  `narrative_vector.hash`; v1 (kill switch) na hash textového fact packu.
+  Hodnota je součástí `llm.narrative_identity` v reportu.
+- **`scripts/analytics_db.py`:** aditivní sloupec `input_facts_hash` v
+  `narratives`; `NARRATIVE_IDENTITY_COLUMNS` a migrace ho vyžadují. Staré řádky
+  bez něj mají neúplnou identitu a nejsou servírované jako aktuální cache.
+- **`scripts/bridge.py`:** očekávaná identita bere `input_facts_hash` z
+  aktuálního reportu (`llm.narrative_vector.hash`, případně
+  `llm.narrative_identity.input_facts_hash`); report fallback bez validního
+  hashe se odmítne a generování bez hashe selže místo uložení trvale
+  nepoužitelné cache. Konflikt mezi vektorovým a identity hashem je neplatný.
+- **Testy:** `tests/test_analytics_db.py` (roundtrip a stale mismatch nového
+  sloupce), `tests/test_bridge.py` (report s vektorem, persist identity s
+  `input_facts_hash`, odmítnutí DB cache po změně faktového hashe),
+  `tests/test_audit_narrative_corpus.py` (DB identita včetně nového sloupce).
+  Gates: pytest **714 passed / 18 deselected**, Ruff PASS, mypy PASS (77),
+  docs trimming PASS, version gate PASS.
+
 ## [NARRATIVE-VECTOR-I3] - 2026-12-22
 
 Interní deterministický `narrative_fact_vector` (v0.1) a read-only I1 audit

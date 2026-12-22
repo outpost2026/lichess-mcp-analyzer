@@ -66,7 +66,7 @@ TOKEN_PATH = os.path.join(DATA_DIR, "bridge_token")
 COACH = os.path.join(ROOT, "scripts", "coach_single.py")
 COACH_FULL = os.path.join(ROOT, "scripts", "coach.py")
 
-VERSION = "0.4.2"
+VERSION = "0.4.3"
 NARRATIVE_TIMEOUT_S = 28.0  # MV3 fetch ceiling is 30 s
 NARRATIVE_COLORS = ("white", "black")
 GAME_ID_RE = re.compile(r"^[A-Za-z0-9]{8}$")
@@ -319,6 +319,55 @@ def _narrative_contract() -> dict[str, str]:
     return narrative_contract_identity()
 
 
+_NARRATIVE_HASH_RE = re.compile(r"^[0-9a-f]{16}$")
+
+
+def _llm_narrative_facts_hash(llm: Any) -> str | None:
+    """Actual fact-vector hash embedded in a report or generator output."""
+    if not isinstance(llm, dict):
+        return None
+    vector = llm.get("narrative_vector")
+    vector_hash = str(vector.get("hash") or "").strip() if isinstance(vector, dict) else ""
+    produced = llm.get("narrative_identity")
+    produced_hash = (
+        str(produced.get("input_facts_hash") or "").strip() if isinstance(produced, dict) else ""
+    )
+    if vector_hash and produced_hash and vector_hash != produced_hash:
+        return None
+    digest = vector_hash or produced_hash
+    return digest if _NARRATIVE_HASH_RE.fullmatch(digest) else None
+
+
+def _report_input_facts_hash(reports_dir: str, game_id: str, color: str, depth: int) -> str:
+    """Fact-vector hash of the newest current report for this perspective."""
+    if not os.path.isdir(reports_dir):
+        return ""
+    prefix = f"single_game_{game_id}_"
+    hits = [
+        os.path.join(reports_dir, name)
+        for name in os.listdir(reports_dir)
+        if name.startswith(prefix) and name.endswith(".json")
+    ]
+    for path in sorted(hits, key=os.path.getmtime, reverse=True):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(doc, dict) or _doc_depth(doc) != depth:
+            continue
+        detailed, _found = _detailed_block(doc, color)
+        if not detailed:
+            continue
+        run_id = str(((detailed.get("analysis") or {}).get("run_id") or "")).strip()
+        if run_id and run_id != _expected_analysis_run_id(depth):
+            continue
+        digest = _llm_narrative_facts_hash(detailed.get("llm"))
+        if digest:
+            return digest
+    return ""
+
+
 def _report_engine_policy(reports_dir: str, game_id: str, color: str, depth: int) -> str:
     if not os.path.isdir(reports_dir):
         return ""
@@ -360,6 +409,9 @@ def _expected_narrative_identity(
     policy = _report_engine_policy(reports_dir, game_id, color, depth)
     if policy:
         identity["engine_policy"] = policy
+    facts_hash = _report_input_facts_hash(reports_dir, game_id, color, depth)
+    if facts_hash:
+        identity["input_facts_hash"] = facts_hash
     return identity
 
 
@@ -386,6 +438,9 @@ def _generated_narrative_identity(
             "depth": int(actual_depth),
         }
     )
+    facts_hash = _llm_narrative_facts_hash(llm)
+    if facts_hash:
+        identity["input_facts_hash"] = facts_hash
     return identity
 
 
@@ -408,13 +463,15 @@ def _report_narrative_identity(
         return None
     run_id = _doc_analysis_run_id(doc, found or color)
     policy = _doc_engine_policy(doc, found or color)
-    if not run_id or not policy:
+    facts_hash = _llm_narrative_facts_hash(llm)
+    if not run_id or not policy or not facts_hash:
         return None
     return {
         **base,
         "analysis_run_id": run_id,
         "engine_policy": policy,
         "depth": int(doc_depth),
+        "input_facts_hash": facts_hash,
     }
 
 
@@ -592,6 +649,8 @@ def generate_narrative(
                 model = str(item["model"])
                 break
     identity = _generated_narrative_identity(doc, color, depth)
+    if not identity.get("input_facts_hash"):
+        raise RuntimeError("narrative identity missing input_facts_hash")
     entry = put_narrative(db_path, game_id, color, report, provider, model, identity=identity)
     entry["source"] = "generated"
     entry["cache_hit"] = False

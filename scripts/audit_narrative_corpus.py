@@ -32,6 +32,7 @@ _DB_IDENTITY_COLUMNS = (
     "analysis_run_id",
     "engine_policy",
     "depth",
+    "input_facts_hash",
     "cache_identity",
 )
 
