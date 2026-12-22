@@ -8,6 +8,27 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [LLM-PROVIDERS-LEGACY-POLLINATIONS] - 2026-12-22
+
+Pollinations (keyless `openai`) označen za legacy a odstraněn ze všech
+providerů; bez nastaveného API klíče běží deterministický report.
+
+- **`services/llm_client.py`:** `Pollinations` odstraněn z `PROVIDERS`,
+  `PROVIDER_PRICING` i větve bez klíče. `_resolve_pinned_provider()` vrací
+  při absenci `OPENROUTER_API_KEY` i `OPENCODE_API_KEY` prázdný řetězec
+  (žádný pin); `keyless` pole a větve v `_call_llm`, `list_available_providers()`
+  a `get_llm_status()` odstraněny. `POLLINATIONS_API_KEY` se nečte.
+- **`tools/coaching_single_game.py`:** limit narrativu je vždy 1 600 znaků
+  (1 100 bylo jen pro Pollinations); import `PINNED_PROVIDER` odstraněn.
+- **Testy:** `tests/test_llm_pipeline_fix.py` ověřuje, že Pollinations není
+  v `PROVIDERS`/`PROVIDER_PRICING`, že `POLLINATIONS_API_KEY` nic nezpřístupní
+  a že bez klíčů je `pinned_provider` i `active_provider` `None`
+  (`total_configured == 0`). pytest **732 passed / 18 deselected**.
+- **Dokumentace:** `README.md`, `README_en.md`,
+  `docs/05_LLM_NARRATIVE_COACHING.md` (Pollinations jako legacy odstraněn,
+  bez klíče deterministický fallback). Bridge 0.4.3 a extension 0.4.2 beze
+  změny.
+
 ## [LLM-PROVIDERS-OPENROUTER] - 2026-12-22
 
 Zapojení OpenRouteru jako výchozího LLM provideru při `OPENROUTER_API_KEY`;
@@ -22,7 +43,8 @@ výchozí model `openai/gpt-6-luna` vybrán na zlaté sadě 16 partií.
   `PROVIDER_PRICING["OpenRouter"]` = 0.10/0.50 USD/M tokenů (gpt-6-luna).
 - **Výchozí výběr:** explicitní `LLM_PROVIDER` vyhrává; jinak OpenRouter při
   `OPENROUTER_API_KEY`, pak OpenCode Go při `OPENCODE_API_KEY`, jinak
-  Pollinations. Legacy Cerebras/NVIDIA zůstávají vyřazené.
+  deterministický report (Pollinations odstraněn v následujícím entry).
+  Legacy Cerebras/NVIDIA zůstávají vyřazené.
 - **Měření zlaté sady (`gold-v1`, 16 partií, sekvenční probe, bez lidské
   rubriky):** `openai/gpt-6-luna` 16/16 validních, 14/16 deterministický gate
   (2× `too_few_move_refs`), 134 supported / 0 unsupported, Ø 14,8 s (max
@@ -34,8 +56,8 @@ výchozí model `openai/gpt-6-luna` vybrán na zlaté sadě 16 partií.
   vyčerpal `max_tokens` na reasoning (často 0 znaků). OpenCode Go
   `glm-5.3-flash` zůstává fallback.
 - **Testy:** `tests/test_llm_pipeline_fix.py` ověřuje výchozí OpenRouter model
-  a ceník, prioritu OpenRouter → OpenCode Go → Pollinations, hlavičky, payload
-  routing a `reported_cost_usd`. pytest **732 passed / 18 deselected**,
+  a ceník, prioritu OpenRouter → OpenCode Go → deterministický fallback,
+  hlavičky, payload routing a `reported_cost_usd`. pytest **732 passed / 18 deselected**,
   Ruff PASS, mypy PASS (79 souborů).
 - **Dokumentace:** `README.md`, `README_en.md`,
   `docs/05_LLM_NARRATIVE_COACHING.md` §6.1 (tabulka měření a rozhodnutí);

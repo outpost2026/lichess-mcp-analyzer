@@ -23,27 +23,32 @@ def test_default_model_and_fast_budget():
     )
 
 
-def test_default_provider_is_keyless_pollinations(monkeypatch):
+def test_no_configured_key_means_no_pinned_provider_and_deterministic_fallback(monkeypatch):
     monkeypatch.delenv("LLM_PROVIDER", raising=False)
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.delenv("OPENCODE_API_KEY", raising=False)
-    assert llm_client.get_llm_status()["pinned_provider"] == "Pollinations"
+    status = llm_client.get_llm_status()
+    assert status["pinned_provider"] is None
+    assert status["active_provider"] is None
+    assert status["total_configured"] == 0
 
 
-def test_legacy_cerebras_nvidia_providers_are_removed(monkeypatch):
+def test_legacy_providers_are_removed(monkeypatch):
     names = {p["name"] for p in llm_client.PROVIDERS}
-    assert "NVIDIA" not in names
-    assert "Cerebras" not in names
-    assert "NVIDIA" not in llm_client.PROVIDER_PRICING
-    assert "Cerebras" not in llm_client.PROVIDER_PRICING
+    for legacy in ("NVIDIA", "Cerebras", "Pollinations"):
+        assert legacy not in names
+        assert legacy not in llm_client.PROVIDER_PRICING
     monkeypatch.setenv("NVIDIA_API_KEY", "x")
     monkeypatch.setenv("CEREBRAS_API_KEY", "x")
+    monkeypatch.setenv("POLLINATIONS_API_KEY", "x")
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
-    monkeypatch.setenv("OPENCODE_API_KEY", "y")
+    monkeypatch.delenv("OPENCODE_API_KEY", raising=False)
     monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    assert llm_client.list_available_providers() == []
+    assert llm_client._resolve_pinned_provider() == ""
+    monkeypatch.setenv("OPENCODE_API_KEY", "y")
     available = {p["provider"] for p in llm_client.list_available_providers()}
-    assert "NVIDIA" not in available
-    assert "Cerebras" not in available
+    assert available == {"OpenCode Go"}
     assert llm_client._resolve_pinned_provider() == "OpenCode Go"
 
 
@@ -121,18 +126,18 @@ def test_reasoning_exhausted_is_not_leaked_as_content(monkeypatch):
         )
 
     monkeypatch.setattr("httpx.post", fake_post)
+    monkeypatch.setenv("NO_SUCH_KEY", "test-key")
     cfg = {
-        "name": "Pollinations",
+        "name": "FakeProvider",
         "api_key_var": "NO_SUCH_KEY",
-        "model_var": "POLLINATIONS_MODEL",
-        "default_model": "openai",
-        "base_url": "https://text.pollinations.ai/openai",
-        "keyless": True,
+        "model_var": "FAKE_MODEL",
+        "default_model": "fake-model",
+        "base_url": "https://example.invalid/v1",
     }
     content, log = llm_client._call_llm("system", "user", cfg, timeout_s=5.0)
     assert content in (None, "")
     assert log["reasoning_exhausted"] is True
-    assert "Authorization" not in captured["headers"]
+    assert captured["headers"]["Authorization"] == "Bearer test-key"
 
 
 def test_pinned_provider_prefers_openrouter_then_go(monkeypatch):
@@ -145,7 +150,7 @@ def test_pinned_provider_prefers_openrouter_then_go(monkeypatch):
     monkeypatch.delenv("OPENCODE_API_KEY", raising=False)
     assert llm_client._resolve_pinned_provider() == "OpenRouter"
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
-    assert llm_client._resolve_pinned_provider() == "Pollinations"
+    assert llm_client._resolve_pinned_provider() == ""
     monkeypatch.setenv("LLM_PROVIDER", "groq")
     assert llm_client._resolve_pinned_provider() == "groq"
 

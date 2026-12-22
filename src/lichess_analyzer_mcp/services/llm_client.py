@@ -7,8 +7,8 @@ interprets existing data. Falls back to raw data dump when LLM unavailable.
 Supports multiple LLM providers with cascade fallback.
 Cascade order can be pinned with LLM_PROVIDER; otherwise the default is
 OpenRouter when OPENROUTER_API_KEY is set, else OpenCode Go (the OpenCode
-API mix) when OPENCODE_API_KEY is set, else Pollinations (keyless). Legacy
-direct providers were removed.
+API mix) when OPENCODE_API_KEY is set. With no configured key the pipeline
+falls back to the deterministic report (no keyless provider).
 Token usage is tracked per call.
 """
 
@@ -74,19 +74,15 @@ PROVIDERS: list[dict[str, Any]] = [
         "default_model": "deepseek-v4-flash",
         "base_url": "https://api.deepseek.com/v1",
     },
-    {
-        "name": "Pollinations",
-        "api_key_var": "POLLINATIONS_API_KEY",
-        "model_var": "POLLINATIONS_MODEL",
-        "default_model": "openai",
-        "base_url": "https://text.pollinations.ai/openai",
-        "keyless": True,
-    },
 ]
 
 
 def _resolve_pinned_provider() -> str:
-    """Explicit LLM_PROVIDER wins; otherwise prefer OpenRouter, then Go."""
+    """Explicit LLM_PROVIDER wins; otherwise prefer OpenRouter, then Go.
+
+    Empty string means no pin: the cascade uses whatever provider has a key;
+    with no keys the deterministic report is the fallback.
+    """
     raw = os.environ.get("LLM_PROVIDER")
     if raw is not None:
         return raw.strip()
@@ -94,7 +90,7 @@ def _resolve_pinned_provider() -> str:
         return "OpenRouter"
     if os.environ.get("OPENCODE_API_KEY", "").strip():
         return "OpenCode Go"
-    return "Pollinations"
+    return ""
 
 
 PINNED_PROVIDER = _resolve_pinned_provider()
@@ -108,14 +104,13 @@ def list_available_providers() -> list[dict]:
     available = []
     for prov in PROVIDERS:
         key = os.environ.get(prov["api_key_var"], "")
-        if key or prov.get("keyless"):
+        if key:
             model = os.environ.get(prov["model_var"], prov["default_model"])
             available.append(
                 {
                     "provider": prov["name"],
                     "model": model,
-                    "key_set": bool(key),
-                    "keyless": bool(prov.get("keyless")),
+                    "key_set": True,
                 }
             )
     return available
@@ -129,7 +124,6 @@ PROVIDER_PRICING = {
     "Gemini": {"input": 0.0, "output": 0.0},  # free tier, verify per account
     "DeepSeek Chat": {"input": 0.27, "output": 1.10},
     "DeepSeek V4 Flash": {"input": 0.14, "output": 0.28},
-    "Pollinations": {"input": 0.0, "output": 0.0},  # keyless endpoint
 }
 
 
@@ -174,7 +168,6 @@ def _call_llm(
     import httpx
 
     api_key = os.environ.get(provider_config["api_key_var"], "")
-    keyless = bool(provider_config.get("keyless"))
     model = os.environ.get(provider_config["model_var"], provider_config["default_model"])
     base_url = provider_config["base_url"]
     provider_name = provider_config["name"]
@@ -185,10 +178,9 @@ def _call_llm(
         "model": model,
         "input_chars": len(user_prompt) + len(system_prompt),
         "error": None,
-        "keyless": keyless,
     }
 
-    if not api_key and not keyless:
+    if not api_key:
         token_log["error"] = "No API key configured"
         return None, token_log
 
@@ -684,7 +676,6 @@ def get_llm_status() -> dict:
             "model": os.environ.get(p["model_var"], p["default_model"]),
         }
         entry["key_set"] = bool(os.environ.get(p["api_key_var"], ""))
-        entry["keyless"] = bool(p.get("keyless"))
         entry["healthy"] = provider_health.should_attempt(p["name"])
         if p["name"] in health:
             entry["health"] = health[p["name"]]
@@ -694,14 +685,14 @@ def get_llm_status() -> dict:
     for p in PROVIDERS:
         if PINNED_PROVIDER and p["name"].lower() != PINNED_PROVIDER.lower():
             continue
-        if (
-            os.environ.get(p["api_key_var"], "") or p.get("keyless")
-        ) and provider_health.should_attempt(p["name"]):
+        if os.environ.get(p["api_key_var"], "") and provider_health.should_attempt(
+            p["name"]
+        ):
             active = p["name"]
             break
 
     mode = os.environ.get("PIPELINE_MODE", "auto")
-    configured = [p for p in PROVIDERS if os.environ.get(p["api_key_var"], "") or p.get("keyless")]
+    configured = [p for p in PROVIDERS if os.environ.get(p["api_key_var"], "")]
     return {
         "available": available,
         "total_configured": len(configured),

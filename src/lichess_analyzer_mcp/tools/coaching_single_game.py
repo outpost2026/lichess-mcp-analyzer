@@ -41,7 +41,6 @@ from lichess_analyzer_mcp.services.game_impact import (
 from lichess_analyzer_mcp.services.llm_client import (
     COACHING_SYSTEM_PROMPT,
     NARRATIVE_SYSTEM_PROMPT,
-    PINNED_PROVIDER,
     get_llm_status,
 )
 from lichess_analyzer_mcp.services.narrative_v2 import (
@@ -702,9 +701,9 @@ async def build_response(
     use_v2 = os.environ.get("NARRATIVE_V2", "") == "1"
     fact_variant = fact_pack_variant()
     narrative_identity = narrative_contract_identity(use_v2=use_v2, variant=fact_variant)
-    # v2 needs four grounded sections plus an if-then habit; 1100 is too tight
-    # for Pollinations. The v1 default is unchanged when NARRATIVE_V2 is unset.
-    char_limit_default = 1600 if use_v2 or PINNED_PROVIDER.lower() != "pollinations" else 1100
+    # 1100 was only for the removed legacy Pollinations provider; 1600 fits
+    # all current models (four grounded sections plus an if-then habit).
+    char_limit_default = 1600
     try:
         char_limit = int(os.environ.get("NARRATIVE_CHAR_LIMIT", char_limit_default))
     except (TypeError, ValueError):

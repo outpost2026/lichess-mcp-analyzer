@@ -7,7 +7,7 @@
 
 ## 1. Executive summary
 
-LLM narativ je **funkční řetězec s částečnou deterministickou validací**, nikoli důkaz sémantické pravdivosti. Extension si přes lokální bridge vyžádá narativ, bridge spustí `scripts/coach.py` nad cache a ten sestaví fact pack v2. Od 2026-12-22 je výchozí provider **OpenRouter** s modelem `openai/gpt-6-luna` při `OPENROUTER_API_KEY` (jinak OpenCode Go, jinak Pollinations); výstup kontrolují formátové, tahové/číselné a výsledekové guardy, které však nezavírají časovou atribuci PV, kauzalitu ani všechna tvrzení.
+LLM narativ je **funkční řetězec s částečnou deterministickou validací**, nikoli důkaz sémantické pravdivosti. Extension si přes lokální bridge vyžádá narativ, bridge spustí `scripts/coach.py` nad cache a ten sestaví fact pack v2. Od 2026-12-22 je výchozí provider **OpenRouter** s modelem `openai/gpt-6-luna` při `OPENROUTER_API_KEY` (jinak OpenCode Go při `OPENCODE_API_KEY`, bez klíče deterministický report); výstup kontrolují formátové, tahové/číselné a výsledekové guardy, které však nezavírají časovou atribuci PV, kauzalitu ani všechna tvrzení.
 
 Historická provozní evidence (2026-12-20/21; není znovu změřena v auditu HEAD `0cea379`):
 
@@ -44,7 +44,7 @@ tools/coaching_single_game.py : build_response()
         |  - coaching_base.safe_llm_call() -> services/llm_client.py
         v
 OpenRouter https://openrouter.ai/api/v1 (výchozí při OPENROUTER_API_KEY; openai/gpt-6-luna)
-  [fallback OpenCode Go https://opencode.ai/inference/go/openai/v1 / Pollinations; nebo explicit PINNED_PROVIDER]
+  [fallback OpenCode Go https://opencode.ai/inference/go/openai/v1; nebo explicit PINNED_PROVIDER]
         |
         v
 validace:
@@ -66,7 +66,7 @@ Klíčové soubory:
 | Formát | `src/lichess_analyzer_mcp/services/narrative_validator.py` | `FORMAT_FORBIDDEN` (např. `cp`, `FEN`, `ply`, `[DATA]`, `[IM]`), délka, nadpisy, ukončení |
 | Pipeline | `src/lichess_analyzer_mcp/tools/coaching_single_game.py` | `build_response`, sestavení promptu/fact packu, `_has_hard_violations`, `_contract_retry_note`, budget retry, `llm.format_valid` / `llm.format_violations`, `_llm_attempts` včetně `model` |
 | Bridge | `scripts/bridge.py` | `generate_narrative`, timeout 28 s, cache DB s identitou, `generate=1`/`refresh=1` opt-in, kontrola tvrdých porušení, fallback `model` z `cascade_log` |
-| Config | `.env` (ignored) | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` (opt-in override), `OPENCODE_API_KEY`, `OPENCODE_GO_MODEL` (opt-in), Cerebras/NVIDIA vyřazeny; `LLM_PROVIDER` (pin; bez něj OpenRouter při klíči, jinak OpenCode Go při klíči, jinak Pollinations), `NARRATIVE_FACT_VARIANT=rich` (opt-in) |
+| Config | `.env` (ignored) | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` (opt-in override), `OPENCODE_API_KEY`, `OPENCODE_GO_MODEL` (opt-in), Cerebras/NVIDIA/Pollinations vyřazeny; `LLM_PROVIDER` (pin; bez něj OpenRouter při klíči, jinak OpenCode Go při klíči, bez klíče deterministický report), `NARRATIVE_FACT_VARIANT=rich` (opt-in) |
 
 Poznámka k autentizaci: OpenRouter volá `https://openrouter.ai/api/v1/chat/completions` s `Authorization: Bearer` a `X-Title: lichess-analyzer-mcp`; routing preferuje OpenAI s `allow_fallbacks: true` a skutečnou cenu vrací `usage.cost` (`reported_cost_usd`, přepisuje odhad `cost_usd`). Go vyžaduje vlastní `User-Agent` (ne generický HTTP klient) a stabilní `x-opencode-session` pro routing/prompt cache; session ID je per-proces stabilní (`ses_` + UUID). Volání s neplatným klíčem vrací 401 `Invalid credential`, bez Go nároku 403; upstream může vrátit i 503 (pozorováno 2026-12-20, po chvíli znovu 200).
 
@@ -106,7 +106,7 @@ Tato sekce je záměrně nejdelší část dokumentu. Většina defektů nebyla 
 
 | ID | Závažnost | Příznak / důkaz | Kořenová příčina (mylný předpoklad) | Fix | Prevence / test |
 |---|---|---|---|---|---|
-| E01 | Vysoká | Narativ padal na deterministický fallback / byl slabý i s nakonfigurovanými klíči | `PINNED_PROVIDER = os.environ.get("LLM_PROVIDER", "Pollinations")`; cascade nebyla výchozí, přestože klíče existovaly. Předpoklad „máme cascade → použije se“ | `_resolve_pinned_provider`: explicitní `LLM_PROVIDER` vyhrává; jinak OpenRouter při `OPENROUTER_API_KEY`, pak OpenCode Go při `OPENCODE_API_KEY`, jinak Pollinations | Test auto-výběru; vždy zkontrolovat efektivní default, ne jen existenci kódu |
+| E01 | Vysoká | Narativ padal na deterministický fallback / byl slabý i s nakonfigurovanými klíči | `PINNED_PROVIDER = os.environ.get("LLM_PROVIDER", "Pollinations")`; cascade nebyla výchozí, přestože klíče existovaly. Předpoklad „máme cascade → použije se“ | `_resolve_pinned_provider`: explicitní `LLM_PROVIDER` vyhrává; jinak OpenRouter při `OPENROUTER_API_KEY`, pak OpenCode Go při `OPENCODE_API_KEY`, jinak bez pinu (žádný keyless provider; deterministický fallback) | Test auto-výběru; vždy zkontrolovat efektivní default, ne jen existenci kódu |
 | E02 | Vysoká | DeepSeek i GLM: `forbidden:cp`; validní text byl zahozen a spuštěn retry | Fact pack přebíral engine boilerplate `(+15 cp)`, `Ztráta 70 cp`; prompt centipawny zakazoval a `FORMAT_FORBIDDEN` obsahoval `cp`. Předpoklad „model cp nevypíše, když mu to zakážeme“ | `_strip_cp` + `_clean_mechanism` mažou cp a redundantní boilerplate z packu; test bez `cp` tokenu | Validovat vstupní fakta proti výstupnímu kontraktu; nesnažit se modelu zakázat data, která mu posíláme |
 | E03 | Střední | `ungrounded_move:19... Bxc5` i když pack říkal `správně bylo Bxc5` pro `19... Qd5` | Validátor chtěl doslovný plný ref v packu; model správně doplnil číslo půltahu. Předpoklad „každý správný přepis musí být doslova v packu“ | `_pack_best_refs` mapuje label řádku + `správně bylo SAN` na plný ref; `specificity_score` ho počítá jako anchor | Validátor musí přijímat rozumné paraphrase; testy z reálných výstupů |
 | E04 | Vysoká | Bridge běh 29–32 s místo <28 s; retry po 1. callu (18 s) neměl čas | `retry timeout = llm_timeout/2` neodečítal už spotřebovaný čas; budget byl per-call, ne kumulativní; každá drobnost spouštěla retry | `retry_budget = llm_timeout - elapsed`; retry jen tvrdá porušení; soft-only vrací 1. odpověď hned | Deadline je end-to-end (extension 30 s → bridge 28 s → coach 25 s LLM); test budgetu |
@@ -147,7 +147,7 @@ Tato sekce je záměrně nejdelší část dokumentu. Většina defektů nebyla 
 
 ### 4.3 Mylné předpoklady k zapamatování
 
-- „Máme cascade providers → použije se nejlepší.“ → Výchozí `PINNED_PROVIDER` může být keyless Pollinations a tiše přeskočit všechny klíče.
+- „Máme cascade providers → použije se nejlepší.“ → Výchozí `PINNED_PROVIDER` mohl být legacy keyless Pollinations a tiše přeskočit všechny klíče (od 2026-12-22 odstraněn; bez klíče deterministický fallback).
 - „Když to zakážeme v promptu, model to nenapíše.“ → Model opíše, co je ve faktech (cp, `0-1`); odstranit ambiguitu z dat, ne ji jen zakazovat.
 - „HTTP 200 znamená odpověď.“ → Reasoning model může vrátit prázdný `content` s `finish=length`; kontrolovat `content`, `finish_reason`, reasoning tokeny.
 - „Jeden úspěšný běh modelu stačí na výběr.“ → DeepSeek 14 s vs 74 s prázdný; měřit distribuci v produkčním promptu a budgetu.

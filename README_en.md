@@ -160,7 +160,6 @@ Pipeline data (patterns + weakness)
        +--- OpenRouter (default) ..... openai/gpt-6-luna
        +--- OpenCode Go .............. OpenCode API mix, glm-5.3-flash (fallback)
        +--- Groq / Gemini / DeepSeek ..... optional direct fallbacks
-       +--- Pollinations (keyless) ...... last resort
        |
        v generate_md_report()
        |
@@ -169,9 +168,10 @@ Pipeline data (patterns + weakness)
 
 Default selection: `LLM_PROVIDER` pins a provider explicitly; when unset,
 OpenRouter (`openai/gpt-6-luna`) is used when `OPENROUTER_API_KEY` is set, else
-OpenCode Go (OpenCode API mix) when `OPENCODE_API_KEY` is set, else keyless
-Pollinations. Legacy direct Cerebras and NVIDIA providers were removed
-(2026-12-22). Set `LLM_PROVIDER=""` for the optional cascade.
+OpenCode Go (OpenCode API mix) when `OPENCODE_API_KEY` is set; with no key the
+deterministic report is used (no keyless provider). Legacy direct Cerebras,
+NVIDIA and Pollinations providers were removed (2026-12-22). Set
+`LLM_PROVIDER=""` for the optional cascade.
 
 ### Pipeline mode
 
@@ -185,10 +185,10 @@ Pollinations. Legacy direct Cerebras and NVIDIA providers were removed
 
 ### Provider comparison (historical note)
 
-Removed legacy providers: NVIDIA (`nemotron`) and Cerebras (`gpt-oss-120b`).
-The current default is OpenRouter with `openai/gpt-6-luna` (when
-`OPENROUTER_API_KEY` is set); OpenCode Go with `glm-5.3-flash` remains the
-fallback. On the 16-game golden set (`gold-v1`, 2026-12-22, sequential probe):
+Removed legacy providers: NVIDIA (`nemotron`), Cerebras (`gpt-oss-120b`) and
+Pollinations (keyless `openai`). The current default is OpenRouter with
+`openai/gpt-6-luna` (when `OPENROUTER_API_KEY` is set); OpenCode Go with
+`glm-5.3-flash` remains the fallback, and no key means deterministic report. On the 16-game golden set (`gold-v1`, 2026-12-22, sequential probe):
 `openai/gpt-6-luna` 16/16 valid, 14/16 deterministic gate, 0 unsupported
 claims, avg 14.8 s (max 20.9 s), avg $0.00109/report;
 `anthropic/claude-haiku-5.5` 14/16 gate but 2 hallucinated moves and
@@ -207,10 +207,11 @@ OPENROUTER_API_KEY=sk-or-v1-...  # OpenRouter (default when set)
 OPENROUTER_MODEL=openai/gpt-6-luna  # optional, e.g. anthropic/claude-haiku-5.5
 OPENCODE_API_KEY=oc_sk_...    # OpenCode Go subscription (fallback)
 OPENCODE_GO_MODEL=glm-5.3-flash
-LLM_PROVIDER=OpenRouter       # or OpenCode Go / Pollinations / Groq / Gemini / DeepSeek
+LLM_PROVIDER=OpenRouter       # or OpenCode Go / Groq / Gemini / DeepSeek
 LLM_MAX_TOKENS=4000           # default 5000, 4000 for a full report
 ```
-Legacy `NVIDIA_API_KEY` and `CEREBRAS_API_KEY` are no longer read.
+Legacy `NVIDIA_API_KEY`, `CEREBRAS_API_KEY` and `POLLINATIONS_API_KEY` are no longer read.
+With no provider key the deterministic report is used (no keyless provider).
 OpenRouter calls `https://openrouter.ai/api/v1/chat/completions` with
 `X-Title: lichess-analyzer-mcp` and routes to OpenAI first (fallbacks allowed).
 `max_tokens` includes reasoning tokens, so a reasoning model may return empty
@@ -424,7 +425,7 @@ lichess-analyzer-mcp/
 | Chess engine | chess>=1.11.0 (python-chess) + Stockfish 18 BMI2 |
 | Spaced repetition | SM-2-like (FSRS needs a separate implementation and state migration) |
 | HTTP / LLM API | httpx>=0.28.0 |
-| LLM providers | OpenRouter (default; openai/gpt-6-luna) / OpenCode Go (fallback; OpenCode API mix) / Groq / Gemini / DeepSeek / Pollinations (keyless) |
+| LLM providers | OpenRouter (default; openai/gpt-6-luna) / OpenCode Go (fallback; OpenCode API mix) / Groq / Gemini / DeepSeek |
 | Documents | python-docx>=1.2.0 |
 | Persistence | B2B-Knowledge-Base (JSON + Markdown) |
 | Testing | pytest 8+, pytest-cov, mypy |

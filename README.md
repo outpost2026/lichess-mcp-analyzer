@@ -162,7 +162,6 @@ Pipeline data (patterns + weakness)
        +--- Groq ............ openai/gpt-oss-120b (volitelný fallback)
        +--- Gemini .......... gemini-3.5-flash-lite (volitelný fallback)
        +--- DeepSeek V4 ..... deepseek-v4-flash (volitelný fallback)
-       +--- Pollinations .... openai (keyless, poslední záchrana)
        |
        v generate_md_report()
        |
@@ -171,9 +170,10 @@ Pipeline data (patterns + weakness)
 
 `LLM_PROVIDER` pinuje výběr: pokud není nastavený a existuje
 `OPENROUTER_API_KEY`, výchozí je `OpenRouter` (`openai/gpt-6-luna`),
-jinak `OpenCode Go` (OpenCode API mix) při `OPENCODE_API_KEY`, jinak
-`Pollinations` (keyless). Legacy přímé providery Cerebras a NVIDIA byly
-vyřazeny i s jejich API voláními. Chcete-li kaskádu, nastavte `LLM_PROVIDER=""`.
+jinak `OpenCode Go` (OpenCode API mix) při `OPENCODE_API_KEY`; bez klíče běží
+deterministický fallback (žádný keyless provider). Legacy přímé providery
+Cerebras, NVIDIA a Pollinations byly vyřazeny i s jejich API voláními.
+Chcete-li kaskádu, nastavte `LLM_PROVIDER=""`.
 První provider dostane celý
 časový budget (ne `timeout / počet providerů`); vyčerpaný budget je v
 `cascade_log` označen jako `budget_exhausted`. Modely s reasoningem, které
@@ -194,9 +194,9 @@ se nikdy nepoužije jako narativ.
 
 Výchozí kanál je **OpenRouter / `openai/gpt-6-luna`** (při
 `OPENROUTER_API_KEY`), s fallbackem **OpenCode Go / OpenCode API mix**
-(`glm-5.3-flash`; opt-in `deepseek-v4.1-flash`). Přímé providery Cerebras
-a NVIDIA byly jako legacy vyřazeny (2026-12-22). Ostatní volitelné fallbacky
-jsou Groq, Gemini, DeepSeek V4 Flash a keyless Pollinations.
+(`glm-5.3-flash`; opt-in `deepseek-v4.1-flash`). Přímé providery Cerebras,
+NVIDIA a Pollinations byly jako legacy vyřazeny (2026-12-22). Ostatní
+volitelné fallbacky jsou Groq, Gemini a DeepSeek V4 Flash.
 
 Měření na zlaté sadě 16 partií (`gold-v1`, 2026-12-22, sekvenční běh po
 modelech): OpenRouter `openai/gpt-6-luna` 16/16 validních, 14/16
@@ -217,15 +217,14 @@ barva, zahájení, normalizovaná ACPL, 3 klíčové momenty s lepším tahem, n
 fáze, max 2 pattern hypotézy, jeden drill) a vrací přesně čtyři krátké sekce:
 **Co se stalo / Klíčový moment / Co se povedlo / Do další hry**. Bez FEN, cp, ply,
 engine lines, `[DATA]`/`[IM]` a bez opakování čísel z HTML dashboardu. Limit je
-1 100 znaků pro Pollinations, 1 600 pro ostatní; `validate_narrative_format`
-kontroluje kontrakt a při porušení následuje jeden krátší retry.
+1 600 znaků; `validate_narrative_format` kontroluje kontrakt a při porušení
+následuje jeden kratší retry.
 
 Od verze 0.3.0 (nyní bridge 0.4.3 a extension 0.4.2) je výchozí **narativ v2** (`NARRATIVE_V2=1` v
 `scripts/coach.py`): fact pack obsahuje zlomové tahy řazené podle poklesu šance
 na výhru, mechanismus, motiv, `played_rank` a přehlédnutý mat; výstup musí
-citovat 2–4 tahy z faktů a obsahovat jeden návyk „Když …, tak …“. Limit se pro
-v2 zvyšuje na 1 600 znaků i pro Pollinations. `NARRATIVE_V2=0` je kill switch
-zpět na v1. Když fact pack neobsahuje žádný tah, kontrola konkrétnosti se
+citovat 2–4 tahy z faktů a obsahovat jeden návyk „Když …, tak …“. Limit je
+1 600 znaků pro obě varianty. `NARRATIVE_V2=0` je kill switch zpět na v1. Když fact pack neobsahuje žádný tah, kontrola konkrétnosti se
 přeskočí místo vynuceného retry; když neobsahuje zlom se změnou šance >= 10 %,
 zlomový tah se nevymýšlí.
 
@@ -282,12 +281,13 @@ OPENROUTER_API_KEY=sk-or-v1-...  # OpenRouter (výchozí při tomto klíči)
 OPENROUTER_MODEL=openai/gpt-6-luna  # volitelné; např. anthropic/claude-haiku-5.5
 OPENCODE_API_KEY=oc_sk_...    # OpenCode Go subscription (Console -> API keys)
 OPENCODE_GO_MODEL=glm-5.3-flash  # volitelné; deepseek-v4.1-flash je pomalejší
-LLM_PROVIDER=OpenRouter        # nebo OpenCode Go / Pollinations / Groq / Gemini / DeepSeek
+LLM_PROVIDER=OpenRouter        # nebo OpenCode Go / Groq / Gemini / DeepSeek
 LLM_MAX_TOKENS=5000
 ```
-Pollinations je keyless a funguje i bez nastaveného klíče. Výchozí provider je
+Bez klíče žádného provideru běží deterministický fallback. Výchozí provider je
 OpenRouter (`openai/gpt-6-luna`), při absenci jeho klíče OpenCode Go (OpenCode
-API mix). Legacy `NVIDIA_API_KEY` a `CEREBRAS_API_KEY` se už nečtou.
+API mix). Legacy `NVIDIA_API_KEY`, `CEREBRAS_API_KEY` a `POLLINATIONS_API_KEY`
+se už nečtou.
 OpenRouter volá `https://openrouter.ai/api/v1/chat/completions` s hlavičkou
 `X-Title: lichess-analyzer-mcp` a routingem přednostně na OpenAI (s fallbackem);
 cena se bere z `usage.cost`. Pozor: `max_tokens` zahrnuje reasoning tokeny, takže
@@ -539,7 +539,7 @@ lichess-analyzer-mcp/
 | Šachový engine | chess>=1.11.0 (python-chess) + Stockfish 18 BMI2 |
 | Spaced repetition | SM-2-like (FSRS vyžaduje samostatnou implementaci a migraci stavu) |
 | HTTP / LLM API | httpx>=0.28.0 |
-| LLM providers | OpenRouter (výchozí; openai/gpt-6-luna) / OpenCode Go (záložní; OpenCode API mix) / Groq / Gemini / DeepSeek / Pollinations (keyless) |
+| LLM providers | OpenRouter (výchozí; openai/gpt-6-luna) / OpenCode Go (záložní; OpenCode API mix) / Groq / Gemini / DeepSeek |
 | Dokuments | python-docx>=1.2.0 |
 | Persistence | B2B-Knowledge-Base (JSON + Markdown) |
 | Testování | pytest 8+, pytest-cov, mypy |
