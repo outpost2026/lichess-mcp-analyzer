@@ -35,6 +35,21 @@ bez změny kódu, kontraktů ani obsahů rozhodnutí.
 - **`scripts/verify_docs_trimming.py`:** aktivní sada 14 → **12** souborů; budget
   322 kB zůstává. Docs ~296 kB → ~261 kB (−35 kB, hlavně dva superseded handoffy).
 
+## [NARRATIVE-EXPERIMENT-PLAN] - 2026-12-23
+
+Plánovací decision **D54** (JSON-first archiv narativních experimentů); bez změny
+kódu, schématu, bridge ani produkčního defaultu.
+
+- Další bakeoff použije nejprve oddělené, verzované JSON artefakty nad existující
+  gold sadou (16 partií). Před generováním zahrnout celou modelovou/pipeline
+  konfiguraci do run identity — současný resume kontroluje jen game/color a
+  prompt hash, výchozí submissions soubor rozlišuje prompt variantu, ne model (P10).
+- Prioritou zůstává lidské hodnocení existujících sporných párů (P9, N3);
+  LLM recenze je verzovaný doplněk. Telemetrie (P6/N8) agreguje z JSON běhů.
+- Archivní SQLite sidecar odložen do doby, kdy bude definován reader/query
+  kontrakt a JSON přestane stačit; produkční `analytics.db` (D52/D53) nedotčena.
+- Viz `AUDIT_INTEGRATION_2026-11-13.md` §16.5 a `03_ASPIRATIONAL_ROADMAP.md` §8.1.
+
 ## [DOCS-STATE] - 2026-12-23
 
 Kontextový refresh po LLM narativním maratonu 2026-12-22; beze změny kódu.

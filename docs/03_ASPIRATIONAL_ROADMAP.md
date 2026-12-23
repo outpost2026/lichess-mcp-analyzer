@@ -4,7 +4,7 @@ status: AKTIVNI (living document, ne jednorazovy plan)
 repo: outpost2026/lichess-mcp-analyzer
 contracts: compact 2.9 | detailed 1.2 | cross-game 1.4 | game_full 1.0
 decisions: D42-D53 (autorita v AUDIT_INTEGRATION §16 / §16.1 / §16.2 / §16.3 / §16.4)
-last_calibration: 2026-12-21
+last_calibration: 2026-12-23
 ---
 
 # Aspirační roadmapa - kalibrační vlákno 2026-11-20
@@ -274,3 +274,35 @@ testovatelnými acceptance kritérii je uložen v `_ARCHIVE/`; kanon narace zůs
 měření, nikoli nově reprodukované výsledky. Pro externí principy viz §5
 narativního kánonu; tyto zdroje nepodporují produktové metriky ani kódové
 verdikty.
+
+### 8.1 D54 — nejmenší archiv narativního bakeoffu (plán, 2026-12-23)
+
+Toto je pokračování P6/P9/P10, ne nový runtime ani další produktový store.
+Rozhodnutí a hranice jsou v `AUDIT_INTEGRATION_2026-11-13.md` §16.5.
+
+1. **Nejdřív identita běhu (P10):** před opakovaným generováním doplnit run
+   identity o dataset/fact-pack hash, prompt hash, depth, draft/editor
+   provider/model, generovací parametry, validátor a commit runneru. Resume
+   smí použít výstup pouze při shodě celé identity; výstupní JSON oddělit
+   podle run ID. Test: jiná konfigurace nikdy nereusuje starý výstup.
+2. **Použít stávající artefakty:** gold manifest, submissions JSON, evaluation
+   report a commitovaný `samples/narrative_review_gold.md`. Ukládat minimální
+   sanitizovaná metadata po stage/provider attempt (P32); žádné klíče,
+   žádný reasoning. Hotový běh považovat za neměnný.
+3. **Nejdřív uzavřít lidskou smyčku (P9):** dokončit rubriku nad existujícími
+   spornými páry, výstupy anonymizovat a pořadí náhodně prohazovat.
+   Deterministický claim audit je gate; LLM recenze je doplněk s verzí.
+4. **Pak cílený modelový bakeoff:** Luna compact a GLM→Luna zůstávají
+   referencemi; GLM→Haiku pokračuje podle P4. Další kandidáty vybrat z aktuálního
+   OpenRouter katalogu, ale hodnotit na stejných fact packách a rubrice.
+   Obecný coding/reasoning benchmark (KB kalibrační matice) není šachový
+   narativní výsledek.
+5. **SQLite jen po reader gate:** nezasahovat do produkčního `analytics.db`
+   (D52/D53). Samostatný archivní SQLite znovu otevřít jen pokud opakované
+   konkrétní dotazy nelze přiměřeně obsloužit JSON artefakty a je předem
+   definovaný reader/query kontrakt (stejná logika jako A5).
+
+**Gate:** žádný běh z jiné konfigurace se nesmí tiše reuse; všechny
+porovnávané varianty sdílejí stejný dataset a vstupní hashe; kritické
+nepodložené tvrzení blokuje přijetí bez ohledu na průměrné skóre. Produkční
+default `base-v2 + compact` se tímto plánem nemění.

@@ -478,3 +478,17 @@ v `03_ASPIRATIONAL_ROADMAP.md` §3.1 a odpovědi autora na decision-gated dotazy
 
 **Změny 2026-12-05:** D52 (bridge-side SQLite), D53 (studijní pattern vektor).
 Obě rozhodnutí jsou v souladu s D49-D51 a zachovávají deterministickou vrstvu.
+
+## 16.5 Rozhodnutí D54 (2026-12-23) — JSON-first archiv narativních experimentů
+
+Podklad: otevřené položky P6/P9/P10 v `docs/05_LLM_NARRATIVE_COACHING.md`,
+odložený store bez čtenáře (roadmapa §2, A5), stávající gold submissions /
+evaluation report / review pack a zjištěný rozsah resume identity v
+`scripts/prepare_gold_narratives.py`.
+
+| ID | Rozhodnutí | Dopad |
+|---|---|---|
+| **D54** | Další narativní bakeoff nejprve použije **oddělené, verzované JSON artefakty** nad existující gold sadou (16 partií). Identita běhu musí zahrnout hash datasetu/fact packu, verzi a hash promptu, hloubku pipeline (`compact`/`deep`), draft/editor provider a model, generovací parametry, validátor a commit runneru. Resume smí převzít výstup **pouze při shodě celé identity**; jeden běh nikdy nepřevezme výsledek jiné konfigurace. | Před maticí modelů opravit run identity/resume v harnessu (P10) a zachovat minimální sanitizovaná metadata po stage/provider attempt (P32). Hotový běh je neměnný artefakt; další konfigurace = nový soubor. Hodnocení člověkem zůstává priorita; LLM judge je doplněk s verzí zaznamenanou. **Bez nového SQLite schématu**, bez bridge endpointu, bez změny runtime kontraktu a bez změny produkčního defaultu (`base-v2 + compact`). Archivní SQLite sidecar lze znovu posoudit až po definici čtenáře/query kontraktu (stejná logika jako A5) a po doložení, že JSON přestává stačit. Produkční `analytics.db` (D52/D53) zůstává oddělená. |
+
+**Změny 2026-12-23:** D54 je plánovací rozhodnutí; neznamená implementaci ani
+změnu produkčního chování. Pořadí práce viz `03_ASPIRATIONAL_ROADMAP.md` §8.1.

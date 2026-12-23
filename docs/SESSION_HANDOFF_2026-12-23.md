@@ -123,18 +123,22 @@ Klíčový kód: `scripts/bridge.py` (jobs, narrative/llm endpoints, cache ident
    nového JSON, reload), per-pozice deep-dive d20/22/24, options (profil/klíč),
    Trenérský rozbor compact/deep včetně chybových stavů. Unit/bridge testy a
    Stockfish smoke test prošly; live běh zatím ne.
-2. **Editor model u `deep`:** slepé srovnání GLM→Haiku (aktuální nastavení autora)
-   vs GLM→Luna (nejlepší měřený) na gold sadě; rozhodnout doporučený editor profil.
-   Produkční default (`compact` + `base-v2`) se nemění bez rozhodnutí autora.
+2. **Narativní bakeoff (D54):** před dalším generováním opravit resume identitu
+   (P10 — současný resume kontroluje jen `(game_id, color)` + `prompt_hash`,
+   výchozí soubor rozlišuje prompt variantu, ne model). Pak slepé srovnání
+   GLM→Haiku (aktuální nastavení autora) vs GLM→Luna (nejlepší měřený) na stejné
+   gold sadě; rozhodnout doporučený editor profil. Produkční default
+   (`compact` + `base-v2`) se nemění bez samostatného rozhodnutí autora.
 3. **N2 — soupeřova data:** `analysis.moves` obsahuje jen tahy hráče; doplnit
    analýzu soupeře a teprve pak `opponent_moves` do fact packu.
 4. **N3 — sémantická validace:** deterministický claim audit existuje; fázová
    záměna, kauzalita a „engine worship“ zůstávají v lidské/LLM rubrice. Dokončit
-   lidskou rubriku na sporných párech.
+   anonymní lidské hodnocení sporných párů; LLM recenze je doplněk (verzovaná).
 5. **N4 — latence a retry:** měřit p50/p95 na produkčním promptu; krátký backoff
    pro 5xx; ošetřit `finish_reason=length`.
-6. **Telemetrie:** agregace usage/latence/validity podle modelu a partie
-   (submission JSON data existují, agregace chybí).
+6. **Telemetrie (D54, JSON-first):** agregovat usage/latenci/validitu z oddělených,
+   plně identifikovaných submission JSON běhů (P6). Nové SQLite jen po definici
+   konkrétního reader/query kontraktu; produkční `analytics.db` zůstává oddělená.
 7. **Srovnání reportů různých depth** s explicitním varováním nesrovnatelnosti;
    případně LLM komentář nad per-pozice deep-dive.
 8. **N1a — sdílený `analysis_run_id`** (export vs report): stav neuzavřen; ověřit,

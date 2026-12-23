@@ -1,6 +1,6 @@
 # LLM narativní coaching — aktuální kánon
 
-**Datum:** 2026-12-22 · **Status:** AKTIVNÍ kánon pro LLM narativní coaching  
+**Datum:** 2026-12-23 · **Status:** AKTIVNÍ kánon pro LLM narativní coaching  
 **Rozsah:** single-game LLM narativ, volba modelu/hloubky a derived per-pozice analýza v lokalním bridge/extension.  
 **Kontrakty:** `docs/COMPACT_JSON_FOR_LLM.md` (compact 2.9 / detailed 1.2) a `docs/00_DOCS_CONTRACT.md`; tato vrstva nemění jejich schémata.
 
@@ -61,7 +61,7 @@ services/coaching_base.safe_llm_call -> services/llm_client.py
 ### Testovací a lidská vrstva
 
 - `scripts/build_narrative_gold_set.py`: schválená zlatá sada 16 partií (stejný výběr při rebuild z facts02; bez předčasně ukončených partií).
-- `scripts/prepare_gold_narratives.py`: příprava requestů a resumable generace submission JSON (ukládá `usage`, `latency_s`, `pipeline_depth`; při resume reuse jen se shodným `prompt_hash`).
+- `scripts/prepare_gold_narratives.py`: příprava requestů a resumable generace submission JSON (ukládá `usage`, `latency_s`, `pipeline_depth`). Resume filtruje jen podle `(game_id, color)` a `prompt_hash`; výchozí výstupní soubor rozlišuje prompt variantu, ne modelovou konfiguraci — před další maticí modelů nutné doplnit úplnou identitu běhu (P10, D54).
 - `scripts/evaluate_narrative_gold.py`: deterministické validátory + claim audit + prázdná lidská rubrika.
 - `scripts/render_narrative_review_pack.py` → `samples/narrative_review_gold.md`: commitovaný lidský pack **plných textů** 16 partií × 6 variant (base-v2/glm, gold-v1/glm, gold-v1/luna, gold-v2/luna, gold-v3/luna, gold-v1/haiku) s fact packem, gate a LLM recenzemi. Pro jednu partii: `--fixture gold-02`.
 - Slepá LLM recenze: `scripts` mimo produkční kontrakt; lokální runnery v ignored `data/` (baseline, DeepSeek). Lidská rubrika zůstává pending.
@@ -103,10 +103,11 @@ services/coaching_base.safe_llm_call -> services/llm_client.py
 | P3 | Další růst SNR | Další hodnota není v dalším opisování čísel; potřebuje deterministická fakta o klíčové pozici (co hrozilo, co nejlepší tah řeší, dostupná braní/šachy) nebo řízeně označenou obecnou šachovou zásadu. |
 | P4 | Editor model u deep | Změřit GLM→Haiku (aktuální nastavení uživatele) proti GLM→Luna; najít výchozí doporučení pro komunitu. |
 | P5 | Latence a retry (N4) | Deep je async job (120 s), compact sync 28 s; změřit p50/p95 na produkčním promptu, přidat krátký backoff pro 5xx a ošetřit `finish_reason=length`. |
-| P6 | Telemetrie (N8) | Submission JSON ukládá usage/latency; chybí agregace úspěšnosti/ceny/validity podle modelu a partie. |
+| P6 | Telemetrie (N8) | Nejdřív agregovat z oddělených JSON běhů dle D54: úspěšnost, cena, latence a validita podle konfigurace a partie. Archivní SQLite až po konkrétním reader/query kontraktu; produkční `analytics.db` zůstává oddělená. |
 | P7 | Reanalýza a srovnávání | Celoherní reanalýza a per-pozice deep-dive fungují; další krok je případné srovnání dvou reportů různých depth s explicitním varováním nesrovnatelnosti. |
 | P8 | Dokumentační kázeň | Historie je v `_ARCHIVE`, tento kánon držet stručný; při změně kontaktu/fact packu/validátoru aktualizovat `CHANGELOG.md`, `README.md` a tento soubor. |
-| P9 | Testovací data | Zlatá sada a review pack existují; dokončit lidskou rubriku na sporných párech a udržet review pack v synchronizaci s aktuálními submissions. |
+| P9 | Testovací data | Zlatá sada a review pack existují; dokončit lidskou rubriku na sporných párech (anonymizace, náhodné prořazení) a udržet review pack v synchronizaci s aktuálními submissions. LLM recenze nenahrazuje lidské skóre. |
+| P10 | Identita experimentu (D54) | Před dalším bakeoffem rozšířit resume identitu o dataset/fact-pack hash, prompt hash, hloubku, draft/editor provider a model, parametry, validátor a commit runneru. Oddělit JSON výstupy podle run ID; test, že jiná konfigurace nikdy nereusuje starý výstup. |
 
 ---
 
