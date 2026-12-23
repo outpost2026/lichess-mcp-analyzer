@@ -1,9 +1,9 @@
 """Verify docs trimming (81 -> 9 active files 2026-11-18; +1 aspirational doc 2026-11-20;
 +1 browser add-on plan 2026-12-03 = 11; + LLM narrative canon + new dated handoff
-2026-12-21 = 13; old handoffs kept as superseded historical snapshots; + new dated
-handoff 2026-12-23 = 14). Budget 322 kB since 2026-12-22 (+2 kB over 320 kB) to cover
-the OpenRouter default-model selection table (`docs/05_LLM_NARRATIVE_COACHING.md`
-§6.1); durable LLM narrative canon.
+2026-12-21 = 13; + new dated handoff 2026-12-23 = 14; superseded handoffs (11-17,
+12-21) moved to _ARCHIVE 2026-12-23 = 12). Budget 322 kB since 2026-12-22 (+2 kB over
+320 kB) to cover the OpenRouter default-model selection table
+(`docs/05_LLM_NARRATIVE_COACHING.md` §6.1); durable LLM narrative canon.
 
 Mirror of B2B-Knowledge-Base/TEMP_TRIMMING/gt_v2_parts/assemble_verify.py:
 print [OK]/[FAIL] per assertion, exit 1 if any fails.
@@ -30,11 +30,9 @@ ACTIVE = {
     "COMPACT_JSON_FOR_LLM.md",
     "HALUCINACE_ROOT_CAUSE_ANALYSIS.md",
     "PATTERN_DISCOVERY_METHODOLOGY.md",
-    "SESSION_HANDOFF_2026-11-17.md",
     "03_ASPIRATIONAL_ROADMAP.md",
     "04_BROWSER_ADDON_PLAN.md",
     "05_LLM_NARRATIVE_COACHING.md",
-    "SESSION_HANDOFF_2026-12-21.md",
     "SESSION_HANDOFF_2026-12-23.md",
 }
 # Digests and the contract may legitimately cite archived files as historical
@@ -72,8 +70,8 @@ docs_files = sorted(f for f in os.listdir(DOCS) if os.path.isfile(os.path.join(D
 
 # 1. active doc count
 chk(
-    "active docs count == 14",
-    len(docs_files) == 14 and set(docs_files) == ACTIVE,
+    "active docs count == 12",
+    len(docs_files) == 12 and set(docs_files) == ACTIVE,
     "= %d" % len(docs_files),
 )
 

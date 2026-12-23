@@ -8,6 +8,20 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [DOCS-TRIM] - 2026-12-23
+
+hSNR trimming aktivní sady `docs/` dle P4 (dated snapshot: kanon = poslední datum);
+bez změny kódu, kontraktů ani obsahů rozhodnutí.
+
+- **`docs/SESSION_HANDOFF_2026-11-17.md` a `docs/SESSION_HANDOFF_2026-12-21.md`**
+  přesunuty `git mv` do `_ARCHIVE/` (obsah v git historii i archivu zachován).
+- Navigace aktualizována: `docs/00_DOCS_CONTRACT.md` (read order), `docs/SESSION_HANDOFF_2026-12-23.md`
+  (uvod + artifact index), `docs/AUDIT_INTEGRATION_2026-11-13.md` (navaznost, D41, D42-D45
+  current-state odkazy), `docs/PATTERN_DISCOVERY_METHODOLOGY.md` (navaznost, D13 odkaz),
+  `docs/01_EVIDENCE_DIGEST.md` (čtecí banner), `README.md` (Stav projektu).
+- **`scripts/verify_docs_trimming.py`:** aktivní sada 14 → **12** souborů; budget
+  322 kB zůstává. Docs ~296 kB → ~261 kB (−35 kB, hlavně dva superseded handoffy).
+
 ## [DOCS-STATE] - 2026-12-23
 
 Kontextový refresh po LLM narativním maratonu 2026-12-22; beze změny kódu.

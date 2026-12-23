@@ -4,7 +4,7 @@ date: 2026-11-14
 verze: 1.7
 status: ZÁVAZNÝ METODOLOGICKÝ ARTEFAKT
 účel: Popsat, jak vznikají a jak se ověřují kandidátní chess patterny; porovnat metodologii s pattern discovery v jiných doménách; vyhodnotit originalitu a efektivitu.
-návaznost: AUDIT_INTEGRATION_2026-11-13.md, COMPACT_JSON_FOR_LLM.md, 01_EVIDENCE_DIGEST.md, SESSION_HANDOFF_2026-11-17.md, 00_DOCS_CONTRACT.md
+návaznost: AUDIT_INTEGRATION_2026-11-13.md, COMPACT_JSON_FOR_LLM.md, 01_EVIDENCE_DIGEST.md, SESSION_HANDOFF_2026-12-23.md, 00_DOCS_CONTRACT.md
 změny_1_1: Univerza přejmenována na obsahové názvy (§2.1) a sjednocena s měřicím appendixem; přidána identita datasetu (§2.1.1).
 změny_1_2: P1 — tři dimenze confidence (§2.4), coverage validator místo falešného MDL (§11.1), `strength` jako ordinální pole (§11.2); roadmap P1 rows aktualizovány.
 změny_1_3: P1 uzavřeno — schema 1.3 s Wilson CI a podmíněným liftem (§5.2), pravidlo „lift se nevymýšlí“.
@@ -18,7 +18,7 @@ změny_1_7: Tier 3 hotov — `game_full` 1.0 implementován (`services/timeline.
 
 1. Pattern není „zajímavý tah“. Pattern je **podmínka na pozici a rozhodnutí**, která má (a) měřený support, (b) měřený kontrast proti dobrým tahům, (c) stabilitu, (d) deterministickou detekci a (e) kalibrovanou sílu. Bez (b) se jedná o popis, ne o pattern.
 2. Discovery není hledání nových ID. Discovery je **falsifikační loop**: kandidát → měření na pojmenovaných univerzech (§2.1) → FP strop → taxonomie → implementační gate → monitoring. Většina kandidátů má skončit zamítnuta; to je úspěch procesu, ne selhání.
-3. Současný systém má **17 definic v baseline knihovně** (A, B, C, G, I, I2, J, N, O, P, Q, Q1, Q2, R, S, U, V) a **8 per-move eventů** (B, C, J, R, S, T, U, V); B/C/J/R/S jsou sdílené, T/U/V jsou per-move. Z 17 definic má **16 automatických detektorů**; `I` (bait trap) je záměrně `manual_only` koncept a v runtime se nevydává. U/V byly přidány, protože Q1/Q2 jsou obsazené (D13, viz `SESSION_HANDOFF_2026-11-17.md` §1–2). Per-move eventy nejsou patterny v cross-game smyslu: nemají jmenovatel ani kontrast.
+3. Současný systém má **17 definic v baseline knihovně** (A, B, C, G, I, I2, J, N, O, P, Q, Q1, Q2, R, S, U, V) a **8 per-move eventů** (B, C, J, R, S, T, U, V); B/C/J/R/S jsou sdílené, T/U/V jsou per-move. Z 17 definic má **16 automatických detektorů**; `I` (bait trap) je záměrně `manual_only` koncept a v runtime se nevydává. U/V byly přidány, protože Q1/Q2 jsou obsazené (D13, viz `AUDIT_INTEGRATION_2026-11-13.md` §12). Per-move eventy nejsou patterny v cross-game smyslu: nemají jmenovatel ani kontrast.
 4. Měřené pokrytí na cache (259 dedup her, 2137 flagged tahů): **375 matched (17,5 %), 1762 unclassified (82,5 %)**. To není bug, to je kalibrovaná hranice znalosti. Nízké pokrytí je cenou za to, že si systém nevymýšlí mechanismus.
 5. Originalita je **v kombinaci kontraktů**, ne v algoritmech. Jednotlivé komponenty (frekvence, lift, MDL, conformance, motif discovery) mají prior art. Kombinace „explicitní unclassified + FP strop na dobrých tazích + dual single/cross-game kontrakt + deterministická evidence chain“ v publikovaných chess nástrojích doložena není (P~0,75; absence důkazu, ne důkaz absence).
 6. Efektivita: **vysoká explanační, nízká discovery výtěžnost, neprokázaná diskriminační validita**. `compressibility_validator` je od 2026-11-13 **coverage validator** (`coverage_score`, `support`), ne MDL; `confidence` je jen alias `strength` a nikde se nečte jako pravděpodobnost. Skutečná dvoučlenná MDL je od 2026-11-13 implementovaná v měřicí vrstvě (§11.1); kalibrace zůstává P2.

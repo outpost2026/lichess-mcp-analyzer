@@ -19,8 +19,7 @@
 10. `docs/02_COACHING_EXEMPLARS.md` — reprezentativní výstupy a katalog nálezů.
 11. `docs/04_BROWSER_ADDON_PLAN.md` — **specifikace rozhraní**: bridge + MV3 extension, fáze 0–2, ověření a rešerše. Číst před prací na browser add-onu.
 12. `docs/HALUCINACE_ROOT_CAUSE_ANALYSIS.md` — historická antifabrikační root-cause analýza (kontext k DATA-FABRICATION-001).
-13. `docs/SESSION_HANDOFF_2026-11-17.md` — **historický snapshot** (SUPERSEDED 2026-12-21); needitovat jako current.
-14. `docs/SESSION_HANDOFF_2026-12-21.md` — **historický snapshot** (SUPERSEDED 2026-12-23); needitovat jako current. Historický audit LLM narativu 2026-12-21 je v `_ARCHIVE/`.
+13. Superseded datované handoffy (`SESSION_HANDOFF_2026-11-17.md`, `SESSION_HANDOFF_2026-12-21.md`) jsou od 2026-12-23 přesunuty do `_ARCHIVE/` (P4: kanon = poslední datum; obsah zůstává v git historii). Historický audit LLM narativu 2026-12-21 je rovněž v `_ARCHIVE/`. Needitovat, jen číst jako historii.
 
 `CHANGELOG.md` (root) = autoritativní historie releasů a rozhodnutí; `docs/SESSION_HANDOFF_2026-12-23.md` je jediný CURRENT STATE artefakt.
 

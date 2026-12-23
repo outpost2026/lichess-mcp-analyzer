@@ -4,7 +4,7 @@ date: 2026-11-14
 verze: 1.1
 status: ZÁVAZNÝ ROZHODOVACÍ ARTEFAKT
 audit_head: 7e828b02
-navaznost: PATTERN_DISCOVERY_METHODOLOGY.md (v1.7), COMPACT_JSON_FOR_LLM.md (v2.7), SESSION_HANDOFF_2026-11-17.md, 01_EVIDENCE_DIGEST.md, 00_DOCS_CONTRACT.md
+navaznost: PATTERN_DISCOVERY_METHODOLOGY.md (v1.7), COMPACT_JSON_FOR_LLM.md (v2.7), SESSION_HANDOFF_2026-12-23.md, 01_EVIDENCE_DIGEST.md, 00_DOCS_CONTRACT.md
 změny_1_1: Tier 1-3 provedeny 2026-11-14; `game_full` 1.0 implementován a zdokumentován (`COMPACT_JSON_FOR_LLM.md` Appendix A); T3.3 (interaction events) vědomě neimplementováno do measurement spec.
 účel: Zaznamenat, co z auditu 2026-11-13 platí, co bylo překlasifikováno a jak se tím mění plán. Nahrazuje dosavadní pořadí prací pro single-game větev; nemění cross-game kontrakty.
 ---
@@ -389,7 +389,7 @@ ještě koncovku nedělá; oba výklady jsou obhajitelné.
 | **D41** | **Výchozí `phase_method` zůstává `ply_segment`.** `material` (`chess_phase`) zůstává dostupný opt-in přes pole `phase_method`; nemění se žádné schéma ani `DETECTOR_VERSION`. | Změna režimu by zasáhla 0,62 % flagů a v jediném případě by odebrala R právě u instruktivního kolapsu. Cena migrace (cache, testy, narativ) převyšuje přínos. Decision earned from measurement, ne z názoru. |
 | **D41a** | Měření je reproducibility artefakt v gitignored `data/runs`; pokud se změní detektor R nebo prahy, je nutné jej spustit znovu. | Zabraňuje „zastaralému decisionu" bez důkazu. |
 
-Souhrn aktuálního stavu a předávací artifact: `docs/SESSION_HANDOFF_2026-11-17.md`.
+Souhrn aktuálního stavu a předávací artifact: `docs/SESSION_HANDOFF_2026-12-23.md`.
 
 ---
 
@@ -408,7 +408,7 @@ runtime, schémata, detektor ani admitční gate.
 | **D45** | A3 (SRS labely) a A4 (single-game drill) jsou odděleny od cross-game P5 (lesson compiler + A/B měřený outcome). P5 zůstává ve svém tracku s jednotkou `event`; A4 pracuje s jednotkou `game` a nesmí fabrikovat obtížnost úlohy. | Záměry A3/A4. Zabraňuje dvěma pravdám o "tréninkovém loopu". |
 
 Aktuální plán, pořadí a gates jsou v `docs/03_ASPIRATIONAL_ROADMAP.md`;
-current state v `docs/SESSION_HANDOFF_2026-11-17.md`.
+current state v `docs/SESSION_HANDOFF_2026-12-23.md`.
 
 ### 16.1 Rozhodnutí D46 (2026-11-20) - uzavření Q4 experimentu (I7)
 

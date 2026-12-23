@@ -3,7 +3,7 @@
 **Datum:** 2026-11-18 | **Autor:** LLM agent (opencode), extrakce z W2 trimmingu | **Status:** AKTIVNÍ
 **Účel:** Jediné místo s unikátními root causes, měřeními a decision provenance vytěženými z 75 archivovaných artefaktů. Zabraňuje ztrátě faktů při kompresi `docs/` 81 → 9.
 
-> **PRAVIDLO ČTENÍ:** Každé číslo níže je **dated evidence** pro uvedený HEAD / verzi / dataset, **ne aktuální kontrakt**. Aktuální stav: `SESSION_HANDOFF_2026-11-17.md`. Závazná rozhodnutí D1–D40: `AUDIT_INTEGRATION_2026-11-13.md`. Metodologie: `PATTERN_DISCOVERY_METHODOLOGY.md`. Runtime kontrakt: `COMPACT_JSON_FOR_LLM.md`. Zdrojové soubory jsou v `_ARCHIVE/` (git historie zůstává). Níže uvedené `file:line` odkazy míří do původních souborů před archivací.
+> **PRAVIDLO ČTENÍ:** Každé číslo níže je **dated evidence** pro uvedený HEAD / verzi / dataset, **ne aktuální kontrakt**. Aktuální stav: `docs/SESSION_HANDOFF_2026-12-23.md`. Závazná rozhodnutí D1–D40: `AUDIT_INTEGRATION_2026-11-13.md`. Metodologie: `PATTERN_DISCOVERY_METHODOLOGY.md`. Runtime kontrakt: `COMPACT_JSON_FOR_LLM.md`. Zdrojové soubory jsou v `_ARCHIVE/` (git historie zůstává). Níže uvedené `file:line` odkazy míří do původních souborů před archivací.
 
 ---
 

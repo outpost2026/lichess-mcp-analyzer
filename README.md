@@ -566,7 +566,7 @@ lichess-analyzer-mcp/
 ## Stav projektu
 
 Aktuální kontrakty, validační vzorek, otevřené položky a pravidla pro agenta:
-`docs/SESSION_HANDOFF_2026-11-17.md`. Historie releasů: `CHANGELOG.md`.
+`docs/SESSION_HANDOFF_2026-12-23.md`. Historie releasů: `CHANGELOG.md`.
 Root causes a datovaná měření z dřívějších iterací: `docs/01_EVIDENCE_DIGEST.md`.
 Reprezentativní coaching výstupy: `docs/02_COACHING_EXEMPLARS.md`.
 

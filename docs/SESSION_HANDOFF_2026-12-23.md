@@ -15,8 +15,9 @@ narrative_canon: docs/05_LLM_NARRATIVE_COACHING.md
 # Session handoff — aktuální stav (2026-12-23)
 
 Tento dokument je **vstupní bod pro novou session** a jediný CURRENT STATE artefakt.
-Nahrazuje `docs/SESSION_HANDOFF_2026-12-21.md`, který zůstává jako historický datovaný
-snapshot (s bannerem SUPERSEDED). Stav kódu byl znovu ověřen na HEAD `9885148` dne
+Nahrazuje předchozí datované handoffy; jejich superseded verze jsou od 2026-12-23
+přesunuty do `_ARCHIVE/` (git historie), v aktivních docs již nejsou. Stav kódu byl
+znovu ověřen na HEAD `9885148` dne
 2026-12-23 nezávislým auditem; níže uvedená měření LLM narací jsou data z běhů
 2026-12-22 (detailní provenience v `CHANGELOG.md` a `docs/05_LLM_NARRATIVE_COACHING.md`).
 
@@ -96,8 +97,6 @@ Ve zkratce (detaily v `CHANGELOG.md`, kánon v `docs/05_LLM_NARRATIVE_COACHING.m
 | `docs/00_DOCS_CONTRACT.md` | **Start** — read order, autorita, pravidla |
 | `docs/SESSION_HANDOFF_2026-12-23.md` | **Tento dokument** — current state (2026-12-23) |
 | `docs/05_LLM_NARRATIVE_COACHING.md` | **Kánon LLM narativního coachingu** — kontrakt, fact pack v0.2, compact/deep pipeline, profily a klíče, reanalýza, per-pozice deep-dive, otevřené problémy |
-| `docs/SESSION_HANDOFF_2026-12-21.md` | Historický snapshot 2026-12-21 (SUPERSEDED 2026-12-23); needitovat jako current |
-| `docs/SESSION_HANDOFF_2026-11-17.md` | Historický snapshot 2026-11-17 (SUPERSEDED); needitovat jako current |
 | `CHANGELOG.md` | Historie releasů a rozhodnutí |
 | `README.md` / `README_en.md` | Rychlý přehled (CZ / EN) |
 | `docs/03_ASPIRATIONAL_ROADMAP.md` | Forward-looking záměry a decisiony |
@@ -109,7 +108,7 @@ Ve zkratce (detaily v `CHANGELOG.md`, kánon v `docs/05_LLM_NARRATIVE_COACHING.m
 | `docs/01_EVIDENCE_DIGEST.md` | Historická evidence, root causes, provenance |
 | `docs/02_COACHING_EXEMPLARS.md` | Reprezentativní reporty + findings catalogue |
 | `docs/HALUCINACE_ROOT_CAUSE_ANALYSIS.md` | Historická antifabrikační analýza |
-| `_ARCHIVE/` | Historické artefakty (včetně auditu narativu 2026-12-21); není aktivní navigace |
+| `_ARCHIVE/` | Historické artefakty včetně superseded handoffů (11-17, 12-21) a auditu narativu 2026-12-21; není aktivní navigace |
 
 Klíčový kód: `scripts/bridge.py` (jobs, narrative/llm endpoints, cache identita),
 `services/narrative_pipeline.py` (compact/deep, profily), `services/narrative_vector.py`
