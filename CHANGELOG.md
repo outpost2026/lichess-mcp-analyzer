@@ -8,6 +8,19 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [DOCS-TRIM-2] - 2026-12-23
+
+Fáze 2 hSNR trimu aktivní sady; beze změny kódu, kontraktů a decisionů.
+
+- `docs/04_BROWSER_ADDON_PLAN.md` §13: per-iterační process narativ v0.2.0–v0.2.7
+  (13.1–13.6) komprimován na jednobodové záznamy; unikátní UI pravidla karty,
+  měřené hodnoty a gate čísla zachována. Detailní tabulky a deployment poznámky
+  zůstávají v git historii; věcný obsah E0–E13 je v `03_ASPIRATIONAL_ROADMAP.md` §3.1.
+- `docs/AUDIT_INTEGRATION_2026-11-13.md` §14: opravena stale reference „§12.3" na „§12".
+- Zbytek aktivní sady audited a ponechán: AUDIT/PATTERN/COMPACT_JSON jsou závazné
+  decision/metodologie, PATTERN §7–9/§13 jsou již stuby, rešerše §8 add-on plánu
+  je design rationale s vysokým SNR.
+
 ## [DOCS-TRIM] - 2026-12-23
 
 hSNR trimming aktivní sady `docs/` dle P4 (dated snapshot: kanon = poslední datum);

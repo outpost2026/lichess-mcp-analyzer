@@ -362,7 +362,7 @@ Select-String -Path src\lichess_analyzer_mcp\services\prompt_builder.py -Pattern
 
 ## 14. Rozhodnutí D38–D40 (2026-11-17, compact 2.5 → 2.7)
 
-§12.3 zůstává historickým záznamem rozhodnutí D31–D35 u compactu 2.2.
+§12 zůstává historickým záznamem rozhodnutí D31–D35 u compactu 2.2.
 Následující rozhodnutí se vztahují k aktuálnímu kontraktu compact **2.7**
 (detailed 1.2 zůstává beze změny).
 

@@ -427,7 +427,7 @@ Registrace: `AUDIT_INTEGRATION` §16.3.
 
 ---
 
-## 13. Stav implementace (2026-12-03)
+## 13. Stav implementace (2026-12-03; historie v0.2.x komprimována 2026-12-23, detaily v git historii)
 
 | Fáze | Stav | Důkaz |
 |---|---|---|
@@ -465,119 +465,58 @@ unit testy je nepokryjí. První anonymní hra je zároveň jejich testem.
 
 ### 13.1 v0.2.0 — karta, timeline, křivka (2026-12-03)
 
-| Vrstva | Co přibylo | Důkaz |
-|---|---|---|
-| Bridge | `result.card` z `compact`; `GET /games/{id}/timeline`; dedup podle perspektivy a LLM | `tests/test_bridge.py` 38/38 |
-| Karta | `extension/card.js` + `card.css`, používá panel i popup | render ověřen v Chromiu, 0 chyb v konzoli |
-| Popup | karta, W/L/D z `chrome.storage` (`games`), tlačítko *Křivka* | render ověřen, 5 karet / 3 verdikty |
-| Křivka | `extension/report.html` + `report.js`, SVG z `game_full` 1.0 | 36/36 půltahů, 13 markerů, 0 chyb v konzoli |
+`result.card` z compact + `GET /games/{id}/timeline`; `extension/card.js/css` v panelu i popupu; křivka jako SVG z `game_full` 1.0 (`report.html` + `report.js`). Bridge 38/38 testů; křivka 36/36 plies, 13 markerů.
 
-**Naměřené hodnoty timeline** (hra `hLnnZADe`, obě perspektivy v cache):
-
-| Volání | Čas | Výsledek |
-|---|---:|---|
-| první (start subprocessu + merge) | 1,15 s | 36/36 plies, `status: complete`, 21 163 B |
-| druhé (paměťová cache bridge, TTL 300 s) | 0,046 s | stejný payload |
-
-Studená cache není znovu měřená: podle §2 stojí jedna perspektiva 32,3 s,
-obě 65,8 s, takže první otevření křivky u neanalyzované hry trvá v tom řádu.
-`/timeline` běží mimo job frontu, ale cold merge serializuje zámek bridge —
-dvojklik na *Křivku* nespustí dvě analýzy; druhé volání počká a pak už jen
-přečte paměťovou cache. Fronta jobů tím ale není blokovaná.
+Měření (hra `hLnnZADe`): cold merge 1,15 s / 36 plies / 21 163 B; druhé volání z paměťové cache bridge (TTL 300 s) 0,046 s. Cold analýza neanalyzované hry ≈ 32,3 s / 65,8 s (§2). `/timeline` běží mimo job frontu, ale cold merge serializuje zámek bridge — dvojklik nespustí dvě analýzy, fronta jobů není blokovaná.
 
 **Karta — pravidla, která nejsou vidět z kódu:**
 
-- Fáze s nulovým počtem tahů se nevykresluje (`endgame: [0.0, 0]` by jinak
-  ukázal nulový ACPL jako reálné číslo).
-- U `both` karta obsahuje obě barvy a popup je vykreslí obě; počítadlo W/L/D
-  takovou hru přeskočí, protože report neříká, za kterou stranu uživatel hrál.
-- Karta se posílá i u dedup odpovědi, takže druhé kliknutí není prázdné.
-
-**Co zůstává neověřené:** skutečné načtení `report.html` jako extension stránky
-(vyžaduje reload rozšíření v `chrome://extensions`) a vzhled karty v panelu na
-živé lichess stránce. Obojí je statické HTML/CSS bez síťové logiky, takže riziko
-je v rozvržení, ne v datech.
+- Fáze s nulovým počtem tahů se nevykresluje (`endgame: [0.0, 0]` by ukázal nulový ACPL jako reálné číslo).
+- U `both` karta i popup vykreslí obě barvy; počítadlo W/L/D takovou hru přeskočí (report neříká, za kterou stranu hráč hrál).
+- Karta se posílá i u dedup odpovědi — druhé kliknutí není prázdné.
 
 ### 13.2 v0.2.1 — perspektiva hráče, bilance, pořadí chyb (2026-12-03)
 
-| Vrstva | Co přibylo | Důkaz |
-|---|---|---|
-| Perspektiva | `report.js` převádí křivku, `stav` i ztrátu do POV hráče; strana z URL → historie → jediná analýza → explicitní default | harness: known / inferred / unknown, 0 chyb v konzoli |
-| Bilance | `report.html` má kumulativní W/L/D (unikátní hry) a session s `sessionStart`; `background.js` dedupuje historii podle ID | harness: 8 her → 6–1–0, session 3–0–0 |
-| Chyby | Chronologické pořadí + *předchozí / další* v detailu; `stav` u každého řádku | 13 flagovaných tahů seřazeno 4., 5., 8…, 9., … |
-| Osa Y | Textová legenda „nahoře = vyhráváš, dole = prohráváš“ a popis osy v hlavičce panelu | screenshot renderu |
-| Karta | Strop fází 200 ACPL + `acc_warning` (mate sentinely) | `KF8OroDw`: ACPL 786,6, warning `contains_mate_level_outlier` |
-
-**Ověření dat:** 13 nových JSONů v `C:\Users\PC\Downloads\chess\`, 15 bloků
-(11 single, 2 both), vše `compact` 2.9 / `detailed` 1.2, `analysis = complete`,
-`partial = false`, `unanalyzed_plies = []`; `status = degraded` je jen
-`llm_disabled`, ne chyba enginu.
-
-**Omezení, které zůstává:** u `both` bez známé orientace desky nelze stranu
-hráče určit; stránka to přizná a použije bílého. Historické záznamy bez
-`side` se do W/L/D nepočítají.
+- Perspektiva: křivka, `stav` i ztráta v POV hráče; strana z URL → historie → jediná analýza → explicitní default (harness known/inferred/unknown, 0 chyb).
+- Bilance: kumulativní W/L/D (unikátní hry) + session; `background.js` dedupuje historii podle ID (8 her → 6–1–0, session 3–0–0).
+- Chyby: chronologicky + *předchozí/další* v detailu, `stav` u řádku; osa Y textově „nahoře = vyhráváš".
+- Karta: strop fází 200 ACPL + `acc_warning` (`KF8OroDw` 786,6, `contains_mate_level_outlier`).
+- Ověření: 13 nových JSONů / 15 bloků (11 single, 2 both), vše `analysis = complete`, `partial = false`; `status = degraded` je jen `llm_disabled`.
+- Omezení: u `both` bez orientace desky nelze stranu určit — stránka to přizná a použije bílé; záznamy bez `side` se do W/L/D nepočítají.
 
 ### 13.3 v0.2.2 — White POV, reset, filtr stran, ACPL trend, typ hry (2026-12-03)
 
-| Vrstva | Co přibylo | Důkaz (harness / test) |
-|---|---|---|
-| White POV | `evalText()` už nepřevrací znaménko; `stav` je vždy `+` bílý / `−` černý, křivka zůstává POV hráče | 4.Nf3 v `hLnnZADe`: `stav −0,19`, konečné `+7,84` |
-| Reset bilance | `cumulativeStart` v `chrome.storage.local`, tlačítko *Reset počítadla*; datum zahájení u kumulativní i session | reset → `0 her · od 3. 12. 2026 20:12` |
-| Filtr stran | Segmenty *vše / moje / soupeř*; při neznámé straně *bílý / černý*; v grafu se druhá strana ztlumí | `vše (13)`, `moje (7)`, `soupeř (6)`; filtr 6 řádků, 6 ztlumených bodů |
-| ACPL dlouhodobě | Medián + trend (medián posledních 5 vs předchozích 5) + sparkline z historie | 7 her → medián 29,1, trend −45,9 |
-| Typ hry | Bridge `speed` z `tc` (bullet/blitz/rapid/classical); select filtruje bilanci i ACPL | `180+2` → blitz; blitz filtr 5 her / 3–1–0 |
-| Karta | `speed` v metadatech karty | `tests/test_bridge.py` 38/38 |
-
-**Naměřené hodnoty (harness, syntetická data):** 13 flagovaných tahů, 7× černý
-/ 6× bílý (hráč černý); kumulativně 8 her → 6–1–0, session 3–0–0; sparkline
-1 path, 0 chyb v konzoli. Bridge testy 38/38. Nejde o korpus v
-`C:\Users\PC\Downloads\chess\` — ten má 24 souborů / 26 bloků a je rozebraný
-v §5.1.
-
-**Deployment:** manifest `0.2.2`; bridge restart + reload extension.
+- White POV: `evalText()` nepřevrací znaménko; `stav` je `+` bílý / `−` černý, křivka zůstává POV hráče (4.Nf3 v `hLnnZADe`: `−0,19` → `+7,84`).
+- Reset bilance přes `cumulativeStart` v `chrome.storage.local`; filtr stran *vše/moje/soupeř* (neznámá strana *bílý/černý*), druhá strana v grafu ztlumena.
+- ACPL dlouhodobě: medián + trend (posledních 5 vs předchozích 5) + sparkline (7 her → medián 29,1, trend −45,9).
+- `speed` z `tc` (4 koše bullet/blitz/rapid/classical), filtr bilance i ACPL; `speed` v metadatech karty; bridge 38/38.
+- Harness data jsou syntetická (13 flagů, 7 černý / 6 bílý) — ne korpus z Downloads (24 souborů / 26 bloků, rozebrán v §5.1).
 
 ### 13.4 Výzkumné kolo 2026-12-04 — vstup do E-tracku
 
-Hloubkový research (docs, 24 JSONů / 26 bloků, veřejné Lichess repos a API)
-vytvořil v `03_ASPIRATIONAL_ROADMAP.md` nový **E-track** (E0-E10) a decisiony
-**D49-D51** v `AUDIT_INTEGRATION` §16.3. Pro rozhraní z toho plynou tři opravy
-budoucího chování, **ne změna současného kódu**:
+Hloubkový research (24 JSONů / 26 bloků, veřejné Lichess repos a API) vytvořil
+E-track (E0-E10) a decisiony **D49-D51** (`AUDIT_INTEGRATION` §16.3). Z rozhraní
+plynou tři opravy budoucího chování, **ne změna současného kódu**; detaily a
+implementace jsou v `03_ASPIRATIONAL_ROADMAP.md` §3.1:
 
 1. ACPL napříč hrami je třeba filtrovat podle `src`/depth/hash/detector verze
-   (D51). V době výzkumu karta provenanci neukládala; E1 v §13.5 to opravuje.
-2. `speed` byl hrubý 4košový odvoz; Lichess `Speed.scala` definuje 6 kategorií
-   (`limit + 40×increment`, 30/180/480/1500/21600 s) — E0 v §13.5 sjednocuje.
+   (D51). V době výzkumu karta provenanci neukládala; E1 pak toto opravuje.
+2. `speed` byl hrubý 4košový odvoz; Lichess `Speed.scala` definuje 6 kategorií — E0 sjednocuje.
 3. Lichess klasifikace vychází z rozdílu win chances (0.3/0.2/0.1) a accuracy
-   je exp výraz, ne `internal_cp_linear` — stínové metriky smí být jen vedle
-   kanonických, nesmí je nahradit (E9).
+   je exp výraz — stínové metriky smí být jen vedle kanonických (E9).
 
 ### 13.5 v0.2.3 — E0/E1/E2 (2026-12-04)
 
-| Položka | Co se změnilo | Důkaz |
-|---|---|---|
-| E0 | `speed` má 6 kategorií dle `Speed.scala` (`ultra_bullet`, `bullet`, `blitz`, `rapid`, `classical`, `correspondence`); select v reportu i karta | parametrizovaný test 7 TC, bridge **46/46** |
-| E1 | `result.card` nese `engine_policy`, `depth`, `hash_mb`, `threads`, `engine_timeouts`, `evaluation_errors`, `detector_version`, `acc_method`; `games` je ukládá. Při rozdílné provenanci ACPL karta píše „ne porovnatelné“ a netrenduje | harness `mixed` → 2 politiky / `–`, `missing` → 1 bez provenance / `–` |
-| E2 | `result.card` nese `mate_flags`; matové hry se z ACPL agregace vyčleňují | harness `mate` → medián 6 her, „1 matových odděleno“; `KF8OroDw` 5 matů |
-
-**Gates:** pytest **643 passed** / 18 deselected; bridge 46/46; ruff čistý;
-mypy 0/75; `verify_docs_trimming.py` PASS; 0 chyb v konzoli ve 7 harness
-variantách. Schémata `compact 2.9`, `detailed 1.2`, `game_full 1.0` beze změny —
-vše jsou aditivní pole odvozené karty a lokálního storage.
-
-**Deployment:** manifest `0.2.3`; bridge restart + reload extension.
+- E0: `speed` má 6 kategorií dle `Speed.scala` (`ultra_bullet` … `correspondence`); select v reportu i kartě; parametrizovaný test 7 TC.
+- E1: `result.card` nese `engine_policy`, `depth`, `hash_mb`, `threads`, `engine_timeouts`, `evaluation_errors`, `detector_version`, `acc_method`; `games` je ukládá. Při rozdílné provenanci ACPL karta píše „ne porovnatelné“ a netrenduje (harness `mixed` → „–“, `missing` → „–“).
+- E2: `result.card` nese `mate_flags`; matové hry se z ACPL agregace vyčleňují (harness `mate` → „1 matových odděleno“; `KF8OroDw` 5 matů).
+- Gates: pytest **643 passed** / 18 deselected; bridge 46/46; ruff/mypy čisté; `verify_docs_trimming.py` PASS; schémata beze změny — aditivní pole odvozené karty a lokálního storage.
 
 ### 13.6 v0.2.4 — E5/E6 (2026-12-04)
 
-| Položka | Co se změnilo | Důkaz |
-|---|---|---|
-| E5 | Karta nese `phases_full{acpl, moves, flagged}` z `detailed.analysis.phase_stats`; report má panel *Fázový profil* s ACPL váženým počtem tahů a součty `n her / tahů / flagů`. Fáze s 0 flagů už není zahozena. | harness `known`: zahájení 12,0 / 80 tahů / 8 flagů; střední 28,0; koncovka 44,0 / 48 tahů |
-| E6 | Karta nese `eco`; report má panel *Otevírání podle ECO* s bilancí a mediánem ACPL pro skupiny s min. 2 hrami | harness: C42 4 hry / 4–0–0 / ACPL 27,1; C31 2 hry / 2–0–0 / 49,3 |
-| Gate | Oba panely respektují speed filtr, kumulativní okno a D51 provenanci | `mixed`: ACPL „–“, zobrazeny jen počty; 0 chyb v konzoli |
-
-Schéma beze změny; `phases_full` a `eco` jsou aditivní pole odvozené karty.
-Gates: pytest 643 passed / 18 deselected, bridge 46/46, ruff/mypy clean.
-
-**Deployment:** manifest `0.2.4`; bridge restart + reload extension.
+- E5: karta nese `phases_full{acpl, moves, flagged}` z `detailed.analysis.phase_stats`; report má panel *Fázový profil* vážený počtem tahů. Fáze s 0 flagů už není zahozena (harness `known`: zahájení 12,0 / 80 tahů / 8 flagů; koncovka 44,0 / 48 tahů).
+- E6: karta nese `eco`; panel *Otevírání podle ECO* s bilancí a mediánem ACPL pro skupiny s min. 2 hrami (harness: C42 4 hry / 4–0–0 / 27,1; C31 2 hry / 49,3).
+- Gate: oba panely respektují speed filtr, kumulativní okno a D51 provenanci (`mixed`: ACPL „–“, jen počty). Schéma beze změny; gates pytest 643 / bridge 46/46.
 
 ### 13.7 v0.2.5 — E3/E4 (2026-12-04)
 
