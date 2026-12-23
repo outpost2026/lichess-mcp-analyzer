@@ -13,11 +13,13 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import re
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -33,6 +35,7 @@ from lichess_analyzer_mcp.services.narrative_gold import (  # noqa: E402
     prompt_contract,
 )
 from lichess_analyzer_mcp.services.narrative_pipeline import (  # noqa: E402
+    narrative_profile_key,
     resolve_narrative_selection,
 )
 from lichess_analyzer_mcp.services.narrative_vector import (  # noqa: E402
@@ -98,6 +101,81 @@ def prepare_bundle(
 
 def _key(game_id: str, color: str) -> str:
     return f"{game_id}:{color}"
+
+
+def _slug(value: str) -> str:
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "_", str(value or "").strip())
+    return slug.strip("._-") or "default"
+
+
+def run_identity(
+    bundle: dict[str, Any],
+    *,
+    pipeline_depth: str,
+    draft_selection: Mapping[str, str] | None,
+    editor_selection: Mapping[str, str] | None,
+) -> dict[str, Any]:
+    """D54 run identity: everything that changes the generated narrative.
+
+    Records may be reused across runs only when this identity (or its legacy
+    fallback fields) matches; otherwise the provider must be called again.
+    """
+    prompt_meta = bundle.get("prompt") if isinstance(bundle.get("prompt"), dict) else {}
+    identity: dict[str, Any] = {
+        "prompt_version": prompt_meta.get("prompt_version"),
+        "prompt_hash": prompt_meta.get("prompt_hash"),
+        "char_limit": int(bundle.get("char_limit") or DEFAULT_CHAR_LIMIT),
+        "gold_schema": bundle.get("gold_schema"),
+        "gold_version": bundle.get("gold_version"),
+        "pipeline_depth": pipeline_depth,
+        "draft_selection": dict(draft_selection or {}),
+        "editor_selection": dict(editor_selection or {}),
+        "runner_commit": _runner_commit(),
+    }
+    blob = json.dumps(identity, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    identity["run_id"] = hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
+    return identity
+
+
+def _runner_commit() -> str | None:
+    import subprocess
+
+    try:
+        out = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    commit = str(out.stdout or "").strip()
+    return commit or None
+
+
+def _legacy_reusable(item: dict[str, Any], identity: dict[str, Any]) -> bool:
+    """Pre-D54 records carry no run_id; reuse only on explicit field matches."""
+    if identity["prompt_hash"] and str(item.get("prompt_hash") or "") != identity["prompt_hash"]:
+        return False
+    if str(item.get("pipeline_depth") or "compact") != identity["pipeline_depth"]:
+        return False
+    provider = str(item.get("provider") or "")
+    if not provider:
+        return True
+    stage = (
+        identity["editor_selection"]
+        if identity["pipeline_depth"] == "deep"
+        else identity["draft_selection"]
+    )
+    expected_provider = str(stage.get("provider") or "")
+    if expected_provider and provider != expected_provider:
+        return False
+    expected_model = str(stage.get("model") or "")
+    if expected_model and str(item.get("model") or "") not in ("", expected_model):
+        return False
+    return True
 
 
 def _write_json(path: str, payload: dict[str, Any]) -> None:
@@ -220,13 +298,20 @@ def generate_submissions(
         for request in requests
         if isinstance(request, dict)
     }
-    prompt_meta = bundle.get("prompt") if isinstance(bundle.get("prompt"), dict) else {}
-    prompt_hash = str(prompt_meta.get("prompt_hash") or "")
+    identity = run_identity(
+        bundle,
+        pipeline_depth=pipeline_depth,
+        draft_selection=draft_selection,
+        editor_selection=editor_selection,
+    )
     existing = {
         key: value
         for key, value in _load_existing(out_path).items()
         if key in requested_keys
-        and (not prompt_hash or str(value.get("prompt_hash") or "") == prompt_hash)
+        and (
+            (str(value.get("run_id") or "") and value.get("run_id") == identity["run_id"])
+            or (not value.get("run_id") and _legacy_reusable(value, identity))
+        )
     }
     failures: list[dict[str, Any]] = []
     call = call_fn or _default_call(
@@ -293,6 +378,7 @@ def generate_submissions(
             "provider": provider,
             "model": model,
             "chars": len(report),
+            "run_id": identity["run_id"],
             "prompt_version": request.get("prompt_version"),
             "prompt_hash": request.get("prompt_hash"),
             "reference_vector_hash": request.get("reference_vector_hash"),
@@ -309,7 +395,8 @@ def generate_submissions(
         payload = {
             "schema": SUBMISSION_SCHEMA,
             "version": SCHEMA_VERSION,
-            "prompt": prompt_meta,
+            "prompt": bundle.get("prompt"),
+            "run_identity": identity,
             "narratives": sorted(
                 existing.values(),
                 key=lambda item: (str(item.get("fixture_id") or ""), str(item.get("game_id"))),
@@ -320,7 +407,8 @@ def generate_submissions(
     payload = {
         "schema": SUBMISSION_SCHEMA,
         "version": SCHEMA_VERSION,
-        "prompt": prompt_meta,
+        "prompt": bundle.get("prompt"),
+        "run_identity": identity,
         "narratives": sorted(
             existing.values(),
             key=lambda item: (str(item.get("fixture_id") or ""), str(item.get("game_id"))),
@@ -376,10 +464,16 @@ def main() -> int:
         if args.prompt_variant == GOLD_NARRATIVE_PROMPT_VERSION
         else f"_{args.prompt_variant.replace('-', '_')}"
     )
+    draft_selection = resolve_narrative_selection(args.draft_profile)
+    editor_selection = resolve_narrative_selection(args.editor_profile or args.draft_profile)
+    config_suffix = f"_{args.pipeline_depth}"
+    config_suffix += f"_{_slug(narrative_profile_key(draft_selection))}"
+    if args.pipeline_depth == "deep":
+        config_suffix += f"_ed{_slug(narrative_profile_key(editor_selection))}"
     if args.generate:
-        out = args.out or os.path.join(ROOT, "data", f"narrative_gold_submissions{suffix}.json")
-        draft_selection = resolve_narrative_selection(args.draft_profile)
-        editor_selection = resolve_narrative_selection(args.editor_profile or args.draft_profile)
+        out = args.out or os.path.join(
+            ROOT, "data", f"narrative_gold_submissions{suffix}{config_suffix}.json"
+        )
         result = generate_submissions(
             bundle,
             out,

@@ -16,7 +16,11 @@ from lichess_analyzer_mcp.services.narrative_gold import (
     prompt_contract,
 )
 from lichess_analyzer_mcp.services.narrative_vector import build_narrative_vector_v2
-from scripts.prepare_gold_narratives import generate_submissions, prepare_bundle
+from scripts.prepare_gold_narratives import (
+    generate_submissions,
+    prepare_bundle,
+    run_identity,
+)
 
 META = {
     "result": "0-1",
@@ -207,3 +211,127 @@ def test_generate_submissions_records_provider_failure(tmp_path):
     result = generate_submissions(bundle, out, call_fn=failing_call)
     assert result["narratives"] == []
     assert result["failures"][0]["error"] == "TimeoutError"
+
+
+def test_run_identity_changes_with_config():
+    bundle = prepare_bundle(_gold())
+    base = run_identity(
+        bundle, pipeline_depth="compact", draft_selection=None, editor_selection=None
+    )
+    deep = run_identity(
+        bundle,
+        pipeline_depth="deep",
+        draft_selection={"profile": "glm", "provider": "OpenCode Go", "model": "glm-5.3-flash"},
+        editor_selection={
+            "profile": "luna",
+            "provider": "OpenRouter",
+            "model": "openai/gpt-6-luna",
+        },
+    )
+    same = run_identity(
+        bundle, pipeline_depth="compact", draft_selection=None, editor_selection=None
+    )
+    assert base["run_id"] != deep["run_id"]
+    assert base["run_id"] == same["run_id"]
+    assert len(base["run_id"]) == 16
+    assert base["prompt_hash"] == bundle["prompt"]["prompt_hash"]
+    assert base["gold_version"] == _gold()["version"]
+    assert base["runner_commit"]  # resolvable inside the tracked repo
+
+
+def test_generate_submissions_does_not_reuse_other_config(tmp_path):
+    bundle = prepare_bundle(_gold())
+    out = str(tmp_path / "submissions.json")
+    calls = {"count": 0}
+
+    def fake_call(prompt, context):
+        calls["count"] += 1
+        return (
+            "## Co se stalo\nText.",
+            [{"provider": "Test", "model": "test-model"}],
+            False,
+            "Test",
+        )
+
+    first = generate_submissions(bundle, out, call_fn=fake_call)
+    assert calls["count"] == 1
+    assert first["run_identity"]["pipeline_depth"] == "compact"
+    assert first["narratives"][0]["run_id"] == first["run_identity"]["run_id"]
+
+    # Deep run against the same file must not silently reuse compact outputs.
+    second = generate_submissions(
+        bundle,
+        out,
+        call_fn=fake_call,
+        pipeline_depth="deep",
+        draft_selection={"profile": "glm", "provider": "Test", "model": "test-model"},
+        editor_selection={"profile": "luna", "provider": "Test", "model": "test-model"},
+    )
+    assert calls["count"] == 2
+    assert second["run_identity"]["pipeline_depth"] == "deep"
+    assert second["run_identity"]["run_id"] != first["run_identity"]["run_id"]
+
+    # And a repeat of the deep config resumes without new provider calls.
+    third = generate_submissions(
+        bundle,
+        out,
+        call_fn=fake_call,
+        pipeline_depth="deep",
+        draft_selection={"profile": "glm", "provider": "Test", "model": "test-model"},
+        editor_selection={"profile": "luna", "provider": "Test", "model": "test-model"},
+    )
+    assert calls["count"] == 2
+    assert third["narratives"][0]["run_id"] == second["run_identity"]["run_id"]
+
+
+def test_generate_submissions_rejects_legacy_mismatched_provider(tmp_path):
+    bundle = prepare_bundle(_gold())
+    out = str(tmp_path / "submissions.json")
+    legacy = json.loads(json.dumps(_legacy_payload(bundle)))
+    # Legacy record written by a different provider configuration (no run_id).
+    legacy["narratives"][0]["provider"] = "Other"
+    legacy["narratives"][0]["model"] = "other-model"
+    with open(out, "w", encoding="utf-8") as handle:
+        json.dump(legacy, handle)
+    calls = {"count": 0}
+
+    def fake_call(prompt, context):
+        calls["count"] += 1
+        return (
+            "## Co se stalo\nText.",
+            [{"provider": "Test", "model": "test-model"}],
+            False,
+            "Test",
+        )
+
+    result = generate_submissions(
+        bundle,
+        out,
+        call_fn=fake_call,
+        draft_selection={"profile": "custom", "provider": "Test", "model": "test-model"},
+    )
+    assert calls["count"] == 1
+    assert result["narratives"][0]["provider"] == "Test"
+
+
+def _legacy_payload(bundle):
+    request = bundle["requests"][0]
+    return {
+        "schema": "narrative_gold_submissions",
+        "version": "0.1",
+        "prompt": bundle["prompt"],
+        "narratives": [
+            {
+                "game_id": request["game_id"],
+                "color": request["color"],
+                "fixture_id": request["fixture_id"],
+                "text": "## Co se stalo\nStaré.",
+                "provider": "Test",
+                "model": "test-model",
+                "prompt_version": request["prompt_version"],
+                "prompt_hash": request["prompt_hash"],
+                "pipeline_depth": "compact",
+            }
+        ],
+        "failures": [],
+    }

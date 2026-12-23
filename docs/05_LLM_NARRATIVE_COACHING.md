@@ -61,7 +61,7 @@ services/coaching_base.safe_llm_call -> services/llm_client.py
 ### Testovací a lidská vrstva
 
 - `scripts/build_narrative_gold_set.py`: schválená zlatá sada 16 partií (stejný výběr při rebuild z facts02; bez předčasně ukončených partií).
-- `scripts/prepare_gold_narratives.py`: příprava requestů a resumable generace submission JSON (ukládá `usage`, `latency_s`, `pipeline_depth`). Resume filtruje jen podle `(game_id, color)` a `prompt_hash`; výchozí výstupní soubor rozlišuje prompt variantu, ne modelovou konfiguraci — před další maticí modelů nutné doplnit úplnou identitu běhu (P10, D54).
+- `scripts/prepare_gold_narratives.py`: příprava requestů a resumable generace submission JSON (ukládá `usage`, `latency_s`, `pipeline_depth`). Resume ověřuje celou **run identity** (D54: prompt hash, char limit, gold verzi, hloubku, draft/editor selection, commit runneru → `run_id` v payloadu i v každém záznamu; legacy záznamy jen při shodě provider/model). Fact-pack identita je per-request (`reference_vector_hash`). Výchozí výstupní soubor rozlišuje prompt variantu, hloubku i profily (`narrative_gold_submissions{variant}_{depth}_{draft}[_ed{editor}].json`), takže různé konfigurace nesdílejí jeden soubor.
 - `scripts/evaluate_narrative_gold.py`: deterministické validátory + claim audit + prázdná lidská rubrika.
 - `scripts/render_narrative_review_pack.py` → `samples/narrative_review_gold.md`: commitovaný lidský pack **plných textů** 16 partií × 6 variant (base-v2/glm, gold-v1/glm, gold-v1/luna, gold-v2/luna, gold-v3/luna, gold-v1/haiku) s fact packem, gate a LLM recenzemi. Pro jednu partii: `--fixture gold-02`.
 - Slepá LLM recenze: `scripts` mimo produkční kontrakt; lokální runnery v ignored `data/` (baseline, DeepSeek). Lidská rubrika zůstává pending.
@@ -107,7 +107,7 @@ services/coaching_base.safe_llm_call -> services/llm_client.py
 | P7 | Reanalýza a srovnávání | Celoherní reanalýza a per-pozice deep-dive fungují; další krok je případné srovnání dvou reportů různých depth s explicitním varováním nesrovnatelnosti. |
 | P8 | Dokumentační kázeň | Historie je v `_ARCHIVE`, tento kánon držet stručný; při změně kontaktu/fact packu/validátoru aktualizovat `CHANGELOG.md`, `README.md` a tento soubor. |
 | P9 | Testovací data | Zlatá sada a review pack existují; dokončit lidskou rubriku na sporných párech (anonymizace, náhodné prořazení) a udržet review pack v synchronizaci s aktuálními submissions. LLM recenze nenahrazuje lidské skóre. |
-| P10 | Identita experimentu (D54) | Před dalším bakeoffem rozšířit resume identitu o dataset/fact-pack hash, prompt hash, hloubku, draft/editor provider a model, parametry, validátor a commit runneru. Oddělit JSON výstupy podle run ID; test, že jiná konfigurace nikdy nereusuje starý výstup. |
+| P10 | Identita experimentu (D54) | **Hotovo 2026-12-23:** resume identita v `prepare_gold_narratives.py` zahrnuje prompt hash, char limit, hloubku, draft/editor selection (`run_id` v payloadu i záznamu); výstupy odděleny podle konfigurace. Zbývá lidská rubrika a bakeoff GLM→Haiku vs GLM→Luna. |
 
 ---
 

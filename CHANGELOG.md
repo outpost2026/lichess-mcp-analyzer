@@ -35,6 +35,21 @@ bez změny kódu, kontraktů ani obsahů rozhodnutí.
 - **`scripts/verify_docs_trimming.py`:** aktivní sada 14 → **12** souborů; budget
   322 kB zůstává. Docs ~296 kB → ~261 kB (−35 kB, hlavně dva superseded handoffy).
 
+## [NARRATIVE-RUN-IDENTITY] - 2026-12-23
+
+D54/P10: run identity a izolace výstupů v gold harnessu; bez změny bridge,
+kontraktů ani produkčního defaultu.
+
+- **`scripts/prepare_gold_narratives.py`:** `run_identity()` (prompt hash, char
+  limit, gold verze, hloubka, draft/editor selection, commit runneru) → `run_id`
+  (sha256, 16 hex). Payload nese `run_identity`; každý záznam `run_id`. Resume
+  reusuje záznamy jen se shodným `run_id`; legacy záznamy bez `run_id` jen při
+  shodě prompt hash + hloubka + provider/model. Výchozí výstupní soubor je
+  oddělený podle prompt varianty, hloubky a profilů.
+- **Testy:** `tests/test_prepare_gold_narratives.py` +3 (identity stability,
+  deep-vs-compact no-reuse, legacy provider mismatch) → **762 passed / 18
+  deselected**, ruff čistý, mypy PASS (80 souborů).
+
 ## [NARRATIVE-EXPERIMENT-PLAN] - 2026-12-23
 
 Plánovací decision **D54** (JSON-first archiv narativních experimentů); bez změny
