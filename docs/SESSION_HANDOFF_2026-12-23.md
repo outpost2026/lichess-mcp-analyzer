@@ -1,0 +1,164 @@
+---
+title: Session handoff — lichess-mcp-analyzer (2026-12-23)
+status: CURRENT STATE / PŘEDÁVACÍ ARTIFACT
+repo: outpost2026/lichess-mcp-analyzer
+branch: main
+contracts: compact 2.9 | detailed 1.2 | cross-game 1.4 | game_full 1.0
+bridge_version: 0.4.7
+extension_version: 0.4.7
+detector: DBCL-20261117-dev
+last_audited_head: 9885148
+last_docs_audit: 2026-12-23
+narrative_canon: docs/05_LLM_NARRATIVE_COACHING.md
+---
+
+# Session handoff — aktuální stav (2026-12-23)
+
+Tento dokument je **vstupní bod pro novou session** a jediný CURRENT STATE artefakt.
+Nahrazuje `docs/SESSION_HANDOFF_2026-12-21.md`, který zůstává jako historický datovaný
+snapshot (s bannerem SUPERSEDED). Stav kódu byl znovu ověřen na HEAD `9885148` dne
+2026-12-23 nezávislým auditem; níže uvedená měření LLM narací jsou data z běhů
+2026-12-22 (detailní provenience v `CHANGELOG.md` a `docs/05_LLM_NARRATIVE_COACHING.md`).
+
+## 0. Rychlý start
+
+```powershell
+cd C:\Users\PC\Documents\Repozitar_Dev\_github\lichess-analyzer-mcp
+$env:PYTHONIOENCODING='utf-8'
+git status --porcelain
+git rev-parse --short HEAD
+git log --oneline -6
+
+# gates (fast, bez real-engine)
+.\.venv\Scripts\python.exe -X utf8 -m pytest -q
+.\.venv\Scripts\ruff.exe check src/ tests/
+.\.venv\Scripts\python.exe -X utf8 -m mypy src --ignore-missing-imports
+.\.venv\Scripts\python.exe -X utf8 scripts\verify_docs_trimming.py
+.\.venv\Scripts\python.exe -X utf8 scripts\verify_bridge_version.py
+node --check extension\report.js; node --check extension\background.js; node --check extension\options.js
+```
+
+**Ověřený stav (2026-12-23, audit na HEAD `9885148`):**
+
+| Položka | Hodnota |
+|---|---|
+| Branch / remote | `main`, **ahead 21** oproti `origin/main` (`ca2c9e5`); push pouze na explicitní vyžádání |
+| Working tree | čistý |
+| Bridge / extension | **0.4.7 / 0.4.7** |
+| Testy | **759 passed / 18 deselected** (fast gate; 18 real-engine testů je deselected, poslední plné ověření real-engine sady viz CHANGELOG) |
+| Ruff / mypy | PASS / PASS (80 souborů) |
+| Docs | 14 aktivních docs, budget < 322 kB (`scripts/verify_docs_trimming.py` PASS); `_ARCHIVE` není aktivní navigace |
+| Verzovací gate | `scripts/verify_bridge_version.py` PASS |
+| Node syntaxe | `report.js`, `background.js`, `options.js` PASS |
+| Kontrakty | compact 2.9 / detailed 1.2 / cross-game 1.4 / game_full 1.0 **beze změny** |
+
+## 1. Co je nového od 2026-12-21 (LLM narativní maraton)
+
+Ve zkratce (detaily v `CHANGELOG.md`, kánon v `docs/05_LLM_NARRATIVE_COACHING.md`):
+
+- **Fact pack `narrative_fact_vector` v0.2** (`services/narrative_vector.py`):
+  pozitivní profil — `Tvoje tahy` (klasifikace z `analysis.moves`) a
+  `Fáze bez zaznamenané chyby`. LLM nikdy nedostává raw report JSON, jen
+  allowlistovanou projekci.
+- **Prompty:** produkční default zůstává **`base-v2` + `compact`**. Experimentální
+  kandidáty: `gold-v2`, `gold-v3` (hash verzované, `services/narrative_gold.py`).
+  Zlatá sada 16 schválených partií + commitovaný review pack
+  `samples/narrative_review_gold.md` (96 plných textů, 16 × 6 variant).
+- **Vícestupňová pipeline** (`services/narrative_pipeline.py`): `compact` = 1 call;
+  `deep` = draft + faktický editor (async, jen explicitní opt-in). Profily
+  `default`/`luna`/`haiku`/`glm`/`custom`; `deep` GLM draft → Luna editor je dosud
+  nejlepší měřený kompromis (coaching_value 4,38 vs 3,94, critical 0/16, gate 16/16).
+- **Volba modelu/provideru:** bridge `GET /llm/status`, `POST /llm/config`; volby i
+  inline v HTML (Trenérský rozbor) a v options page. Klíče nikdy v prohlížeči:
+  extension je pošle jednou lokálnímu bridge, ten je ukládá do ignored
+  `data/llm_config.json` (0600, redacted, API nikdy nevrací) a subprocessu jen přes
+  env; klíče z `.env` mají přednost. Nikdy netisknout ani nelogovat.
+- **Cache identita narace** obsahuje `narrative_depth` a `narrative_profile`; přepnutí
+  modelu/hloubky nevrátí starou naraci (staré řádky jsou záměrně stale).
+- **Reanalýza hry na vyšší hloubku** (HTML d16/18/20): async `POST /jobs`
+  `kind=analysis`, `force:true`, `llm:false`; `depth >= 16` používá `--mode deep`.
+  Nový běh, žádný reuse engine cache mezi depth (`strict_depth=True`,
+  `clear_hash()`, cache klíč `(game_id,color,depth,nodes)`); čísla různých depth
+  nejsou srovnatelná. Původní report zůstává.
+- **Per-pozice deep-dive** (HTML d20/22/24, MultiPV 3): `scripts/analyze_position.py`
+  — čerstvý Stockfish proces, schema `position_analysis` v0.1, přes
+  `POST /jobs kind=position` (timeout 240 s). Jen derived anotace; nemění ACPL,
+  klasifikaci ani game cache. PV serializace UCI je opravená a testovaná.
+- **Oprava `message is not defined`** (extension 0.4.7, commit `9885148`):
+  `analyze({..., force})` v `extension/background.js` omylem četl `message.force`;
+  chyba rozbila automatické JSON reporty, ruční analýzu i reanalýzu. Opraveno na
+  destructured `force`; regresní `tests/test_extension_background.py`.
+
+## 2. Artifact index (aktivní docs)
+
+| Soubor | Účel |
+|---|---|
+| `docs/00_DOCS_CONTRACT.md` | **Start** — read order, autorita, pravidla |
+| `docs/SESSION_HANDOFF_2026-12-23.md` | **Tento dokument** — current state (2026-12-23) |
+| `docs/05_LLM_NARRATIVE_COACHING.md` | **Kánon LLM narativního coachingu** — kontrakt, fact pack v0.2, compact/deep pipeline, profily a klíče, reanalýza, per-pozice deep-dive, otevřené problémy |
+| `docs/SESSION_HANDOFF_2026-12-21.md` | Historický snapshot 2026-12-21 (SUPERSEDED 2026-12-23); needitovat jako current |
+| `docs/SESSION_HANDOFF_2026-11-17.md` | Historický snapshot 2026-11-17 (SUPERSEDED); needitovat jako current |
+| `CHANGELOG.md` | Historie releasů a rozhodnutí |
+| `README.md` / `README_en.md` | Rychlý přehled (CZ / EN) |
+| `docs/03_ASPIRATIONAL_ROADMAP.md` | Forward-looking záměry a decisiony |
+| `docs/04_BROWSER_ADDON_PLAN.md` | Specifikace bridge + MV3 extension |
+| `docs/COMPACT_JSON_FOR_LLM.md` | Runtime kontrakt compact 2.9 + Appendix A (`game_full` 1.0) |
+| `docs/CLI_USAGE.md` | CLI a MCP tool volání |
+| `docs/AUDIT_INTEGRATION_2026-11-13.md` | Závazná rozhodnutí D1–D53 |
+| `docs/PATTERN_DISCOVERY_METHODOLOGY.md` | Metodologie patternů v1.7 |
+| `docs/01_EVIDENCE_DIGEST.md` | Historická evidence, root causes, provenance |
+| `docs/02_COACHING_EXEMPLARS.md` | Reprezentativní reporty + findings catalogue |
+| `docs/HALUCINACE_ROOT_CAUSE_ANALYSIS.md` | Historická antifabrikační analýza |
+| `_ARCHIVE/` | Historické artefakty (včetně auditu narativu 2026-12-21); není aktivní navigace |
+
+Klíčový kód: `scripts/bridge.py` (jobs, narrative/llm endpoints, cache identita),
+`services/narrative_pipeline.py` (compact/deep, profily), `services/narrative_vector.py`
+(fact pack v0.2), `services/llm_client.py` (OpenRouter/OpenCode Go, klíče),
+`scripts/analyze_position.py` (per-pozice), `extension/background.js` + `report.js`
+(jobs polling, inline volby), `scripts/analytics_db.py` (narratives identita).
+
+## 3. Otevřené smyčky a priority
+
+1. **Browser E2E (P0, nejvyšší):** extension 0.4.7 reloadnout v prohlížeči a ověřit
+   naživo: automatický JSON report, ruční analýza, reanalýza d16+ (polling, stažení
+   nového JSON, reload), per-pozice deep-dive d20/22/24, options (profil/klíč),
+   Trenérský rozbor compact/deep včetně chybových stavů. Unit/bridge testy a
+   Stockfish smoke test prošly; live běh zatím ne.
+2. **Editor model u `deep`:** slepé srovnání GLM→Haiku (aktuální nastavení autora)
+   vs GLM→Luna (nejlepší měřený) na gold sadě; rozhodnout doporučený editor profil.
+   Produkční default (`compact` + `base-v2`) se nemění bez rozhodnutí autora.
+3. **N2 — soupeřova data:** `analysis.moves` obsahuje jen tahy hráče; doplnit
+   analýzu soupeře a teprve pak `opponent_moves` do fact packu.
+4. **N3 — sémantická validace:** deterministický claim audit existuje; fázová
+   záměna, kauzalita a „engine worship“ zůstávají v lidské/LLM rubrice. Dokončit
+   lidskou rubriku na sporných párech.
+5. **N4 — latence a retry:** měřit p50/p95 na produkčním promptu; krátký backoff
+   pro 5xx; ošetřit `finish_reason=length`.
+6. **Telemetrie:** agregace usage/latence/validity podle modelu a partie
+   (submission JSON data existují, agregace chybí).
+7. **Srovnání reportů různých depth** s explicitním varováním nesrovnatelnosti;
+   případně LLM komentář nad per-pozice deep-dive.
+8. **N1a — sdílený `analysis_run_id`** (export vs report): stav neuzavřen; ověřit,
+   zda je stále relevantní, a buď implementovat, nebo explicitně uzavřít.
+9. **N5/N6:** české mapování patternů J/R/S/V; udržet review pack v synchronizaci
+   se submissions.
+10. **N7 — security (dědictí z 2026-12-21):** lokální ignored index obsahující
+    starý API klíč rotovat/odstranit; klíče nikdy negenerovat do indexů a nikdy
+    je netisknout. Provádět jen bezpečnou cestou (bez čtení hodnoty klíče).
+
+## 4. Pravidla pro dalšího agenta
+
+- UTF-8 obsah, ASCII názvy souborů, `$env:PYTHONIOENCODING='utf-8'` + `python -X utf8`.
+- `data/` je gitignored — nikdy nestageovat. `.env` nečíst/necommitovat; API klíče
+  nikdy nelogovat, netisknout, nevracet v API.
+- Verzování: změna `scripts/bridge.py` ⇒ bump `VERSION`; změna `extension/**` ⇒ bump
+  `extension/manifest.json`; oboje do `CHANGELOG.md`; gate
+  `scripts/verify_bridge_version.py` před commitem.
+- Při změně promptu/fact packu/validátoru spustit alespoň
+  `tests/test_narrative_v2.py`, `tests/test_llm_pipeline_fix.py`, `tests/test_bridge.py`
+  a `scripts/verify_docs_trimming.py`; změnu promptu vždy měřit na zlaté sadě.
+- Produkční default (`base-v2` + `compact`, výchozí model) měnit jen po rozhodnutí
+  autora a po měření na zlaté sadě.
+- Push na remote pouze na explicitní vyžádání.
+- Nový fakt o LLM narativu patří do `docs/05_LLM_NARRATIVE_COACHING.md` a
+  `CHANGELOG.md`, ne do nových souborů; historie do `_ARCHIVE/`.

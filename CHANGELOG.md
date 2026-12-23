@@ -8,6 +8,23 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [DOCS-STATE] - 2026-12-23
+
+Kontextový refresh po LLM narativním maratonu 2026-12-22; beze změny kódu.
+
+- **Nový handoff:** `docs/SESSION_HANDOFF_2026-12-23.md` je jediný CURRENT STATE
+  artefakt (HEAD `9885148`, bridge/extension 0.4.7, 759 passed / 18 deselected
+  fast, ahead 21, otevřené smyčky: browser E2E, editor Haiku vs Luna, N2/N3/N4,
+  telemetrie, N1a, N7).
+- **Historizace:** `docs/SESSION_HANDOFF_2026-12-21.md` dostal banner
+  SUPERSEDED (2026-12-23); zůstává jako datovaný snapshot.
+- **Navigace:** `docs/00_DOCS_CONTRACT.md` (read order + autoritní tabulka +
+  verzovací odkaz), `README.md` (odkaz na nový handoff; opraven misleading
+  štítek testů — fast gate, 18 real-engine deselected), `README_en.md`
+  (odkazy na aktuální handoff; obsahová synchronizace zůstává pending),
+  `docs/03_ASPIRATIONAL_ROADMAP.md` (odkaz na current state).
+- **Gate:** `scripts/verify_docs_trimming.py` aktivní sada 13 → **14** dokumentů.
+
 ## [EXT-ANALYZE-FIX] - 2026-12-22
 
 Extension 0.4.7: oprava `ReferenceError: message is not defined` v background handleru `analyze`.

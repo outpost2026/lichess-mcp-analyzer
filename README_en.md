@@ -4,7 +4,7 @@
 
 **An MCP server for analyzing chess games, detecting recurring mistake patterns (the pattern library as a compression model per T. Mikolov), and spaced-repetition training (SM-2-like; FSRS is not implemented yet).**
 
-> **New session:** start at `docs/SESSION_HANDOFF_2026-11-17.md` (current state, commands, open items).
+> **New session:** start at `docs/SESSION_HANDOFF_2026-12-23.md` (current state, commands, open items).
 
 Version: `0.1.0` | State (2026-11-18): **single-game pipeline [2.15]** (compact 2.9 default, detailed 1.2) | Tests: **556 fast** (excluding `test_engine_client.py`) / 18 real-engine (pinned Stockfish 18) | Tools: **18** | Schemas: compact 2.9 / detailed 1.2 / cross-game 1.4 / game_full 1.0
 
@@ -434,7 +434,7 @@ lichess-analyzer-mcp/
 
 ## Project status
 
-Current contracts, validation sample, open items, and agent rules: `docs/SESSION_HANDOFF_2026-11-17.md`. Release history: `CHANGELOG.md`. Root causes and dated measurements from earlier iterations: `docs/01_EVIDENCE_DIGEST.md`. Representative coaching outputs: `docs/02_COACHING_EXEMPLARS.md`.
+Current contracts, validation sample, open items, and agent rules: `docs/SESSION_HANDOFF_2026-12-23.md`. Release history: `CHANGELOG.md`. Root causes and dated measurements from earlier iterations: `docs/01_EVIDENCE_DIGEST.md`. Representative coaching outputs: `docs/02_COACHING_EXEMPLARS.md`.
 
 
 ## Documentation

@@ -16,7 +16,7 @@ vzešlé z kalibračního vlákna (Tutor, Insights, hloubkový rozbor pipeline).
 Každý má gate a měřítko přijetí.
 
 **Hranice (P1 - jeden zdroj pravdy).** Tento soubor nekopíruje:
-- current state -> `SESSION_HANDOFF_2026-12-21.md`,
+- current state -> `SESSION_HANDOFF_2026-12-23.md`,
 - runtime kontrakt -> `COMPACT_JSON_FOR_LLM.md` + `schemas/`,
 - závazná rozhodnutí D1-D41 -> `AUDIT_INTEGRATION_2026-11-13.md`,
 - cross-game discovery track -> `PATTERN_DISCOVERY_METHODOLOGY.md` §12.

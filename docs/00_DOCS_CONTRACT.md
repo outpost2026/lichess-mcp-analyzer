@@ -1,6 +1,6 @@
 # 00 Docs Contract — navigace a autorita dokumentace
 
-**Datum:** 2026-12-21 | **Autor:** LLM agent (opencode), W3 trimmingu; aktualizace 2026-12-21 (LLM narrative audit) | **Status:** AKTIVNÍ
+**Datum:** 2026-12-21 | **Autor:** LLM agent (opencode), W3 trimmingu; aktualizace 2026-12-21 (LLM narrative audit) a 2026-12-23 (nový handoff, historizace 2026-12-21) | **Status:** AKTIVNÍ
 **Účel:** Jediný vstupní bod pro orientaci v dokumentaci. Definuje, který soubor je pro co zdroj pravdy, v jakém pořadí číst a co považovat za historii.
 
 ---
@@ -8,8 +8,8 @@
 ## 1. Read order (nová session)
 
 1. `README.md` (root) — rychlý přehled, proč a jak, 18 toolů, CLI příklady.
-2. `docs/SESSION_HANDOFF_2026-12-21.md` — **current state**: kontrakty, příkazy, poslední ověření, otevřené položky, pravidla pro agenta.
-3. `docs/05_LLM_NARRATIVE_COACHING.md` — **kánon LLM narativního coachingu**: achievementy, katalog chyb/omylů E01–E16, deep-dive veřejných zdrojů, varianty a otevřené úkoly N1–N9. Číst před prací na promptu, fact packu, validátoru nebo providerovi.
+2. `docs/SESSION_HANDOFF_2026-12-23.md` — **current state**: kontrakty, příkazy, poslední ověření, otevřené položky, pravidla pro agenta.
+3. `docs/05_LLM_NARRATIVE_COACHING.md` — **kánon LLM narativního coachingu**: kontrakt a hranice, fact pack `narrative_fact_vector` v0.2, compact/deep pipeline, volba provideru/modelu a klíčů, cache identita, reanalýza na vyšší hloubku a per-pozice deep-dive, otevřené problémy. Číst před prací na promptu, fact packu, validátoru, providerovi nebo pozicové analýze.
 4. `docs/03_ASPIRATIONAL_ROADMAP.md` — **forward-looking**: aspirační záměry, komparace původních roadmap, hranice a decisiony D42-D53. Číst před jakýmkoliv novým záměrem.
 5. `docs/COMPACT_JSON_FOR_LLM.md` — **runtime kontrakt** compact 2.9 + Appendix A (`game_full` 1.0). Číst vždy před prací s payloadem.
 6. `docs/CLI_USAGE.md` — konkrétní volání 18 MCP toolů, PowerShell quoting, exit codes.
@@ -20,8 +20,9 @@
 11. `docs/04_BROWSER_ADDON_PLAN.md` — **specifikace rozhraní**: bridge + MV3 extension, fáze 0–2, ověření a rešerše. Číst před prací na browser add-onu.
 12. `docs/HALUCINACE_ROOT_CAUSE_ANALYSIS.md` — historická antifabrikační root-cause analýza (kontext k DATA-FABRICATION-001).
 13. `docs/SESSION_HANDOFF_2026-11-17.md` — **historický snapshot** (SUPERSEDED 2026-12-21); needitovat jako current.
+14. `docs/SESSION_HANDOFF_2026-12-21.md` — **historický snapshot** (SUPERSEDED 2026-12-23); needitovat jako current. Historický audit LLM narativu 2026-12-21 je v `_ARCHIVE/`.
 
-`CHANGELOG.md` (root) = autoritativní historie releasů a rozhodnutí; `docs/SESSION_HANDOFF_2026-12-21.md` je jediný CURRENT STATE artefakt.
+`CHANGELOG.md` (root) = autoritativní historie releasů a rozhodnutí; `docs/SESSION_HANDOFF_2026-12-23.md` je jediný CURRENT STATE artefakt.
 
 ---
 
@@ -29,8 +30,8 @@
 
 | Oblast | Kanonický zdroj | Poznámka |
 |---|---|---|
-| Current stav projektu | `SESSION_HANDOFF_2026-12-21.md` | Jediný „CURRENT STATE" artefakt (2026-12-21); starší handoff je historický snapshot |
-| LLM narativní coaching (prompt, fact pack, validace, provider, chyby) | `05_LLM_NARRATIVE_COACHING.md` | Kánon včetně katalogu chyb E01–E16, zdrojového deep-dive a variant; runtime kontrakty nemění |
+| Current stav projektu | `SESSION_HANDOFF_2026-12-23.md` | Jediný „CURRENT STATE" artefakt (2026-12-23); starší handoffy jsou historické snapshoty |
+| LLM narativní coaching (prompt, fact pack, validace, provider, chyby) | `05_LLM_NARRATIVE_COACHING.md` | Kánon (fact pack v0.2, compact/deep, profily, reanalýza, deep-dive); runtime kontrakty nemění |
 | Aspirační roadmapa / plánovací decisiony D42-D53 | `03_ASPIRATIONAL_ROADMAP.md` + `AUDIT_INTEGRATION` §16 / §16.1 / §16.2 / §16.3 | Forward-looking záměry, komparace roadmap, hranice; žádné runtime tvrzení |
 | Browser add-on (bridge + extension) | `04_BROWSER_ADDON_PLAN.md` | Specifikace rozhraní; nemění runtime kontrakt ani schéma |
 | Kontrakt compact 2.9 / game_full 1.0 | `COMPACT_JSON_FOR_LLM.md` + `schemas/` | `schemas/single_game_v2_compact_2.9.json`, `game_full_v1.0.json` |
@@ -57,7 +58,7 @@
 - **P84–P89 — gate.** Žádné mazání bez echo-back (cesta + počet + souhlas); soft-delete přes `git mv`; po operaci integrity snapshot (count + bytes); selhání/lock = STOP bez nové autorizace.
 - **ASCII názvy** `[A-Za-z0-9._-]` (GT-080); obsah UTF-8, bez emoji; `python -X utf8`, `$env:PYTHONIOENCODING='utf-8'`.
 - **Verze v názvu souboru/seksi musí sedět s obsahem.** Zjištěné drift opraveny ve W1 (2.3→2.7, 2.1→2.7, D35 2.7→2.2, `eval_before_mover_cp` 2.7→2.6, U/V).
-- **Verzování bridge/extension:** každá změna `scripts/bridge.py` vyžaduje bump `VERSION`, každá změna `extension/**` bump `version` v `extension/manifest.json`, obě s uvedením v `CHANGELOG.md`; gate `scripts/verify_bridge_version.py --base origin/main` (návod v `docs/SESSION_HANDOFF_2026-12-21.md` §6).
+- **Verzování bridge/extension:** každá změna `scripts/bridge.py` vyžaduje bump `VERSION`, každá změna `extension/**` bump `version` v `extension/manifest.json`, obě s uvedením v `CHANGELOG.md`; gate `scripts/verify_bridge_version.py --base origin/main` (návod v `docs/SESSION_HANDOFF_2026-12-23.md` §4).
 
 ---
 
