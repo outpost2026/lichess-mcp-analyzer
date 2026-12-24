@@ -40,7 +40,6 @@ from lichess_analyzer_mcp.services.game_impact import (
     pv_played as _pv_played,
 )
 from lichess_analyzer_mcp.services.llm_client import (
-    COACHING_SYSTEM_PROMPT,
     NARRATIVE_SYSTEM_PROMPT,
     get_llm_status,
 )
@@ -598,6 +597,7 @@ async def build_response(
     narrative_model: str = "",
     narrative_editor_provider: str = "",
     narrative_editor_model: str = "",
+    recover_pv: bool | None = None,
 ) -> dict:
     """Build a contract v1.2 response (optionally serialized to the 2.2 shape).
 
@@ -622,15 +622,29 @@ async def build_response(
 
     # FIX-014: a blunder whose PV was lost to the analysis deadline is retried
     # here, after the budget is released. Failures stay explicit.
-    pv_unavailable = recover_missing_pv(analysis_obj, depth=depth)
-    # FIX-028: persist the recovered PV so a later cache hit does not re-run
-    # the engine retry (the analysis cache was written before this step).
-    try:
-        from lichess_analyzer_mcp.services.game_analyzer import refresh_cached_analysis
+    # Offline ETL (use_llm=False) must stay deadline-bounded and side-effect
+    # free: recovery runs only for the LLM path (or an explicit recover_pv=True).
+    do_recover = use_llm if recover_pv is None else bool(recover_pv)
+    pv_unavailable: dict = {}
+    if do_recover:
+        moves_before = sum(
+            len(getattr(move, "engine_lines", None) or []) for move in analysis_obj.moves
+        )
+        pv_unavailable = recover_missing_pv(analysis_obj, depth=depth)
+        moves_after = sum(
+            len(getattr(move, "engine_lines", None) or []) for move in analysis_obj.moves
+        )
+        # FIX-028: persist recovered PV so a later cache hit does not re-run
+        # the engine retry. Never rewrite the cache when nothing was recovered.
+        if moves_after != moves_before:
+            try:
+                from lichess_analyzer_mcp.services.game_analyzer import (
+                    refresh_cached_analysis,
+                )
 
-        refresh_cached_analysis(game_id, depth, mode, analysis_obj)
-    except Exception:
-        pass
+                refresh_cached_analysis(game_id, depth, mode, analysis_obj)
+            except Exception:
+                pass
     analysis = analysis_obj.to_dict()
     if not analysis.get("moves"):
         raise ValueError("analysis produced no moves")
@@ -827,6 +841,21 @@ async def build_response(
         ),
     }
     prompt = _make_prompt(char_limit)
+    report_data = {
+        "result": game_info.get("result", "?"),
+        "color": detected_color,
+        "opening": game_info.get("opening", "?"),
+        "time_control": game_info.get("time_control", "?"),
+        "acpl": (
+            round(float(analysis.get("total_acpl")), 1)
+            if isinstance(analysis.get("total_acpl"), (int, float))
+            else None
+        ),
+        "accuracy_warning": _accuracy_warning(flagged) or "none",
+        "phase_stats": phase_stats,
+        "flags": flagged,
+        "clock_text": "" if clock_text == "clock_data_unavailable" else clock_text,
+    }
 
     elapsed = time.perf_counter() - call_started
     llm_timeout = min(
@@ -859,6 +888,7 @@ async def build_response(
                 f"single_game:{game_id}",
                 timeout_s=stage_timeout if stage_timeout is not None else budget_s,
                 system_prompt=stage_system,
+                deterministic_data=report_data,
                 **kwargs,
             )
 
@@ -882,11 +912,14 @@ async def build_response(
         cascade_exhausted = pipeline_result["exhausted"]
         report_source = pipeline_result["provider"]
     else:
-        # Offline ETL contract: no provider is contacted. The report is the
-        # deterministic summary, never labelled as LLM output.
-        from lichess_analyzer_mcp.services.ide_fallback import generate_ide_report
+        # Offline ETL contract: no provider is contacted. The report is built
+        # from structured facts, never by regex-parsing the prompt, and is
+        # never labelled as LLM output.
+        from lichess_analyzer_mcp.services.ide_fallback import generate_structured_report
 
-        report, token_log = generate_ide_report(prompt, COACHING_SYSTEM_PROMPT)
+        report, token_log = generate_structured_report(
+            report_data, input_chars=len(prompt) + len(narrative_system)
+        )
         cascade_log = [token_log]
         cascade_exhausted = True
         report_source = "deterministic"
@@ -895,7 +928,7 @@ async def build_response(
     # real LLM gets a chance before the deterministic text is final.
     if use_llm and cascade_exhausted and ctx is not None:
         try:
-            mcp_content, mcp_log = await mcp_sample_fallback(ctx, prompt, COACHING_SYSTEM_PROMPT)
+            mcp_content, mcp_log = await mcp_sample_fallback(ctx, prompt, narrative_system)
             from lichess_analyzer_mcp.services.coaching_base import (
                 _is_valid_coaching_content,
             )
@@ -908,28 +941,21 @@ async def build_response(
             log.warning("MCP sampling fallback failed: %s", e)
             cascade_log.append({"provider": "MCP Sampling", "error": str(e)})
 
-    format_violations = validate_narrative_format(report or "", char_limit)
-    if (
-        use_v2
-        and report
-        and report_source not in ("deterministic", "data_dump", "none", None)
-        and grounding_ready(v2_pack)
-    ):
+    non_llm_sources = ("deterministic", "data_dump", "none", None)
+    report_is_llm = report_source not in non_llm_sources
+    format_violations = validate_narrative_format(report or "", char_limit) if report_is_llm else []
+    if use_v2 and report and report_is_llm and grounding_ready(v2_pack):
         format_violations += validate_specificity(report, v2_pack)
         format_violations += validate_outcome_claim(
             report or "", game_info.get("result", "?"), detected_color
         )
-    if format_violations and report_source not in ("deterministic", "data_dump", "none", None):
+    if format_violations and report_is_llm:
         # Soft-only violations return the first answer immediately; a retry
         # only makes sense for structural/factual errors.
         format_violations_hard = _has_hard_violations(format_violations)
     else:
         format_violations_hard = False
-    if (
-        format_violations
-        and format_violations_hard
-        and report_source not in ("deterministic", "data_dump", "none", None)
-    ):
+    if format_violations and format_violations_hard and report_is_llm:
         # The retry must stay inside the same LLM budget as the first call;
         # otherwise the total exceeds the 28 s bridge timeout (MV3 fetch).
         retry_budget = llm_timeout - (time.perf_counter() - t_llm)
@@ -1115,8 +1141,11 @@ async def build_response(
             "configured_providers": llm_status.get("total_configured", 0),
             "timeout_s": round(llm_timeout, 3),
             "tokens": tokens,
-            "format_valid": not format_violations,
-            "format_violations": format_violations,
+            **(
+                {"format_valid": not format_violations, "format_violations": format_violations}
+                if llm_ok
+                else {}
+            ),
             "narrative_identity": narrative_identity,
             "narrative_vector": narrative_vector_summary,
             "narrative_pipeline": {

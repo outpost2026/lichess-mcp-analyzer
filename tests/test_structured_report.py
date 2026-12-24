@@ -1,0 +1,115 @@
+"""AUD-P1-1/P1-2: deterministic report is built from structured facts, not prompt labels."""
+
+from lichess_analyzer_mcp.services.ide_fallback import (
+    generate_structured_report,
+)
+
+PHASES = {
+    "opening": {"acpl": 84.6, "move_count": 10, "flagged": 6},
+    "middlegame": {"acpl": 689.2, "move_count": 14, "flagged": 6},
+    "endgame": {"acpl": None, "move_count": 0, "flagged": 0},
+}
+
+
+def _flag(
+    *,
+    ply=44,
+    san="hxg6",
+    classification="blunder",
+    cp_loss=9117.0,
+    game_impact="winning_to_winning",
+    mate_missed=3,
+    mate_via="Nf6+",
+    best_move_san="Qxe1#",
+    played_rank=None,
+    phase="middlegame",
+):
+    return {
+        "ply": ply,
+        "san": san,
+        "classification": classification,
+        "cp_loss": cp_loss,
+        "game_impact": game_impact,
+        "mate_missed": mate_missed,
+        "mate_via": mate_via,
+        "best_move_san": best_move_san,
+        "played_rank": played_rank,
+        "phase": phase,
+    }
+
+
+def _data(**overrides):
+    data = {
+        "result": "0-1",
+        "color": "black",
+        "opening": "C20 Center Game",
+        "time_control": "180+2",
+        "acpl": 437.3,
+        "accuracy_warning": "contains_mate_level_outlier",
+        "phase_stats": PHASES,
+        "flags": [_flag()],
+        "clock_text": "ply 1 0:02:00 -> ply 50 0:01:00 (50 měřených plies)",
+    }
+    data.update(overrides)
+    return data
+
+
+def test_structured_report_uses_game_acpl_not_phase_acpl():
+    report, _ = generate_structured_report(_data())
+    assert "Hra 0-1, C20 Center Game, ACPL 437.3." in report
+    # opening ACPL must appear only in the phase line, never in the headline
+    headline = next(line for line in report.splitlines() if line.startswith("Hra "))
+    assert "84.6" not in headline
+
+
+def test_structured_report_with_blunder_never_claims_no_blunder_or_no_errors():
+    report, _ = generate_structured_report(_data())
+    assert "Žádný blunder" not in report
+    assert (
+        "Kritický moment: ply 44 hxg6 9117cp [winning_to_winning, mate missed: 3 via Nf6+]"
+        in report
+    )
+    assert "Blunderů celkem: 1." in report
+    assert "Konkrétní drill nelze odvodit" not in report
+    assert "Fázový drill: middlegame: ACPL 689.2, 6 chyb" in report
+
+
+def test_structured_report_clean_phase_is_not_called_weakest():
+    phases = {
+        "opening": {"acpl": 20.0, "move_count": 10, "flagged": 1},
+        "middlegame": {"acpl": 5.0, "move_count": 12, "flagged": 0},
+    }
+    flags = [_flag(classification="inaccuracy", cp_loss=60.0, mate_missed=None, mate_via=None)]
+    report, _ = generate_structured_report(_data(phase_stats=phases, flags=flags))
+    weak_line = next(line for line in report.splitlines() if line.startswith("- Fázově nejslabší:"))
+    assert "opening: ACPL 20.0, 1 chyb" in weak_line
+    assert "middlegame" not in weak_line.split(" | ")[0]
+    assert "čisté fáze: middlegame" in weak_line
+    assert "- Čisté fáze: middlegame (0 chyb v datech)." in report
+
+
+def test_structured_report_without_flags_is_honest_and_bounded():
+    report, _ = generate_structured_report(
+        _data(flags=[], phase_stats={"opening": {"acpl": 0.0, "move_count": 30, "flagged": 0}})
+    )
+    assert "Hra 0-1, C20 Center Game, ACPL 437.3." in report
+    assert "- Žádný blunder — v naměřených datech nejsou žádné chyby." in report
+    assert "- Žádná slabá fáze — všechny fáze bez chyb." in report
+    assert "Žádné flagované tahy" in report
+    assert len(report) < 1600
+
+
+def test_structured_report_trims_trailing_dots_from_result_and_opening():
+    report, _ = generate_structured_report(_data(result="0-1.", opening="Center Game."))
+    assert "Hra 0-1, Center Game, ACPL 437.3." in report
+    assert ".." not in report
+
+
+def test_structured_report_token_log_is_deterministic_fallback():
+    report, log = generate_structured_report(_data(), input_chars=400)
+    assert log["provider"] == "Deterministic report"
+    assert log["source"] == "deterministic"
+    assert log["fallback"] is True
+    assert log["degraded"] is True
+    assert log["output_chars"] == len(report)
+    assert log["estimated_input_tokens"] == 100

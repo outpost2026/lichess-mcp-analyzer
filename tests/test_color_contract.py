@@ -54,6 +54,19 @@ def test_compact_serializer_does_not_rewrite_unknown_colour():
         )
 
 
+def test_detect_player_color_prefers_cached_pgn_without_network(monkeypatch):
+    pgn = '[White "Alice"]\n[Black "Bob"]\n\n1. e4 e5 *'
+    monkeypatch.setattr(lichess_client, "_load_pgn_cache", lambda gid, clocks=True: pgn)
+
+    def boom(*args, **kwargs):
+        raise AssertionError("cached PGN detection must not touch the network")
+
+    monkeypatch.setattr(lichess_client, "fetch_game_by_id", boom)
+    monkeypatch.setattr(lichess_client, "fetch_game_pgn", boom)
+    assert coaching_base.detect_player_color("gid", "Alice") == "white"
+    assert coaching_base.detect_player_color("gid", "bob") == "black"
+
+
 def test_detect_player_color_returns_none_instead_of_white(monkeypatch):
     monkeypatch.setattr(lichess_client, "fetch_game_by_id", lambda gid: {})
     monkeypatch.setattr(lichess_client, "fetch_game_pgn", lambda gid: "")

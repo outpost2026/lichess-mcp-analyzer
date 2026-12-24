@@ -147,6 +147,222 @@ def _strength_lines(phase_line: str, blunder_count: int | None) -> list[str]:
     return lines
 
 
+_IMPACT_PRIORITY = {
+    "winning_to_losing": 2,
+    "equal_to_losing": 2,
+    "equal_to_mate": 2,
+    "winning_to_mate": 2,
+    "losing_to_mate": 2,
+    "winning_to_equal": 1,
+}
+_ACC_WARNING_TEXT = {
+    "contains_mate_level_outlier": "lineární accuracy může skrývat matový výkyv",
+    "contains_blunder": "skóre zahrnuje blunder, nečti jej jako celkovou kvalitu",
+    "contains_mistake": "skóre zahrnuje mistake, nečti jej jako čistou přesnost",
+}
+
+
+def _trim_dot(value) -> str:
+    text = str(value if value is not None else "").strip()
+    return text.rstrip(".").strip()
+
+
+def _fmt_cp(value) -> str:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return "?"
+    number = float(value)
+    if abs(number - round(number)) < 1e-9:
+        return str(int(round(number)))
+    return f"{number:.1f}"
+
+
+def _fmt_acpl(value) -> str:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return "?"
+    return f"{float(value):.1f}"
+
+
+def _moment_text(flag: dict) -> str:
+    notes = []
+    impact = flag.get("game_impact")
+    if impact:
+        notes.append(str(impact))
+    missed = flag.get("mate_missed")
+    if missed:
+        via = flag.get("mate_via")
+        notes.append(f"mate missed: {missed}" + (f" via {via}" if via else ""))
+    suffix = f" [{', '.join(notes)}]" if notes else ""
+    san = flag.get("san") or "?"
+    return f"ply {flag.get('ply')} {san} {_fmt_cp(flag.get('cp_loss'))}cp{suffix}"
+
+
+def _ranked_moments(flags: list[dict], limit: int = 2) -> list[dict]:
+    def key(flag: dict) -> tuple[int, float]:
+        impact = str(flag.get("game_impact") or "")
+        cp = flag.get("cp_loss")
+        value = float(cp) if isinstance(cp, (int, float)) else 0.0
+        return (-_IMPACT_PRIORITY.get(impact, 0), -value)
+
+    return sorted([f for f in flags if isinstance(f, dict)], key=key)[:limit]
+
+
+def _phase_rows(phase_stats: dict) -> tuple[list[dict], list[str]]:
+    weak: list[dict] = []
+    clean: list[str] = []
+    for phase in ("opening", "middlegame", "endgame"):
+        item = phase_stats.get(phase) if isinstance(phase_stats, dict) else None
+        if not isinstance(item, dict):
+            continue
+        flagged = int(item.get("flagged") or 0)
+        if (item.get("move_count") or 0) <= 0 and flagged == 0 and item.get("acpl") is None:
+            continue
+        if flagged > 0:
+            weak.append({"phase": phase, "acpl": item.get("acpl"), "flagged": flagged})
+        else:
+            clean.append(phase)
+    weak.sort(
+        key=lambda row: (
+            row["acpl"] if isinstance(row["acpl"], (int, float)) else -1.0,
+            row["flagged"],
+        ),
+        reverse=True,
+    )
+    return weak, clean
+
+
+def _phase_text(row: dict) -> str:
+    return f"{row['phase']}: ACPL {_fmt_acpl(row['acpl'])}, {row['flagged']} chyb"
+
+
+def _structured_token_log(content: str, input_chars: int) -> dict:
+    return {
+        "provider": "Deterministic report",
+        "model": "structured-v1",
+        "input_chars": int(input_chars),
+        "output_chars": len(content),
+        "estimated_input_tokens": int(input_chars) // 4,
+        "completion_tokens": len(content) // 4,
+        "total_tokens": int(input_chars) // 4 + len(content) // 4,
+        "cost_usd": 0.0,
+        "error": None,
+        "fallback": True,
+        "source": "deterministic",
+        "degraded": True,
+    }
+
+
+def generate_structured_report(data: dict, *, input_chars: int = 0) -> tuple[str, dict]:
+    """Deterministic report built directly from structured facts, never from prompt regexes.
+
+    `data` keys: result, color, opening, time_control, acpl, accuracy_warning,
+    phase_stats (effective_phase: acpl/move_count/flagged), flags (full flagged
+    move dicts from `_flagged_moves`), clock_text. Every sentence is derived
+    from those fields, so the report can never contradict the JSON payload.
+    """
+    result = _trim_dot(data.get("result")) or "?"
+    opening = _trim_dot(data.get("opening")) or "?"
+    acpl = data.get("acpl")
+    acpl_text = _fmt_acpl(acpl) if isinstance(acpl, (int, float)) else "?"
+    flags = [f for f in (data.get("flags") or []) if isinstance(f, dict)]
+    blunders = [f for f in flags if f.get("classification") == "blunder"]
+    blunder_count = len(blunders)
+    raw_phase_stats = data.get("phase_stats")
+    phase_stats: dict = raw_phase_stats if isinstance(raw_phase_stats, dict) else {}
+    weak, clean = _phase_rows(phase_stats)
+    moments = _ranked_moments(blunders, limit=2)
+
+    lines = [
+        "# Coaching Report (deterministický souhrn)",
+        "",
+        "_Tento report sestavila pipeline deterministicky z dat. Nebyl generován jazykovým modelem — externí poskytovatel nebyl dostupný. Deterministická data níže jsou autoritativní._",
+        "",
+        "## Summary",
+        f"Hra {result}, {opening}, ACPL {acpl_text}.",
+        "",
+        "## Priority Issues (z dat)",
+    ]
+    if blunders:
+        for flag in moments:
+            lines.append(f"- Kritický moment: {_moment_text(flag)}")
+        lines.append(f"- Blunderů celkem: {blunder_count}.")
+    elif flags:
+        lines.append("- Žádný blunder — chyby jsou nepřesnosti/mistakes, viz ACPL per fáze.")
+    else:
+        lines.append("- Žádný blunder — v naměřených datech nejsou žádné chyby.")
+
+    clock = _trim_dot(data.get("clock_text"))
+    if clock:
+        lines.append(f"- Časová data: {clock}")
+    warning = str(data.get("accuracy_warning") or "").strip()
+    if warning and warning.lower() != "none":
+        explanation = _ACC_WARNING_TEXT.get(warning.lower(), "výstraha z dat; výklad neodvozuj")
+        lines.append(f"- Accuracy warning: {warning} — {explanation}.")
+    rank_unknown = sum(1 for flag in flags if not flag.get("played_rank"))
+    if rank_unknown:
+        lines.append(
+            f"- Rank nezměřen: {rank_unknown} z flagů (best znám, pořadí sehraného tahu ne)."
+        )
+    if weak:
+        phase_line = "; ".join(_phase_text(row) for row in weak)
+        if clean:
+            phase_line += f" | čisté fáze: {', '.join(clean)}"
+        lines.append(f"- Fázově nejslabší: {phase_line}")
+    elif clean:
+        lines.append("- Žádná slabá fáze — všechny fáze bez chyb.")
+
+    lines += ["", "## Training Recommendations (deterministické)"]
+    training: list[str] = []
+    for flag in moments:
+        best = flag.get("best_move_san")
+        best_note = f" (lepší {best})" if best else ""
+        training.append(
+            f"- Přehraj {_moment_text(flag)}: porovnej sehraný tah s `best`{best_note}."
+        )
+    if weak:
+        training.append(f"- Fázový drill: {_phase_text(weak[0])} (podle ACPL per fáze).")
+    if not training:
+        training.append("- Konkrétní drill nelze odvodit: žádné flagované tahy.")
+    lines += training
+
+    lines += ["", "## Strengths"]
+    strengths: list[str] = []
+    if clean:
+        strengths.append(f"- Čisté fáze: {', '.join(clean)} (0 chyb v datech).")
+    if blunder_count == 0:
+        if flags:
+            strengths.append(
+                "- Bez blunderů v naměřených datech; zbylé chyby jsou nepřesnosti/mistakes."
+            )
+        else:
+            strengths.append("- Bez blunderů v naměřených datech.")
+    if not strengths:
+        strengths.append(
+            "- Z těchto dat nelze prokázat konkrétní sílu hráče; neuvádíme nepodložené hodnocení."
+        )
+    lines += strengths
+
+    lines += ["", "## Next Session Focus"]
+    if moments:
+        lines.append(f"- {_moment_text(moments[0])}")
+    elif flags:
+        top_mistakes = _ranked_moments(
+            [f for f in flags if f.get("classification") == "mistake"], limit=1
+        )
+        top_flags = top_mistakes or _ranked_moments(flags, limit=1)
+        lines.append(f"- {_moment_text(top_flags[0])}" if top_flags else "- Žádné flagované tahy.")
+    else:
+        lines.append("- Žádné flagované tahy — zopakuj partii s engine kontrolou.")
+
+    lines += [
+        "",
+        "---",
+        "",
+        "_Plná data (flagged moves, engine lines, FEN) jsou ve strukturovaném JSON, ne v tomto textu._",
+    ]
+    content = "\n".join(lines)
+    return content, _structured_token_log(content, input_chars)
+
+
 def generate_ide_report(prompt: str, system_prompt: str = "") -> tuple[str, dict]:
     """Vygeneruj coaching report deterministicky — IDE fallback.
 

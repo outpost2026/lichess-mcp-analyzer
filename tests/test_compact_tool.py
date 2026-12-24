@@ -212,3 +212,165 @@ def test_use_llm_false_does_not_call_providers(monkeypatch):
     )
     assert result["llm"]["reason"] == "llm_disabled"
     assert result["report_meta"]["source"] == "deterministic"
+
+
+def test_offline_deterministic_report_is_structured_and_has_no_format_valid(monkeypatch):
+    _install(monkeypatch)
+    result = asyncio.run(
+        cs.lichess_coaching_single_game(
+            "testgame", color="white", depth=14, output_format="detailed", use_llm=False
+        )
+    )
+    assert "format_valid" not in result["llm"]
+    assert "format_violations" not in result["llm"]
+    report = result["report"]
+    assert "Hra 1-0, Test Opening, ACPL 40.0." in report
+    headline = next(line for line in report.splitlines() if line.startswith("Hra "))
+    assert "60.0" not in headline
+    assert "- Žádný blunder" in report  # only an inaccuracy exists
+    assert "Konkrétní drill nelze odvodit" not in report
+    assert "Fázově nejslabší: opening: ACPL 60.0, 1 chyb" in report
+
+
+def test_mcp_sampling_fallback_receives_active_v2_system_prompt(monkeypatch):
+    _install(monkeypatch)
+    monkeypatch.setenv("NARRATIVE_V2", "1")
+    monkeypatch.setattr(
+        cs,
+        "safe_llm_call",
+        lambda *a, **k: (
+            None,
+            [{"provider": "test", "error": "No API key"}],
+            True,
+            "deterministic",
+        ),
+    )
+    captured = {}
+
+    async def fake_sample(ctx, prompt, system_prompt=""):
+        captured["system"] = system_prompt
+        captured["prompt"] = prompt
+        content = (
+            "## Co se stalo\nHra 1-0.\n\n"
+            "## Klíčový moment\n2. Qh5 byla nepřesnost.\n\n"
+            "## Co se povedlo\nBez dalších chyb.\n\n"
+            "## Do další hry\nKdyž přijde tichý tah, tak zkontroluj hrozby."
+        )
+        return content, {"provider": "MCP Sampling (IDE model)", "model": "test"}
+
+    monkeypatch.setattr(cs, "mcp_sample_fallback", fake_sample)
+    result = asyncio.run(
+        cs.build_response(
+            game_id="testgame",
+            username="",
+            detected_color="white",
+            depth=14,
+            mode="fast",
+            deadline_s=60.0,
+            call_started=__import__("time").perf_counter(),
+            analysis_obj=_analysis(),
+            io_s=0.0,
+            use_llm=True,
+            ctx=object(),
+            output_format="detailed",
+        )
+    )
+    from lichess_analyzer_mcp.services.narrative_v2 import NARRATIVE_SYSTEM_PROMPT_V2
+
+    assert captured["system"] == NARRATIVE_SYSTEM_PROMPT_V2
+    assert captured["prompt"].startswith("Napiš rozbor partie podle pravidel")
+    assert result["llm"]["provider"] == "mcp_sampling"
+    assert result["llm"]["format_valid"] is True
+    assert result["report"].startswith("## Co se stalo")
+
+
+def test_mcp_sampling_fallback_receives_legacy_prompt_when_v2_disabled(monkeypatch):
+    _install(monkeypatch)
+    monkeypatch.delenv("NARRATIVE_V2", raising=False)
+    monkeypatch.setattr(
+        cs,
+        "safe_llm_call",
+        lambda *a, **k: (
+            None,
+            [{"provider": "test", "error": "No API key"}],
+            True,
+            "deterministic",
+        ),
+    )
+    captured = {}
+
+    async def fake_sample(ctx, prompt, system_prompt=""):
+        captured["system"] = system_prompt
+        return "# Coaching Report\n\n" + ("obsah " * 12), {"provider": "MCP Sampling", "model": "t"}
+
+    monkeypatch.setattr(cs, "mcp_sample_fallback", fake_sample)
+    asyncio.run(
+        cs.build_response(
+            game_id="testgame",
+            username="",
+            detected_color="white",
+            depth=14,
+            mode="fast",
+            deadline_s=60.0,
+            call_started=__import__("time").perf_counter(),
+            analysis_obj=_analysis(),
+            io_s=0.0,
+            use_llm=True,
+            ctx=object(),
+            output_format="detailed",
+        )
+    )
+    from lichess_analyzer_mcp.services.llm_client import NARRATIVE_SYSTEM_PROMPT
+
+    assert captured["system"] == NARRATIVE_SYSTEM_PROMPT
+
+
+def test_offline_etl_skips_pv_recovery_and_cache_refresh(monkeypatch):
+    _install(monkeypatch)
+
+    def boom(*args, **kwargs):
+        raise AssertionError("offline ETL must not run PV recovery or refresh cache")
+
+    import lichess_analyzer_mcp.services.game_analyzer as ga
+    import lichess_analyzer_mcp.services.pv_recovery as pv
+
+    monkeypatch.setattr(pv, "recover_missing_pv", boom)
+    monkeypatch.setattr(ga, "refresh_cached_analysis", boom)
+    result = asyncio.run(
+        cs.lichess_coaching_single_game(
+            "testgame", color="white", depth=14, output_format="detailed", use_llm=False
+        )
+    )
+    assert result["status"] == "degraded"
+
+
+def test_offline_etl_never_rewrites_existing_cache_without_change(monkeypatch, tmp_path):
+    _install(monkeypatch)
+    analysis = _analysis()
+
+    calls = []
+    import lichess_analyzer_mcp.services.game_analyzer as ga
+    import lichess_analyzer_mcp.services.pv_recovery as pv
+
+    monkeypatch.setattr(pv, "recover_missing_pv", lambda *a, **k: calls.append("recover") or {})
+    monkeypatch.setattr(ga, "refresh_cached_analysis", lambda *a, **k: calls.append("refresh"))
+    # recover_pv=True explicitly exercises the guard even on the offline path
+    result = asyncio.run(
+        cs.build_response(
+            game_id="testgame",
+            username="",
+            detected_color="white",
+            depth=14,
+            mode="fast",
+            deadline_s=60.0,
+            call_started=__import__("time").perf_counter(),
+            analysis_obj=analysis,
+            io_s=0.0,
+            use_llm=False,
+            ctx=None,
+            output_format="detailed",
+            recover_pv=True,
+        )
+    )
+    assert result["status"] == "degraded"
+    assert calls == ["recover"]  # recovery ran, but nothing recovered -> no cache refresh

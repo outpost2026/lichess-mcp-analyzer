@@ -36,6 +36,28 @@ def detect_player_color(game_id: str, username: str) -> str | None:
     if not username:
         return None
 
+    # 0) A cached clock-aware PGN is local and free. If its headers name the
+    #    user, no API call is needed (read-only/offline runs never hit network).
+    try:
+        import io
+
+        import chess.pgn
+
+        from lichess_analyzer_mcp.services.lichess_client import _load_pgn_cache
+
+        cached_pgn = _load_pgn_cache(game_id, clocks=True)
+        if cached_pgn:
+            game_node = chess.pgn.read_game(io.StringIO(cached_pgn))
+            if game_node is not None:
+                white_name = game_node.headers.get("White", "").lower()
+                black_name = game_node.headers.get("Black", "").lower()
+                if username.lower() == black_name:
+                    return "black"
+                if username.lower() == white_name:
+                    return "white"
+    except Exception:
+        pass
+
     # 1) API metadata (most reliable)
     try:
         from lichess_analyzer_mcp.services.lichess_client import fetch_game_by_id
@@ -278,6 +300,7 @@ def safe_llm_call(
     *,
     provider_name: str | None = None,
     model: str | None = None,
+    deterministic_data: dict | None = None,
 ) -> tuple[str | None, list[dict], bool, str]:
     """LLM call with cascade fallback + token tracking.
 
@@ -375,11 +398,17 @@ def safe_llm_call(
     try:
         from lichess_analyzer_mcp.services.ide_fallback import (
             generate_deterministic_report,
+            generate_structured_report,
             is_ide_available,
         )
 
         if is_ide_available():
-            det_content, det_log = generate_deterministic_report(prompt, active_system)
+            if deterministic_data is not None:
+                det_content, det_log = generate_structured_report(
+                    deterministic_data, input_chars=len(prompt) + len(active_system)
+                )
+            else:
+                det_content, det_log = generate_deterministic_report(prompt, active_system)
             if _is_valid_coaching_content(det_content):
                 cascade_log.append(det_log)
                 # exhausted=True: a real LLM may still be available via MCP sampling
