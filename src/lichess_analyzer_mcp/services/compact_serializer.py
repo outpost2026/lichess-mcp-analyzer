@@ -489,6 +489,22 @@ def _pv(flag: dict) -> list[str]:
     return [san for san in (ranked[0].get("pv") or [])[:3] if san]
 
 
+_PIECE_READ_LEAN_KEYS = ("sq", "pc", "th", "semantic")
+
+
+def _compact_piece_reads(reads: list[dict]) -> list[dict]:
+    """3.0 lean read shape: drop constants/derived/unused fields.
+
+    `pc` is a FEN piece symbol (case = side), `th` is the SAN (target/capture/
+    check), `semantic` separates threat vs recapture vs check. The constant
+    `role=monster`, derived `side`/`kind` and `target`/`victim` stay in
+    detailed/game_full/timeline payloads (2.x compact keeps the full shape).
+    """
+    if SCHEMA_V != "3.0":
+        return reads
+    return [{key: read[key] for key in _PIECE_READ_LEAN_KEYS if key in read} for read in reads]
+
+
 def _clip_report(text: str, limit: int = MAX_REPORT_CHARS) -> str | None:
     """Clip at the last sentence/paragraph boundary inside the limit.
 
@@ -733,7 +749,7 @@ def to_compact_v2(
 
     piece_reads: dict[str, list[dict]] = {}
     for _cp_value, ply_key, reads in sorted(piece_candidates, reverse=True)[:3]:
-        piece_reads[ply_key] = reads
+        piece_reads[ply_key] = _compact_piece_reads(reads)
 
     coverage = {
         "flagged": len(flags),
@@ -1337,6 +1353,24 @@ def validate_compact(data: dict) -> None:
                 if not isinstance(read, dict):
                     _fail(f"$.piece_reads[{key!r}]", "unexpected piece-read shape")
                 keys = set(read)
+                if data.get("v") == "3.0":
+                    if keys != set(_PIECE_READ_LEAN_KEYS):
+                        _fail(f"$.piece_reads[{key!r}]", "unexpected piece-read shape")
+                    if (
+                        not isinstance(read.get("sq"), str)
+                        or not read["sq"]
+                        or not isinstance(read.get("pc"), str)
+                        or len(read["pc"]) != 1
+                        or not isinstance(read.get("th"), str)
+                        or not read["th"]
+                    ):
+                        _fail(f"$.piece_reads[{key!r}]", "sq/pc/th must be non-empty strings")
+                    if read.get("semantic") not in ("threat", "recapture", "check"):
+                        _fail(
+                            f"$.piece_reads[{key!r}]",
+                            "semantic must be threat/recapture/check",
+                        )
+                    continue
                 required = {"sq", "pc", "role", "th"}
                 additive = {"side", "target", "victim", "kind", "semantic"}
                 if not required <= keys or not keys <= required | additive:

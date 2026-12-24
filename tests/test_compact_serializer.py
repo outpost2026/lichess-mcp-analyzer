@@ -591,6 +591,46 @@ def test_piece_reads_are_capped_and_measured():
     assert "34" in out.get("piece_reads", {})
     assert out["piece_reads"]["34"][0]["th"] == "Nxe5"
     assert len(out["piece_reads"]) <= 2
+    # 3.0 lean shape: constant role, derived side/kind and target/victim dropped.
+    reads = out["piece_reads"]["34"]
+    assert reads[0] == {"sq": "f3", "pc": "N", "th": "Nxe5", "semantic": "threat"}
+    assert reads[1] == {"sq": "c6", "pc": "n", "th": "Nxe5", "semantic": "recapture"}
+    assert all(set(read) == {"sq", "pc", "th", "semantic"} for read in reads)
+    bad = json.loads(json.dumps(out))
+    bad["piece_reads"]["34"][0]["role"] = "monster"
+    with pytest.raises(ValueError):
+        validate_compact(bad)
+
+
+def test_piece_reads_legacy_2_9_keeps_full_shape():
+    jsonschema = pytest.importorskip("jsonschema")
+    schema = json.load(
+        open(os.path.join(ROOT, "schemas/single_game_v2_compact_2.9.json"), encoding="utf-8")
+    )
+    full_read = {
+        "sq": "f3",
+        "pc": "N",
+        "role": "monster",
+        "th": "Nxe5",
+        "side": "white",
+        "target": "e5",
+        "victim": "p",
+        "kind": "capture",
+        "semantic": "threat",
+    }
+    legacy = _downgrade_3_0_to_2_9(_compact())
+    legacy["piece_reads"] = {"34": [full_read]}
+    validate_compact(legacy)
+    jsonschema.validate(legacy, schema)
+    # The 3.0 lean shape must not leak into 2.9.
+    lean_legacy = _downgrade_3_0_to_2_9(_compact())
+    lean_legacy["piece_reads"] = {
+        "34": [{"sq": "f3", "pc": "N", "th": "Nxe5", "semantic": "threat"}]
+    }
+    with pytest.raises(ValueError):
+        validate_compact(lean_legacy)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(lean_legacy, schema)
 
 
 def test_mate_in_in_blunder_flag():

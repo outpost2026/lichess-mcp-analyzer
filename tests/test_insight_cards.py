@@ -147,6 +147,18 @@ def test_low_n_is_not_graded():
     assert MIN_FLAG_OBSERVATIONS == 3
 
 
+def test_piece_focus_accepts_lean_3_0_reads_without_role():
+    payload = _compact()
+    payload["decisive_moves"] = []
+    payload["momentum_moves"] = []
+    payload["piece_reads"] = {"51": [{"sq": "d1", "pc": "Q", "th": "Qxg5", "semantic": "threat"}]}
+    insights = build_insight_cards(payload, moves_analyzed=37)
+    piece = next(c for c in insights["cards"] if c["id"] == "piece_focus")
+    assert piece["value"] == "monster"
+    assert piece["note"] == "monster"
+    assert piece["example"] == {"ply": 51, "move": "Qxg5", "cp": None, "scope": "exact"}
+
+
 def test_zero_decisive_is_a_strength_and_piece_keys_are_parsed():
     payload = _compact()
     payload["decisive_moves"] = []

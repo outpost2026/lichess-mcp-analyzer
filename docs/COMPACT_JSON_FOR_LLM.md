@@ -9,9 +9,9 @@ It is the **default** output. Schema 1.2 (detailed) is opt-in via
 
 Measured size on the 160 perspective rows from the 157-file corpus (2026-12-24,
 current 3.0 serializer replayed over the stored detailed payloads): average
-**3,955 chars**, median 3,803, p95 7,942, max 11,217; 58/160 rows exceed 4,500
-chars and 22/160 exceed 6,000. The detailed payload averages 16,111 chars
-(4.07x compact). The historical 1.2-4.5 kB figure is a target for the primary
+**3,725 chars**, median 3,472, p95 7,565, max 10,916; 51/160 rows exceed 4,500
+chars and 17/160 exceed 6,000. The detailed payload averages 16,111 chars
+(4.33x compact). The historical 1.2-4.5 kB figure is a target for the primary
 regression, not a runtime ceiling enforced by the serializer (the 2,750-char
 unit test only uses a small synthetic fixture). Size trimming continues as a
 separate follow-up; treat the published JSON as the source of truth.
@@ -52,7 +52,7 @@ artifact.
 | `flags[].bcp` / `eval_after_mover_cp` | the D12 anchor and post-move eval, both **mover POV**; `cp == bcp - eval_after_mover_cp` whenever both are present. `bcp` is mandatory but nullable; `eval_after_mover_cp` appears only inside the FIX-015 window and only when the arithmetic holds |
 | `flags[].eval_before_mover_cp` / `eval_before` / `eval_after` | **removed** (non-anchor before-eval in 2.6, aliases in 2.5); raw values remain in detailed 1.2 |
 | `flags[].alts` | 2.7: one rank-2 SAN alternative for flags whose played rank >= 4, from the same engine search. Not the opponent's actual reply |
-| `piece_reads` | 2.9: ply -> forcing piece facts from the measured PV (`sq`, `pc`, `role=monster`, `th`, plus `side`, `target`, `victim`, `kind`, `semantic`). Compact serializes up to the 3 highest-`cp` eligible flags per game (`cp > 100`); each flag may carry up to 2 reads. A read is never an inferred threat. PV starts at `fen_before` (before the played move) and is applied sequentially. `sq` and `target` are coordinates in the PV branch at the moment that SAN is played, after preceding PV moves have been pushed; they are not guaranteed to describe the static `fen_before` board. The report board currently displays `fen_before`, so render a PV-state replay or label the branch coordinates before drawing them on that board. |
+| `piece_reads` | 2.7/2.9 full shape: ply -> forcing piece facts from the measured PV (`sq`, `pc`, `role=monster`, `th`, plus `side`, `target`, `victim`, `kind`, `semantic`). 3.0 lean shape: `{sq, pc, th, semantic}` only - `pc` is a FEN piece symbol (uppercase White, lowercase Black), `th` is the forcing SAN (carries target/capture/check), `semantic` separates threat/recapture/check. The constant `role=monster`, derived `side`/`kind` and `target`/`victim` stay in detailed/game_full/timeline payloads. Compact serializes up to the 3 highest-`cp` eligible flags per game (`cp > 100`); each flag may carry up to 2 reads. A read is never an inferred threat. PV starts at `fen_before` (before the played move) and is applied sequentially. `sq` is a coordinate in the PV branch at the moment that SAN is played, after preceding PV moves have been pushed; it is not guaranteed to describe the static `fen_before` board. The report board currently displays `fen_before`, so render a PV-state replay or label the branch coordinates before drawing them on that board. |
 | `flags[].mate_in` | blunder only: forced mate in N moves from the best line (FIX-027); positive = for the player, negative = against |
 | `flags[].game_impact` | **mandatory** since 2.2: did the game change, from the mover's POV. 9 sign transitions (`winning_to_winning` … `losing_to_losing`) with a ±100 cp dead zone, plus 3 mate transitions (`*_to_mate`). `null` = evals not measured. A 9000 cp loss with `winning_to_winning` is a missed conversion, not a catastrophe (D29) |
 | `flags[].mate_missed` / `mate_via` | the best line mates for the mover in N moves and the played move does not; `mate_via` is the mating SAN. Present together, omitted otherwise. This is why `cp_loss` can be ~9000 while `game_impact` stays `winning_to_winning` (D31) |

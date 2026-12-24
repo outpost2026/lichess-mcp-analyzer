@@ -8,6 +8,25 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [COMPACT-CALIBRATION-2] - 2026-12-24
+
+Lean `piece_reads` v compact 3.0: jen `{sq, pc, th, semantic}` (10.3 % -> 4.7 % objemu).
+
+- `to_compact_v2` / `_compact_piece_reads` (3.0): zahazuje konstantní `role="monster"`, odvozené
+  `side` (z case `pc`) a `kind` (ze SAN `th`), dále `target` a `victim` (zůstávají v
+  detailed/game_full/timeline); 2.x plný tvar zůstává. `pc` = FEN symbol (velká = bílý,
+  malá = černý), `th` = SAN, `semantic` = threat/recapture/check.
+- `schemas/single_game_v2_compact_3.0.json` + `validate_compact`: 3.0 vyžaduje přesně
+  `{sq, pc, th, semantic}`; 2.9 full tvar (`role`, `side`, `target`, `victim`, `kind`,
+  `semantic`) beze změny.
+- `insight_cards._piece_read_role`: kompatibilní čtení role (starý `role`, 3.0 fallback
+  `monster`) - karta `piece_focus` funguje bez role.
+- Testy: `test_compact_serializer.py` (+1 test, +lean asertace), `test_insight_cards.py`
+  (+1), `test_narrative_vector.py` (+1) -> **805 passed / 18 deselected**.
+- Korpus 160 řádků: avg 3,954.8 -> 3,724.8 znaků (-230.0, -5.8 %), median 3,803 -> 3,472,
+  p95 7,942 -> 7,565, max 11,217 -> 10,916, >4500 58 -> 51, >6000 22 -> 17.
+- `docs/COMPACT_JSON_FOR_LLM.md`: version-scoped popis `piece_reads` + aktualizovaný budget.
+
 ## [COMPACT-CALIBRATION] - 2026-12-24
 
 SNR kalibrace compact 3.0: `patterns_meta` bez konstant a s krátkými důvody.

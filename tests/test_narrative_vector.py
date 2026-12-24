@@ -293,6 +293,19 @@ def test_piece_read_and_missed_opportunity_keep_provenance():
     assert "Soupeřovy chyby, které hráč nevyužil:" in rendered
 
 
+def test_lean_3_0_piece_read_still_yields_threat_fact():
+    meta = dict(
+        META,
+        pattern_coverage={"flagged": 3, "matched": 1},
+        piece_reads={"45": [{"sq": "b7", "pc": "q", "th": "Qxb7", "semantic": "threat"}]},
+    )
+    vector = build_narrative_vector_v2(meta, MOVES)
+    facts = _by_id(vector)
+    assert facts["piece_read.45.threat"]["value"] == "Qxb7"
+    assert facts["piece_read.45.threat"]["source"].startswith("piece_reads[ply=45]")
+    assert facts["piece_read.45.square"]["value"] == "b7"
+
+
 def test_pattern_cs_covers_every_baseline_detector_pattern():
     from lichess_analyzer_mcp.services.narrative_v2 import PATTERN_CS
     from lichess_analyzer_mcp.services.pattern_detector import PatternLibrary

@@ -53,6 +53,18 @@ def _ply_key(value: Any) -> int | None:
     return None
 
 
+def _piece_read_role(read: Any) -> str | None:
+    """Role label of a piece read; 3.0 drops the constant role=monster alias."""
+    if not isinstance(read, dict):
+        return None
+    role = read.get("role")
+    if isinstance(role, str):
+        return role
+    if isinstance(read.get("th"), str) or isinstance(read.get("semantic"), str):
+        return "monster"
+    return None
+
+
 def _example(flag: dict[str, Any] | None) -> dict[str, Any]:
     """Drill-down payload from a compact flag. Never fabricates a move."""
     if not isinstance(flag, dict):
@@ -228,13 +240,14 @@ def build_insight_cards(
         for reads in piece_reads.values():
             if isinstance(reads, list):
                 for read in reads:
-                    if isinstance(read, dict) and isinstance(read.get("role"), str):
-                        roles.append(read["role"])
+                    role = _piece_read_role(read)
+                    if role is not None:
+                        roles.append(role)
         first_reads = piece_reads.get(str(plies[0])) if plies else None
         first_role = None
         threat = None
         if isinstance(first_reads, list) and first_reads and isinstance(first_reads[0], dict):
-            first_role = first_reads[0].get("role")
+            first_role = _piece_read_role(first_reads[0])
             threat = first_reads[0].get("th")
         cards.append(
             {
