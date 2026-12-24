@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://lichess-analyzer-mcp/schemas/single_game_v2_compact_3.0.json",
   "title": "single_game_v2_compact_3.0",
-  "description": "Compact single-game output for LLM self-coaching, schema 3.0. Additive over 2.9: summary.moves_analyzed publishes the measured move denominator (integer or null), and summary.phases[phase] is [acpl, flagged_count, move_count] so phase ACPL has its real sample size; insight cards can be reproduced from compact alone. The constant precision placeholder was removed (no calibrated precision exists; declared absent). Null is never a guessed number.",
+  "description": "Compact single-game output for LLM self-coaching, schema 3.0. Additive over 2.9: summary.moves_analyzed publishes the measured move denominator (integer or null), and summary.phases[phase] is [acpl, flagged_count, move_count] so phase ACPL has its real sample size; insight cards can be reproduced from compact alone. SNR removals: constant precision placeholder, duplicate top-level unclassified feed (each flag keeps pstatus/why), derived rank_unknown entries in pv_played_unavailable (rank:null says it), and constant confidence_dims kinds/support_basis. Null is never a guessed number.",
   "type": "object",
   "required": [
     "v",
@@ -502,32 +502,17 @@
     },
     "confidence_dims": {
       "type": "object",
-      "description": "P0-4/2.3: mandatory. Names which confidence dimension is published so an LLM never reads an ordinal detector weight as a probability.",
+      "description": "3.0 slim: published_kind + behavioral_confidence=null still prevent reading pattern conf as a probability; behavioral_confidence_reason stays explicit. kinds/support_basis were constant prose and are omitted in 3.0.",
       "required": [
-        "kinds",
         "published_kind",
-        "support_basis",
         "behavioral_confidence",
         "behavioral_confidence_reason",
         "n_patterns"
       ],
       "additionalProperties": false,
       "properties": {
-        "kinds": {
-          "type": "array",
-          "items": {
-            "enum": [
-              "detection_strength",
-              "evidence_support",
-              "behavioral_confidence"
-            ]
-          }
-        },
         "published_kind": {
           "const": "detection_strength"
-        },
-        "support_basis": {
-          "const": "flagged_moves_in_game"
         },
         "behavioral_confidence": {
           "const": null
@@ -645,48 +630,6 @@
               ],
               "description": "Recapture is a reply, not a threat to the player."
             }
-          }
-        }
-      }
-    },
-    "unclassified": {
-      "type": "array",
-      "description": "P0-7 discovery feed: critical moments no pattern explains, ordered by ply. Omitted when empty; when present it lists exactly the flags with pstatus=unclassified.",
-      "items": {
-        "type": "object",
-        "required": [
-          "ply",
-          "class",
-          "cp",
-          "why"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "ply": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "class": {
-            "enum": [
-              "blunder",
-              "mistake",
-              "inaccuracy"
-            ]
-          },
-          "cp": {
-            "type": "number"
-          },
-          "why": {
-            "enum": [
-              "evidence_gap",
-              "quiet_positional",
-              "quiet_blunder",
-              "check_escape",
-              "forcing_move_unexplained",
-              "capture_unexplained",
-              "mechanism_not_identified",
-              "not_classified"
-            ]
           }
         }
       }

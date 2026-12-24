@@ -308,6 +308,15 @@ def _downgrade_3_0_to_2_9(payload: dict) -> dict:
         "endgame": None,
         "basis": "not_calibrated",
     }
+    n = probe["confidence_dims"]["n_patterns"]
+    probe["confidence_dims"] = {
+        "kinds": ["detection_strength", "evidence_support", "behavioral_confidence"],
+        "published_kind": "detection_strength",
+        "support_basis": "flagged_moves_in_game",
+        "behavioral_confidence": None,
+        "behavioral_confidence_reason": "not_calibrated",
+        "n_patterns": n,
+    }
     return probe
 
 
@@ -557,7 +566,10 @@ def test_summary_src_and_rank_unknown():
     out = to_compact_v2(full, game_meta=GAME_META)
     validate_compact(out)
     assert out["summary"]["src"] == "d14n150k_h64_live"
-    assert out["pv_played_unavailable"]["34"] == "rank_unknown"
+    # 3.0: rank=null already states the unmeasured rank; no duplicate map entry.
+    assert out["flags"][0]["rank"] is None
+    assert "34" not in (out.get("pv_played_unavailable") or {})
+    assert "rank_unknown" not in (out.get("pv_played_unavailable") or {}).values()
 
 
 def test_piece_reads_are_capped_and_measured():
@@ -796,11 +808,13 @@ def test_validator_rejects_broken_shape():
 
 def test_unclassified_feed_lists_exactly_the_unclassified_flags():
     out = _compact()
-    assert out["unclassified"] == [
-        {"ply": 34, "class": "inaccuracy", "cp": 84, "why": "quiet_positional"},
-        {"ply": 46, "class": "inaccuracy", "cp": 66, "why": "quiet_positional"},
-        {"ply": 68, "class": "inaccuracy", "cp": 120, "why": "quiet_positional"},
-    ]
+    # 3.0: top-level discovery feed removed; every flag carries pstatus/why.
+    assert "unclassified" not in out
+    by_ply = {flag["ply"]: flag for flag in out["flags"]}
+    assert by_ply[34]["pstatus"] == "unclassified"
+    assert by_ply[34]["why"] == "quiet_positional"
+    assert by_ply[40]["pstatus"] == "matched"
+    assert "why" not in by_ply[40]
     assert out["patterns_meta"]["coverage"] == {"flagged": 4, "matched": 1, "unclassified": 3}
 
 
@@ -815,7 +829,9 @@ def test_empty_patterns_still_has_a_reason_and_full_coverage():
     assert out["patterns"] == []
     assert out["patterns_meta"]["reason"]
     assert out["patterns_meta"]["coverage"] == {"flagged": 4, "matched": 0, "unclassified": 4}
-    assert len(out["unclassified"]) == 4
+    assert "unclassified" not in out
+    assert all(flag["pstatus"] == "unclassified" for flag in out["flags"])
+    assert all(flag["why"] == "quiet_positional" for flag in out["flags"])
 
 
 def test_legacy_payload_without_pstatus_is_explicitly_not_classified():

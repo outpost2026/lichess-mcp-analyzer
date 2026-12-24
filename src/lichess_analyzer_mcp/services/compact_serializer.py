@@ -460,6 +460,21 @@ def _momentum_moves(flags: list[dict]) -> list[dict]:
     return out
 
 
+_CONFIDENCE_DIMS_3 = (
+    "published_kind",
+    "behavioral_confidence",
+    "behavioral_confidence_reason",
+    "n_patterns",
+)
+
+
+def _compact_confidence_dims(n_patterns: int) -> dict:
+    block = dimensions_block(n_patterns)
+    if SCHEMA_V in ("2.8", "2.9"):
+        return block
+    return {key: block[key] for key in _CONFIDENCE_DIMS_3}
+
+
 def _precision_block() -> dict:
     """2.8: honest placeholder. No labeled outcome data => no invented number."""
     return {"opening": None, "middlegame": None, "endgame": None, "basis": "not_calibrated"}
@@ -682,7 +697,10 @@ def to_compact_v2(
         rank = raw.get("played_rank")
         if rank in (None, 0, ""):
             # 2.7/§4.9: engine never measured a rank (timeout / legacy cache).
-            played_unavailable[ply_key] = "rank_unknown"
+            # 3.0: `flags[].rank = null` already says this; do not repeat the
+            # same fact as a pv_played_unavailable map entry.
+            if SCHEMA_V != "3.0":
+                played_unavailable[ply_key] = "rank_unknown"
         elif continuation:
             played_pv[ply_key] = continuation[:3]
         elif played_reason and flag["class"] in ("blunder", "mistake"):
@@ -722,8 +740,10 @@ def to_compact_v2(
         "flags": flags,
         "patterns": patterns,
         "patterns_meta": _patterns_meta(full, coverage),
-        # P0-4/2.3: one explanation for all three confidence dimensions.
-        "confidence_dims": dimensions_block(len(patterns)),
+        # P0-4/2.3: one explanation for the confidence dimensions. 3.0 drops
+        # the constant `kinds`/`support_basis` prose (published_kind + null
+        # behavioral_confidence still prevent reading conf as a probability).
+        "confidence_dims": _compact_confidence_dims(len(patterns)),
         # 2.4: same shared decomposition as the detailed payload; no second
         # implementation of the degraded/offline distinction.
         "pipeline": pipeline_block(
@@ -749,7 +769,8 @@ def to_compact_v2(
 
     # P0-7: the discovery feed — critical moments no pattern explains. Omitted
     # when empty (R8: no null noise), never omitted when non-empty.
-    if unclassified:
+    # 3.0: each flag already carries pstatus + why; do not duplicate the subset.
+    if unclassified and SCHEMA_V != "3.0":
         compact["unclassified"] = unclassified
 
     if pv:
@@ -874,8 +895,9 @@ def validate_compact(data: dict) -> None:
         "piece_reads",
         "report",
         "llm",
-        "unclassified",
     }
+    if data["v"] != "3.0":
+        optional_top.add("unclassified")
     if data["v"] in ("2.8", "2.9"):
         optional_top.add("precision")
     if data["v"] in _V28_PLUS:
@@ -1142,10 +1164,14 @@ def validate_compact(data: dict) -> None:
                     _fail(f"{path}.game_impact", "momentum_moves must stay winning_to_winning")
 
     dims = data["confidence_dims"]
-    _check_keys(dims, _REQUIRED_CONFIDENCE_DIMS, _REQUIRED_CONFIDENCE_DIMS, "$.confidence_dims")
+    if data["v"] == "3.0":
+        required_dims = set(_CONFIDENCE_DIMS_3)
+    else:
+        required_dims = _REQUIRED_CONFIDENCE_DIMS
+    _check_keys(dims, required_dims, required_dims, "$.confidence_dims")
     if dims["published_kind"] != CONFIDENCE_KIND_DETECTION:
         _fail("$.confidence_dims.published_kind", f"must be {CONFIDENCE_KIND_DETECTION!r}")
-    if dims["support_basis"] != SUPPORT_BASIS_SINGLE_GAME:
+    if data["v"] != "3.0" and dims["support_basis"] != SUPPORT_BASIS_SINGLE_GAME:
         _fail("$.confidence_dims.support_basis", f"must be {SUPPORT_BASIS_SINGLE_GAME!r}")
     if dims["behavioral_confidence"] is not None:
         _fail("$.confidence_dims.behavioral_confidence", "must be null until calibration exists")
