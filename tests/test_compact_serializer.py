@@ -1,5 +1,6 @@
 """Schema 2.5 compact serializer - unit tests (no engine, no network)."""
 
+import copy
 import json
 import os
 
@@ -281,6 +282,45 @@ def test_output_validates_against_json_schema_file():
         open(os.path.join(ROOT, "schemas/single_game_v2_compact_2.9.json"), encoding="utf-8")
     )
     jsonschema.validate(_compact(), schema)
+
+
+def test_validator_2_9_requires_pattern_short_fields_like_schema():
+    """AUD-P2-1: runtime validator must match JSON Schema 2.9 for pattern keys."""
+    jsonschema = pytest.importorskip("jsonschema")
+    schema = json.load(
+        open(os.path.join(ROOT, "schemas/single_game_v2_compact_2.9.json"), encoding="utf-8")
+    )
+    base = _compact()
+    assert base["patterns"], "fixture must contain a pattern"
+    for key in ("nm", "mit", "pv_coverage"):
+        probe = copy.deepcopy(base)
+        probe["patterns"][0].pop(key)
+        with pytest.raises(ValueError):
+            validate_compact(probe)
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate(probe, schema)
+
+
+def test_validator_2_8_rejects_2_9_only_momentum_moves():
+    probe = copy.deepcopy(_compact())
+    probe["v"] = "2.8"
+    with pytest.raises(ValueError):
+        validate_compact(probe)
+
+
+def test_validator_2_6_keeps_legacy_pattern_without_short_fields():
+    probe = copy.deepcopy(_compact())
+    probe["v"] = "2.6"
+    probe.pop("precision", None)
+    probe.pop("decisive_moves", None)
+    probe.pop("momentum_moves", None)
+    probe["summary"].pop("src", None)
+    probe["phase_method"] = "ply_segment"
+    for pattern in probe["patterns"]:
+        for key in ("nm", "mit", "pv_coverage"):
+            pattern.pop(key, None)
+    # 2.6 reads a pattern without the 2.6+ short fields; no crash, no 2.9 leakage
+    validate_compact(probe)
 
 
 def test_metadata_and_summary():

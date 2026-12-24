@@ -840,27 +840,23 @@ def validate_compact(data: dict) -> None:
     """
     if not isinstance(data, dict):
         _fail("$", "must be an object")
-    _check_keys(
-        data,
-        _REQUIRED_TOP,
-        _REQUIRED_TOP
-        | {
-            "pv",
-            "pv_unavailable",
-            "pv_played",
-            "pv_played_unavailable",
-            "clusters",
-            "fen_before",
-            "piece_reads",
-            "report",
-            "llm",
-            "unclassified",
-            "precision",
-            "decisive_moves",
-            "momentum_moves",
-        },
-        "$",
-    )
+    optional_top = {
+        "pv",
+        "pv_unavailable",
+        "pv_played",
+        "pv_played_unavailable",
+        "clusters",
+        "fen_before",
+        "piece_reads",
+        "report",
+        "llm",
+        "unclassified",
+    }
+    if data["v"] in ("2.8", "2.9"):
+        optional_top |= {"precision", "decisive_moves"}
+    if data["v"] == "2.9":
+        optional_top.add("momentum_moves")
+    _check_keys(data, _REQUIRED_TOP, _REQUIRED_TOP | optional_top, "$")
     if data["v"] in ("2.8", "2.9"):
         for key in ("precision", "decisive_moves"):
             if key not in data:
@@ -1021,11 +1017,12 @@ def validate_compact(data: dict) -> None:
             if "patterns" not in flag:
                 _fail(f"{path}.patterns", "must be present when pstatus is matched")
 
-    if data["v"] == "2.8":
+    if data["v"] in ("2.8", "2.9"):
         required_pattern = _REQUIRED_PATTERN
     elif data["v"] == "2.7":
         required_pattern = _REQUIRED_PATTERN - {"pv_coverage"}
     else:
+        # 2.6 and older payloads may predate short names and pv coverage.
         required_pattern = _REQUIRED_PATTERN - {"nm", "mit", "pv_coverage"}
     for idx, pattern in enumerate(data["patterns"]):
         path = f"$.patterns[{idx}]"
