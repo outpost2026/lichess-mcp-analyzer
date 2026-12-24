@@ -249,3 +249,96 @@ def test_pinned_provider_is_exposed_and_limits_cascade(monkeypatch):
     coaching_base.safe_llm_call("prompt", timeout_s=10.0)
     assert seen == ["Groq"]
     assert llm_client.get_llm_status()["pinned_provider"] == "groq"
+
+
+class _StatusResponse(_Response):
+    def __init__(self, data, status_code=200):
+        super().__init__(data)
+        self.status_code = status_code
+
+
+def _fake_cfg():
+    return {
+        "name": "FakeProvider",
+        "api_key_var": "NO_SUCH_KEY",
+        "model_var": "FAKE_MODEL",
+        "default_model": "fake-model",
+        "base_url": "https://example.invalid/v1",
+    }
+
+
+def test_5xx_retries_once_with_short_backoff(monkeypatch):
+    calls = []
+    responses = [
+        _StatusResponse({}, 503),
+        _Response({"choices": [{"message": {"content": "A" * 120}}]}),
+    ]
+
+    def fake_post(url, headers, json, timeout):
+        calls.append(timeout)
+        return responses[len(calls) - 1]
+
+    monkeypatch.setattr("httpx.post", fake_post)
+    monkeypatch.setattr(llm_client, "LLM_RETRY_BACKOFF_S", 0.0)
+    monkeypatch.setenv("NO_SUCH_KEY", "test-key")
+    content, log = llm_client._call_llm("system", "user", _fake_cfg(), timeout_s=5.0)
+    assert content == "A" * 120
+    assert len(calls) == 2
+    assert log["attempts"] == 2
+    assert log["retry_statuses"] == [503]
+    assert log["error"] is None
+    assert log["latency_s"] >= 0.0
+
+
+def test_5xx_persistent_fails_after_retry(monkeypatch):
+    calls = []
+
+    def fake_post(url, headers, json, timeout):
+        calls.append(1)
+        return _StatusResponse({}, 503)
+
+    monkeypatch.setattr("httpx.post", fake_post)
+    monkeypatch.setattr(llm_client, "LLM_RETRY_BACKOFF_S", 0.0)
+    monkeypatch.setenv("NO_SUCH_KEY", "test-key")
+    content, log = llm_client._call_llm("system", "user", _fake_cfg(), timeout_s=5.0)
+    assert content is None
+    assert len(calls) == 2
+    assert log["http_status"] == 503
+    assert log["error"] == "Server error (503) — FakeProvider"
+
+
+def test_finish_reason_length_is_rejected_as_truncated(monkeypatch):
+    def fake_post(url, headers, json, timeout):
+        return _Response(
+            {
+                "choices": [
+                    {
+                        "message": {"content": "## Co se stalo\nHra 1-0. Pokra"},
+                        "finish_reason": "length",
+                    }
+                ]
+            }
+        )
+
+    monkeypatch.setattr("httpx.post", fake_post)
+    monkeypatch.setenv("NO_SUCH_KEY", "test-key")
+    content, log = llm_client._call_llm("system", "user", _fake_cfg(), timeout_s=5.0)
+    assert content is None
+    assert log["finish_reason"] == "length"
+    assert log["truncated"] is True
+    assert "truncated" in log["error"].lower()
+
+
+def test_latency_summary_p50_p95():
+    values = [
+        {"latency_s": 0.4},
+        {"latency_s": 1.2},
+        {"latency_s": 2.0},
+        {"latency_s": 3.6},
+        {},
+        {"latency_s": True},
+        {"latency_s": None},
+    ]
+    summary = llm_client.latency_summary(values)
+    assert summary == {"n": 4, "p50": 1.2, "p95": 3.6, "max": 3.6}
+    assert llm_client.latency_summary([]) == {"n": 0, "p50": None, "p95": None, "max": None}

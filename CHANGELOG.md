@@ -8,6 +8,18 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [LLM-RETRY] - 2026-12-24
+
+N4: latence v token logu, krátký 5xx retry/backoff a explicitní odmítnutí `finish_reason=length`.
+
+- `llm_client._call_llm`: `latency_s` v každém token logu (i chybovém), `attempts`, `retry_statuses`;
+  transientní 5xx jednou retry s `LLM_RETRY_BACKOFF_S` (default 0.5 s, jen pokud zbývá čas v timeoutu;
+  4xx se neretryuje), persistentní 5xx = `Server error (5xx)`.
+- `finish_reason` se ukládá; `length`/`max_tokens` = `truncated=True`, obsah se odmítne (žádný partial
+  report jako úspěch); `latency_summary(entries)` počítá n/50/95/max.
+- Testy `test_llm_pipeline_fix.py` (+4) -> **801 passed / 18 deselected**; live OpenRouter smoke
+  `ApJRRIFW`: `finish_reason=stop`, `attempts=1`, `latency_s=10.535`, `format_valid=true`.
+
 ## [NARRATIVE-OPPONENT] - 2026-12-24
 
 N2: soupeřovy tahy a nevyužité příležitosti ve V2 fact packu bez nových engine callů.

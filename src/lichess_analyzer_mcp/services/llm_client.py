@@ -12,7 +12,9 @@ falls back to the deterministic report (no keyless provider).
 Token usage is tracked per call.
 """
 
+import math
 import os
+import time
 import uuid
 from typing import Any, Optional
 
@@ -98,6 +100,29 @@ PINNED_PROVIDER = _resolve_pinned_provider()
 LLM_MAX_TOKENS = int(os.environ.get("LLM_MAX_TOKENS", "5000"))
 LLM_TEMPERATURE = float(os.environ.get("LLM_TEMPERATURE", "0.0"))
 LLM_TIMEOUT = float(os.environ.get("LLM_TIMEOUT", "60.0"))
+# N4: one short retry on 5xx (within the same call timeout) and explicit
+# finish_reason=length rejection. Both configurable for tests / operators.
+LLM_RETRY_5XX = int(os.environ.get("LLM_RETRY_5XX", "1"))
+LLM_RETRY_BACKOFF_S = float(os.environ.get("LLM_RETRY_BACKOFF_S", "0.5"))
+
+
+def latency_summary(entries: list[dict]) -> dict[str, Any]:
+    """p50/p95/max latency over token-log entries that carry `latency_s`."""
+    values = sorted(
+        float(entry["latency_s"])
+        for entry in entries
+        if isinstance(entry, dict)
+        and isinstance(entry.get("latency_s"), (int, float))
+        and not isinstance(entry.get("latency_s"), bool)
+    )
+    if not values:
+        return {"n": 0, "p50": None, "p95": None, "max": None}
+
+    def pct(p: float) -> float:
+        index = max(0, min(len(values) - 1, math.ceil(p * len(values)) - 1))
+        return round(values[index], 3)
+
+    return {"n": len(values), "p50": pct(0.5), "p95": pct(0.95), "max": round(values[-1], 3)}
 
 
 def list_available_providers() -> list[dict]:
@@ -186,7 +211,9 @@ def _call_llm(
         "model": model,
         "input_chars": len(user_prompt) + len(system_prompt),
         "error": None,
+        "latency_s": 0.0,
     }
+    started = time.perf_counter()
 
     if not api_key:
         token_log["error"] = "No API key configured"
@@ -214,13 +241,26 @@ def _call_llm(
     token_log["estimated_input_tokens"] = estimated_input_tokens
 
     try:
-        resp = httpx.post(
-            f"{base_url}/chat/completions",
-            headers=headers,
-            json=payload,
-            timeout=effective_timeout,
-        )
-        token_log["http_status"] = resp.status_code
+        attempt = 0
+        while True:
+            attempt += 1
+            token_log["attempts"] = attempt
+            resp = httpx.post(
+                f"{base_url}/chat/completions",
+                headers=headers,
+                json=payload,
+                timeout=effective_timeout,
+            )
+            token_log["http_status"] = resp.status_code
+            # N4: one short backoff/retry for transient 5xx; never retry 4xx.
+            if resp.status_code >= 500 and attempt <= LLM_RETRY_5XX:
+                remaining = effective_timeout - (time.perf_counter() - started)
+                if LLM_RETRY_BACKOFF_S + 1.0 <= remaining:
+                    token_log.setdefault("retry_statuses", []).append(resp.status_code)
+                    if LLM_RETRY_BACKOFF_S > 0:
+                        time.sleep(LLM_RETRY_BACKOFF_S)
+                    continue
+            break
 
         if resp.status_code == 401:
             token_log["error"] = f"Unauthorized (401) — check API key for {provider_name}"
@@ -230,6 +270,9 @@ def _call_llm(
             return None, token_log
         if resp.status_code == 429:
             token_log["error"] = f"Rate limited (429) — {provider_name} quota exceeded"
+            return None, token_log
+        if resp.status_code >= 500:
+            token_log["error"] = f"Server error ({resp.status_code}) — {provider_name}"
             return None, token_log
 
         resp.raise_for_status()
@@ -257,8 +300,13 @@ def _call_llm(
             token_log["provider_route"] = provider_route
 
         content = None
+        finish_reason = None
         if "choices" in data and len(data["choices"]) > 0:
-            msg = data["choices"][0]["message"]
+            choice = data["choices"][0]
+            finish_reason = choice.get("finish_reason")
+            if finish_reason is not None:
+                token_log["finish_reason"] = finish_reason
+            msg = choice["message"]
             # Never use 'reasoning' as report content (chain-of-thought leak).
             content = msg.get("content")
             if not (content and content.strip()) and token_log.get("reasoning_tokens"):
@@ -268,6 +316,13 @@ def _call_llm(
             content = data["content"][0]["text"]
         else:
             content = str(data)
+
+        # N4: a length-truncated answer is never a valid coaching report; reject
+        # it explicitly instead of letting a partial text look like success.
+        if finish_reason in ("length", "max_tokens"):
+            token_log["truncated"] = True
+            token_log["error"] = "Output truncated (finish_reason=length)"
+            return None, token_log
 
         if content and content.strip():
             token_log["output_chars"] = len(content)
@@ -295,6 +350,8 @@ def _call_llm(
     except Exception as e:
         token_log["error"] = f"{type(e).__name__}: {e}"
         return None, token_log
+    finally:
+        token_log["latency_s"] = round(time.perf_counter() - started, 3)
 
 
 # ── Coaching prompt ────────────────────────────────────────────────────────

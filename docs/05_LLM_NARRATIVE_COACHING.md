@@ -102,7 +102,7 @@ services/coaching_base.safe_llm_call -> services/llm_client.py
 | P2 | Sémantická validace (N3) | Deterministický claim audit existuje, ale fázovou záměnu, kauzalitu a „engine worship“ zachytí jen lidská/LLM rubrika. Zvážit atomický support audit pro vybraná tvrzení. |
 | P3 | Další růst SNR | Další hodnota není v dalším opisování čísel; potřebuje deterministická fakta o klíčové pozici (co hrozilo, co nejlepší tah řeší, dostupná braní/šachy) nebo řízeně označenou obecnou šachovou zásadu. |
 | P4 | Editor model u deep | Změřit GLM→Haiku (aktuální nastavení uživatele) proti GLM→Luna; najít výchozí doporučení pro komunitu. |
-| P5 | Latence a retry (N4) | Deep je async job (120 s), compact sync 28 s; změřit p50/p95 na produkčním promptu, přidat krátký backoff pro 5xx a ošetřit `finish_reason=length`. |
+| P5 | Latence a retry (N4) | **Částečně 2026-12-24:** `latency_s` v token logu + `latency_summary` (p50/p95/max), jeden krátký 5xx backoff/retry (LLM_RETRY_BACKOFF_S), `finish_reason=length` se odmítne jako truncated. Live smoke OpenRouter 10.535 s (`finish_reason=stop`); delší p50/p95 sběr z produkčních běhů zbývá. |
 | P6 | Telemetrie (N8) | Nejdřív agregovat z oddělených JSON běhů dle D54: úspěšnost, cena, latence a validita podle konfigurace a partie. Archivní SQLite až po konkrétním reader/query kontraktu; produkční `analytics.db` zůstává oddělená. |
 | P7 | Reanalýza a srovnávání | Celoherní reanalýza a per-pozice deep-dive fungují; další krok je případné srovnání dvou reportů různých depth s explicitním varováním nesrovnatelnosti. |
 | P8 | Dokumentační kázeň | Historie je v `_ARCHIVE`, tento kánon držet stručný; při změně kontaktu/fact packu/validátoru aktualizovat `CHANGELOG.md`, `README.md` a tento soubor. |
