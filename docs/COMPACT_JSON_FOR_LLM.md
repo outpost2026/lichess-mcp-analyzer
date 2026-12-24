@@ -7,8 +7,13 @@ answer needs. Schema: `schemas/single_game_v2_compact_2.9.json` (2.8, 2.7 and 2.
 It is the **default** output. Schema 1.2 (detailed) is opt-in via
 `--format detailed` and exists for debugging and cross-game work.
 
-Typical size: **1.2–4.5 kB** per game (hard budget 4500 chars for the primary
-regression `FVhqtv1S`; measured 4400 chars) versus 13–26 kB for schema 1.2.
+Measured size on the 157-row corpus (2026-12-24): average **5,101 chars**,
+median 4,683, p95 9,394, max 13,086; 86/157 rows exceed 4,500 chars and the
+detailed payload averages 16,072 chars (3.09x compact). The historical
+1.2-4.5 kB figure is a target for the primary regression, not a runtime
+ceiling enforced by the serializer (the 2,750-char unit test only uses a small
+synthetic fixture). Size trimming is a separate follow-up; treat the published
+JSON as the source of truth.
 
 ## One game, both colours (D24)
 
@@ -16,8 +21,8 @@ Compact 2.9 is single-perspective by contract, so a complete game is **two
 compact payloads in one file**, keyed by colour:
 
 ```json
-{"white": {"v": "2.7", "game": {"color": "white"}, …},
- "black": {"v": "2.7", "game": {"color": "black"}, …}}
+{"white": {"v": "2.9", "game": {"color": "white"}, …},
+ "black": {"v": "2.9", "game": {"color": "black"}, …}}
 ```
 
 This is the CLI default (`coach.py`, `coach_single.py` without `--color`).
@@ -185,7 +190,7 @@ intentional compatibility surfaces, not independent measurements:
 
 ## What the agent must do
 
-1. Validate the JSON (schema 2.7) before using it.
+1. Validate the JSON (schema 2.9) before using it.
 2. Pick the weakest phase from `summary.phases`: highest ACPL, tie-break by
    flagged count. A phase with `flagged == 0` **and** ACPL `0.0` (or `null`) is
    clean — it is never the weakest phase. If every phase is clean, say
@@ -224,7 +229,7 @@ intentional compatibility surfaces, not independent measurements:
 System:
 
 ```text
-You are a chess coach. You receive one compact JSON analysis (schema 2.7) of a
+You are a chess coach. You receive one compact JSON analysis (schema 2.9) of a
 game played by the user. Base every statement on the JSON fields. Never invent
 moves, evaluations, FENs or variations. If a value is null or a key is absent,
 say it was not measured instead of guessing. The user's side is game.color.
@@ -360,7 +365,7 @@ above 0.5, so they justify targeted capture/check discipline work.
 .\.venv\Scripts\python.exe -X utf8 scripts\mcp_call.py lichess_coaching_single_game --args '{"game_id":"Sl1s8KmU","username":"systeq","output_format":"compact"}'
 ```
 
-`output_format` accepts `compact` (default, schema 2.7), `detailed` (schema
+`output_format` accepts `compact` (default, schema 2.9), `detailed` (schema
 1.2) and `both` → `{"compact": …, "detailed": …}`. `full` remains a deprecated
 alias for `detailed` for one release cycle and logs a warning.
 

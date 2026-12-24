@@ -286,7 +286,7 @@ def test_mcp_sampling_fallback_receives_active_v2_system_prompt(monkeypatch):
 
 def test_mcp_sampling_fallback_receives_legacy_prompt_when_v2_disabled(monkeypatch):
     _install(monkeypatch)
-    monkeypatch.delenv("NARRATIVE_V2", raising=False)
+    monkeypatch.setenv("NARRATIVE_V2", "0")
     monkeypatch.setattr(
         cs,
         "safe_llm_call",
@@ -323,6 +323,30 @@ def test_mcp_sampling_fallback_receives_legacy_prompt_when_v2_disabled(monkeypat
     from lichess_analyzer_mcp.services.llm_client import NARRATIVE_SYSTEM_PROMPT
 
     assert captured["system"] == NARRATIVE_SYSTEM_PROMPT
+
+
+def test_build_response_defaults_to_narrative_v2(monkeypatch):
+    _install(monkeypatch)
+    monkeypatch.delenv("NARRATIVE_V2", raising=False)
+    result = asyncio.run(
+        cs.build_response(
+            game_id="testgame",
+            username="",
+            detected_color="white",
+            depth=14,
+            mode="fast",
+            deadline_s=60.0,
+            call_started=__import__("time").perf_counter(),
+            analysis_obj=_analysis(),
+            io_s=0.0,
+            use_llm=False,
+            ctx=None,
+            output_format="detailed",
+        )
+    )
+    assert result["llm"]["narrative_identity"]["contract"] == "v2"
+    assert result["llm"]["narrative_vector"] is not None
+    assert result["llm"]["narrative_pipeline"]["depth"] == "compact"
 
 
 def test_offline_etl_skips_pv_recovery_and_cache_refresh(monkeypatch):

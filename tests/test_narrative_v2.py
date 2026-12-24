@@ -263,3 +263,12 @@ def test_outcome_inversion_guard_catches_ftwmk_issue():
     assert validate_outcome_claim(right, "1-0", "black") == ["outcome_mismatch:expected_loss"]
     assert validate_outcome_claim("## Co se stalo\nProhráls.\n", "1-0", "black") == []
     assert validate_outcome_claim("## Co se stalo\nProhráls.\n", "0-1", "white") == []
+
+
+def test_narrative_v2_kill_switch_helper_defaults_on():
+    from lichess_analyzer_mcp.services.narrative_v2 import narrative_v2_enabled
+
+    assert narrative_v2_enabled({}) is True
+    assert narrative_v2_enabled({"NARRATIVE_V2": ""}) is True
+    assert narrative_v2_enabled({"NARRATIVE_V2": "0"}) is False
+    assert narrative_v2_enabled({"NARRATIVE_V2": "off"}) is True

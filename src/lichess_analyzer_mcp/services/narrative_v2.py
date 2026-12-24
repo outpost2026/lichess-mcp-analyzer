@@ -298,6 +298,17 @@ NARRATIVE_IDENTITY_KEYS = (
 )
 
 
+def narrative_v2_enabled(environ: dict[str, str] | None = None) -> bool:
+    """Single kill-switch decision for every narrative v2 caller.
+
+    Default ON (deployed contract); `NARRATIVE_V2=0` is the legacy fallback.
+    Keeping this in one place prevents build_response / cache identity / CLI
+    from disagreeing on which contract produced a report.
+    """
+    raw = (environ if environ is not None else os.environ).get("NARRATIVE_V2", "1")
+    return str(raw).strip().lower() != "0"
+
+
 def fact_pack_variant(environ: dict[str, str] | None = None) -> str:
     """Resolve the fact-pack variant (`base` default, `rich` opt-in)."""
     raw = (environ if environ is not None else os.environ).get("NARRATIVE_FACT_VARIANT", "")
@@ -337,7 +348,7 @@ def narrative_contract_identity(
     switch); callers inside the pipeline pass the branch they actually ran.
     """
     if use_v2 is None:
-        use_v2 = os.environ.get("NARRATIVE_V2", "1") != "0"
+        use_v2 = narrative_v2_enabled()
     resolved_variant = variant if variant in ("base", "rich") else fact_pack_variant()
     if not use_v2:
         return {

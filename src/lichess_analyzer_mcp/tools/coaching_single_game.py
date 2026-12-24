@@ -49,6 +49,7 @@ from lichess_analyzer_mcp.services.narrative_v2 import (
     fact_pack_variant,
     grounding_ready,
     narrative_contract_identity,
+    narrative_v2_enabled,
     validate_outcome_claim,
     validate_specificity,
 )
@@ -739,7 +740,7 @@ async def build_response(
         first = narrative_moments[0]
         drill_seed = f"před {first['label']} zkontrolovat {(first.get('best') or 'nejlepší tah')}"
 
-    use_v2 = os.environ.get("NARRATIVE_V2", "") == "1"
+    use_v2 = narrative_v2_enabled()
     fact_variant = fact_pack_variant()
     narrative_identity = narrative_contract_identity(use_v2=use_v2, variant=fact_variant)
     # 1100 was only for the removed legacy Pollinations provider; 1600 fits
