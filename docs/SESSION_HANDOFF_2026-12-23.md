@@ -21,6 +21,8 @@ znovu ověřen na HEAD `9885148` dne
 2026-12-23 nezávislým auditem; níže uvedená měření LLM narací jsou data z běhů
 2026-12-22 (detailní provenience v `CHANGELOG.md` a `docs/05_LLM_NARRATIVE_COACHING.md`).
 
+> **2026-12-24 update (opravy po de novo auditu):** HEAD obsahuje fixy AUD-P1-1..P1-5 a AUD-P2-1..P2-7, včetně compact **3.0** (moves_analyzed + phase move_count; bez report/precision v compact buildu). Kanonický detail viz `CHANGELOG.md` [NARRATIVE] De novo audit fixes; tento handoff je historický snapshot 2026-12-23 (měření LLM narací z 2026-12-22).
+
 ## 0. Rychlý start
 
 ```powershell

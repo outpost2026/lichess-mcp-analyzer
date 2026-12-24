@@ -8,6 +8,29 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [NARRATIVE] De novo audit fixes - 2026-12-24
+
+Opravy nálezů AUD-P1-1..P1-5 a AUD-P2-1..P2-7 z read-only auditu (HEAD baec5e3).
+
+- Deterministický report: nový `generate_structured_report()` staví report ze strukturovaných dat
+  (žádné regex parsování promptu); V2 hlavička = `summary.acpl` bez duplicit Opening/Tempo;
+  falešná tvrzení (Žádný blunder / není dost měřených chyb) odstraněna. `format_valid` a
+  `format_violations` se pro non-LLM reporty neemitují.
+- MCP sampling fallback dostává aktivní narrative system prompt (V2 při use_v2). Offline ETL
+  (`use_llm=False`) přeskakuje `recover_missing_pv` + `refresh_cached_analysis`; cache refresh
+  jen při skutečně obnovené PV; `detect_player_color` preferuje cached PGN bez sítě.
+- Compact 3.0 (`schemas/single_game_v2_compact_3.0.json`): `summary.moves_analyzed` +
+  `phases = [acpl, flagged, move_count]`; insight karty self-contained; 2.9/2.8/2.7/2.6 dál
+  čitelné; `precision` placeholder a `report` v compact buildu odstraněny (SNR, odhad -18 %).
+- `narrative_v2_enabled()` single kill-switch (default ON, `NARRATIVE_V2=0` legacy); audit skript
+  3.0; docs COMPACT měřený budget; `PATTERN_CS` všech patternů (R/V/J...); `effective_phase` pro
+  flagged/moments/vector; `accuracy_warning` >= hranice; grounding validátor (decisive best refs,
+  token-bounded čísla, outcome v celém textu, clock bez `ply`).
+- Testy: nové regresní testy; fast gate **792 passed / 18 deselected**; ruff/mypy PASS; live
+  verifikace: 5 random Lichess API her (3× V2=1 i V2=0, 2× V2=1) -> 0 falešných tvrzení.
+- Zbývá (backlog): další SNR trim (`unclassified`, `rank_unknown` mapa, `confidence_dims`),
+  finální lidská rubrika; průběh v lokálním ignored `.ai_state.json`.
+
 ## [DOCS-TRIM-2] - 2026-12-23
 
 Fáze 2 hSNR trimu aktivní sady; beze změny kódu, kontraktů a decisionů.
