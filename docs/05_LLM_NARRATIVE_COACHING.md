@@ -2,7 +2,7 @@
 
 **Datum:** 2026-12-23 · **Status:** AKTIVNÍ kánon pro LLM narativní coaching  
 **Rozsah:** single-game LLM narativ, volba modelu/hloubky a derived per-pozice analýza v lokalním bridge/extension.  
-**Kontrakty:** `docs/COMPACT_JSON_FOR_LLM.md` (compact 2.9 / detailed 1.2) a `docs/00_DOCS_CONTRACT.md`; tato vrstva nemění jejich schémata.
+**Kontrakty:** `docs/COMPACT_JSON_FOR_LLM.md` (compact 3.0 / detailed 1.2) a `docs/00_DOCS_CONTRACT.md`; tato vrstva nemění jejich schémata.
 
 Historický audit z 2026-12-21 (E01–E16, měření tří her, rešerše a staré rozhodovací tabulky) je přesunut do `_ARCHIVE`; slouží jako důkazní ledger, ne jako popis aktuálního provozu.
 
@@ -10,7 +10,7 @@ Historický audit z 2026-12-21 (E01–E16, měření tří her, rešerše a star
 
 ## 1. Kontrakt a hranice
 
-- **Zdroj pravdy** je deterministický výsledek analýzy: `compact 2.9`, `detailed 1.2`, `game_full 1.0`. Narace ani per-pozice deep-dive nevytvářejí nový plnohodnotný report kontrakt.
+- **Zdroj pravdy** je deterministický výsledek analýzy: `compact 3.0`, `detailed 1.2`, `game_full 1.0`. Narace ani per-pozice deep-dive nevytvářejí nový plnohodnotný report kontrakt.
 - **Fact pack** je verzovaná derived projekce `narrative_fact_vector` **v0.2** (`src/lichess_analyzer_mcp/services/narrative_vector.py`):
   - výsledek hráče, zahájení, tempo, ACPL / varování k ACPL;
   - profil fází (ACPL, tahy, chyby) a fáze bez zaznamenané chyby;

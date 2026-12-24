@@ -8,7 +8,7 @@
 
 > **Standing goal (dev notes 2026-12-21):** vytvořit custom originální coaching a analytický nástroj pro zlepšení a pochopení šachové hry. Každá iterace zvyšuje SNR (deterministický fakt → narativ → board), ne objem dat.
 
-Verze: `0.1.0` (balíček) | Bridge **`0.4.7`** | Extension **`0.4.7`** | Stav (2026-12-23; ověření na HEAD `9885148`; po P0/P1 opravách, verzovacím bumpu, N1 cache identitě, N1b LLM opt-inu, volbách složek reportů, interním narrative vektoru v0.2 a obsahovém hashi faktů v cache): **single-game pipeline [2.9]** (compact 2.9 default, detailed 1.2) + LLM narativní coaching přes OpenRouter (`openai/gpt-6-luna`) s fallbackem OpenCode Go (`glm-5.3-flash`) | Testy: **759 passed / 18 deselected** (fast gate; 18 real-engine testů je deselected, spustí se přes `pytest -m real_engine`) | mypy: **PASS** | Nástrojů: **18** | Schémata: compact 2.9 / detailed 1.2 / cross-game 1.4 / game_full 1.0
+Verze: `0.1.0` (balíček) | Bridge **`0.4.7`** | Extension **`0.4.7`** | Stav (2026-12-23; ověření na HEAD `9885148`; po P0/P1 opravách, verzovacím bumpu, N1 cache identitě, N1b LLM opt-inu, volbách složek reportů, interním narrative vektoru v0.2 a obsahovém hashi faktů v cache): **single-game pipeline [2.9]** (compact 3.0 default, detailed 1.2) + LLM narativní coaching přes OpenRouter (`openai/gpt-6-luna`) s fallbackem OpenCode Go (`glm-5.3-flash`) | Testy: **759 passed / 18 deselected** (fast gate; 18 real-engine testů je deselected, spustí se přes `pytest -m real_engine`) | mypy: **PASS** | Nástrojů: **18** | Schémata: compact 2.9 / detailed 1.2 / cross-game 1.4 / game_full 1.0
 
 
 ## Proč?
@@ -110,10 +110,10 @@ Pattern O byl původně pojmenován "Repetition avoidance greed", ale kód detek
 | `lichess_persist_report` | Generuje a ukládá report na disk (docs / KB) |
 | `lichess_workspace_info` | Vrátí kontext pracovního prostoru |
 
-### Compact JSON 2.9
+### Compact JSON 3.0
 
 Kanonický runtime kontrakt (pole, null/omission politika, alias collisions, prompt
-a příklad) je v `docs/COMPACT_JSON_FOR_LLM.md`. Schema: `schemas/single_game_v2_compact_2.9.json`.
+a příklad) je v `docs/COMPACT_JSON_FOR_LLM.md`. Schema: `schemas/single_game_v2_compact_3.0.json`.
 
 ## DBCL Phase 2 — Implementovaný stav
 
@@ -374,7 +374,7 @@ Server se připojí přes stdio. Pro opencode ho registruj v `opencode.jsonc`:
 ### 5. Nebo použít CLI pipeline
 
 ```
-# Jedna hra -> compact JSON 2.9 (výchozí, offline)
+# Jedna hra -> compact JSON 3.0 (výchozí, offline)
 uv run python scripts\coach.py --game-id FVhqtv1S --username systeq --no-llm --out data\reports\FVhqtv1S.json
 
 # Explicitně schema 1.2, nebo oba tvary
@@ -492,7 +492,7 @@ lichess-analyzer-mcp/
 │       │   └── schemas.py       ← KB schema definitions
 │       └── patterns/
 ├── scripts/
-│   ├── coach.py                 ← Jednotný CLI: hra / PGN / batch, compact 2.9 default
+│   ├── coach.py                 ← Jednotný CLI: hra / PGN / batch, compact 3.0 default
 │   ├── run_pipeline.py          ← CLI batch pipeline
 │   ├── coach_single.py          ← Starší CLI single-game (deprecated)
 │   ├── mcp_call.py              ← CLI runner pro všech 18 MCP toolů
