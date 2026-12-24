@@ -69,14 +69,27 @@ _IMPACT_CS = {
     "winning_to_mate": "z výhry do matu",
     "losing_to_mate": "do matu",
 }
-# Only four patterns are emitted by the single-game detector; the table is
-# intentionally conservative: unknown English names are skipped instead of
-# leaking detector jargon into the coaching text.
+# Every pattern the single-game detector/library can emit has a Czech label;
+# an unmapped ID would be silently skipped from the narrative fact pack.
 PATTERN_CS = {
+    "A": "anonymní efekt",
     "B": "automatické braní",
     "C": "tunelové vidění",
+    "G": "barva jako modulátor",
+    "I": "návnada",
+    "I2": "využití soupeřova daru",
+    "J": "impulzivní blok šachu",
+    "N": "x-ray porušení vazby",
+    "O": "stagnační panika",
+    "P": "vizuální chybná identifikace",
+    "Q": "aktivní obrana",
+    "Q1": "zoufalý gambit",
+    "Q2": "výhra i přes chybu",
+    "R": "uvolnění v koncovce",
+    "S": "vyhýbání se braní v šachu",
     "T": "takticky vypadající tah se skrytou chybou",
     "U": "přehlédnutá hrozba u tichého tahu",
+    "V": "chybná reakce na šach",
 }
 
 

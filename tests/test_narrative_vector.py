@@ -291,3 +291,28 @@ def test_piece_read_and_missed_opportunity_keep_provenance():
     assert "Motorová varianta z pozice před 23. Qxb7" in rendered
     assert "(větev PV, ne odehraná pozice)" in rendered
     assert "Soupeřovy chyby, které hráč nevyužil:" in rendered
+
+
+def test_pattern_cs_covers_every_baseline_detector_pattern():
+    from lichess_analyzer_mcp.services.narrative_v2 import PATTERN_CS
+    from lichess_analyzer_mcp.services.pattern_detector import PatternLibrary
+
+    lib = PatternLibrary().load_baseline()
+    missing = set(lib.patterns) - set(PATTERN_CS)
+    assert missing == set()
+
+
+def test_r_v_j_pattern_hypotheses_render_czech_labels():
+    meta = {
+        **META,
+        "pattern_hypotheses": [
+            {"pattern_id": "V", "pattern_name": "Wrong check response"},
+            {"pattern_id": "R", "pattern_name": "Endgame relaxation"},
+            {"pattern_id": "J", "pattern_name": "Impulsive check block"},
+        ],
+        "pattern_coverage": {"flagged": 3, "matched": 3},
+    }
+    pack = build_fact_pack_v2(meta, MOVES)
+    assert "Možné vzorce (hypotézy, ne potvrzené návyky):" in pack
+    assert "chybná reakce na šach" in pack
+    assert "uvolnění v koncovce" in pack
