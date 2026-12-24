@@ -183,6 +183,26 @@ def test_missed_mate_swings_are_issues_not_strengths():
     assert "Issue: Missed mate swings" in compact
 
 
+def test_compact_3_0_publishes_own_denominator_and_phase_move_count():
+    payload = _compact()
+    payload["v"] = "3.0"
+    payload["summary"]["moves_analyzed"] = 42
+    payload["summary"]["phases"] = {
+        "opening": [40.0, 2, 12],
+        "middlegame": [300.0, 4, 18],
+        "endgame": [None, 0, 0],
+    }
+    insights = build_insight_cards(payload)  # no moves_analyzed side-channel
+    global_cards = {c["id"]: c for c in insights["cards"] if c["id"].startswith("global_")}
+    assert global_cards["global_acpl"]["n"] == 42
+    assert global_cards["global_acpl"]["sufficient"] is True
+    phases = {c["id"]: c for c in insights["cards"] if c["dimension"] == "phase"}
+    assert phases["phase_middlegame"]["n"] == 18
+    assert phases["phase_middlegame"]["n_basis"] == "measured moves in phase"
+    assert phases["phase_opening"]["n"] == 12
+    assert "phase_endgame" not in phases
+
+
 def test_deterministic_and_json_serializable():
     payload = _compact()
     first = build_insight_cards(payload, moves_analyzed=37)

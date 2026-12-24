@@ -248,7 +248,7 @@ def test_v29_momentum_moves_rule():
 def test_v28_honesty_fields_present():
     """2.8: precision is honest null, pv_coverage is measured per pattern."""
     out = _compact()
-    assert out["v"] == "2.9"
+    assert out["v"] == "3.0"
     assert out["precision"] == {
         "opening": None,
         "middlegame": None,
@@ -279,16 +279,16 @@ def test_output_validates_against_manual_validator():
 def test_output_validates_against_json_schema_file():
     jsonschema = pytest.importorskip("jsonschema")
     schema = json.load(
-        open(os.path.join(ROOT, "schemas/single_game_v2_compact_2.9.json"), encoding="utf-8")
+        open(os.path.join(ROOT, "schemas/single_game_v2_compact_3.0.json"), encoding="utf-8")
     )
     jsonschema.validate(_compact(), schema)
 
 
-def test_validator_2_9_requires_pattern_short_fields_like_schema():
-    """AUD-P2-1: runtime validator must match JSON Schema 2.9 for pattern keys."""
+def test_validator_3_0_requires_pattern_short_fields_like_schema():
+    """AUD-P2-1: runtime validator must match JSON Schema for pattern keys."""
     jsonschema = pytest.importorskip("jsonschema")
     schema = json.load(
-        open(os.path.join(ROOT, "schemas/single_game_v2_compact_2.9.json"), encoding="utf-8")
+        open(os.path.join(ROOT, "schemas/single_game_v2_compact_3.0.json"), encoding="utf-8")
     )
     base = _compact()
     assert base["patterns"], "fixture must contain a pattern"
@@ -301,31 +301,52 @@ def test_validator_2_9_requires_pattern_short_fields_like_schema():
             jsonschema.validate(probe, schema)
 
 
+def _downgrade_3_0_to_2_9(payload: dict) -> dict:
+    probe = copy.deepcopy(payload)
+    probe["v"] = "2.9"
+    probe["summary"].pop("moves_analyzed", None)
+    for phase in ("opening", "middlegame", "endgame"):
+        probe["summary"]["phases"][phase] = probe["summary"]["phases"][phase][:2]
+    return probe
+
+
+def test_legacy_2_9_payload_still_validates_runtime_and_schema():
+    jsonschema = pytest.importorskip("jsonschema")
+    schema = json.load(
+        open(os.path.join(ROOT, "schemas/single_game_v2_compact_2.9.json"), encoding="utf-8")
+    )
+    legacy = _downgrade_3_0_to_2_9(_compact())
+    validate_compact(legacy)
+    jsonschema.validate(legacy, schema)
+
+
 def test_validator_2_8_rejects_2_9_only_momentum_moves():
-    probe = copy.deepcopy(_compact())
+    probe = _downgrade_3_0_to_2_9(_compact())
     probe["v"] = "2.8"
+    probe.pop("momentum_moves")
+    validate_compact(probe)  # a valid 2.8 payload passes
+    probe["momentum_moves"] = []
     with pytest.raises(ValueError):
         validate_compact(probe)
 
 
 def test_validator_2_6_keeps_legacy_pattern_without_short_fields():
-    probe = copy.deepcopy(_compact())
+    probe = _downgrade_3_0_to_2_9(_compact())
     probe["v"] = "2.6"
     probe.pop("precision", None)
     probe.pop("decisive_moves", None)
     probe.pop("momentum_moves", None)
     probe["summary"].pop("src", None)
-    probe["phase_method"] = "ply_segment"
     for pattern in probe["patterns"]:
         for key in ("nm", "mit", "pv_coverage"):
             pattern.pop(key, None)
-    # 2.6 reads a pattern without the 2.6+ short fields; no crash, no 2.9 leakage
+    # 2.6 reads a pattern without the 2.6+ short fields; no crash, no 3.0 leakage
     validate_compact(probe)
 
 
 def test_metadata_and_summary():
     out = _compact()
-    assert out["v"] == "2.9"
+    assert out["v"] == "3.0"
     assert out["phase_method"] == "ply_segment"
     assert out["patterns_meta"] == {
         "scope": "single_game",
@@ -347,11 +368,12 @@ def test_metadata_and_summary():
     }
     assert out["summary"]["acpl"] == 18.2
     assert out["summary"]["acc"] == 97.3
+    assert out["summary"]["moves_analyzed"] == 34
     assert out["summary"]["acc_method"] == "internal_cp_linear"
     assert out["summary"]["phases"] == {
-        "opening": [8.3, 0],
-        "middlegame": [24.5, 3],
-        "endgame": [18.6, 1],
+        "opening": [8.3, 0, 10],
+        "middlegame": [24.5, 3, 15],
+        "endgame": [18.6, 1, 9],
     }
 
 
@@ -735,10 +757,11 @@ def test_unmeasured_values_are_null_not_guessed():
     full["flagged_moves"][0]["played_rank"] = 0
     out = to_compact_v2(full, game_meta=GAME_META)
     assert out["summary"]["acpl"] is None
+    assert out["summary"]["moves_analyzed"] == 34
     assert out["summary"]["phases"] == {
-        "opening": [None, 0],
-        "middlegame": [None, 0],
-        "endgame": [None, 0],
+        "opening": [None, 0, 0],
+        "middlegame": [None, 0, 0],
+        "endgame": [None, 0, 0],
     }
     assert out["flags"][0]["rank"] is None
     validate_compact(out)

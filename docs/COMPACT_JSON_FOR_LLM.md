@@ -1,8 +1,8 @@
-# Compact JSON 2.9 - guide for an LLM agent
+# Compact JSON 3.0 - guide for an LLM agent
 
 Compact JSON is the hand-off format between this pipeline and an LLM. It is
 produced **offline** (no LLM at ETL time) and contains only what a coaching
-answer needs. Schema: `schemas/single_game_v2_compact_2.9.json` (2.8, 2.7 and 2.6 are still read for backward compatibility).
+answer needs. Schema: `schemas/single_game_v2_compact_3.0.json` (2.9, 2.8, 2.7 and 2.6 are still read for backward compatibility).
 
 It is the **default** output. Schema 1.2 (detailed) is opt-in via
 `--format detailed` and exists for debugging and cross-game work.
@@ -17,7 +17,7 @@ JSON as the source of truth.
 
 ## One game, both colours (D24)
 
-Compact 2.9 is single-perspective by contract, so a complete game is **two
+Compact 3.0 is single-perspective by contract, so a complete game is **two
 compact payloads in one file**, keyed by colour:
 
 ```json
@@ -41,7 +41,8 @@ artifact.
 | `summary.src` | 2.7: exact engine policy label (e.g. `d14n150k_h64_live`), from detailed `eval_provenance`. Reproduction signal for an LLM that must not assume depth 14 was used |
 | `summary.acc_method` | how `acc` was computed: `internal_cp_linear` = `mean(max(0, 100 - 0.15*cp_loss))`; omitted only for payloads that predate the field |
 | `summary.acc_warning` | `contains_mate_level_outlier` when at least one flag is mate-level (a missed mate or a forced mate after the move). The score itself is unchanged; never quote `acc` without this qualifier when it is present (D33) |
-| `summary.phases` | `[acpl, flagged_count]` for opening / middlegame / endgame, grouped by `effective_phase` — the same phase the detectors used (`phase_method`), not the raw ply segment (P1) |
+| `summary.moves_analyzed` | 3.0: measured moves behind `summary.acpl`/`acc` (integer or null). Lets compact alone build N-aware insight cards |
+| `summary.phases` | 3.0: `[acpl, flagged_count, move_count]` for opening / middlegame / endgame, grouped by `effective_phase` — the same phase the detectors used (`phase_method`), not the raw ply segment (P1). 2.9 carried only `[acpl, flagged_count]` |
 | `flags[]` | one entry per blunder/mistake/inaccuracy, ordered by ply |
 | `flags[].ply` | half-move number (1 = White's 1st move) |
 | `flags[].move` / `best` | SAN played vs SAN the engine preferred |
@@ -80,11 +81,11 @@ artifact.
 
 ### Perspective and eval POV
 
-Compact 2.9 is **single-perspective**: every `flags[]` entry, `summary.acpl`,
+Compact 3.0 is **single-perspective**: every `flags[]` entry, `summary.acpl`,
 `summary.phases`, `patterns[]` and `clusters` describe the moves of the colour
 in `game.color` (always `white` or `black`). Opponent moves are not part of the
 payload. A full-game view is a different artifact (`game_full` 1.0, implemented
-2026-11-14 - see `COMPACT_JSON_FOR_LLM.md` Appendix A), not an extension of compact 2.9.
+2026-11-14 - see `COMPACT_JSON_FOR_LLM.md` Appendix A), not an extension of compact 3.0.
 
 **Eval POV:** `bcp` and `eval_after_mover_cp` are both from the **mover's**
 point of view — the player who made the flagged move. `eval_after_mover_cp`
@@ -165,7 +166,7 @@ Verified on live tool outputs (4 games × 2 colours, 2026-11-16). These are
 intentional compatibility surfaces, not independent measurements:
 
 - **Same value, two names.** Detailed 1.2 still mirrors `eval_before`/
-  `eval_after` to `*_mover_cp`; compact 2.9 replaces the non-anchor before-eval
+  `eval_after` to `*_mover_cp`; compact 3.0 replaces the non-anchor before-eval
   with `bcp`. `accuracy` mirrors
   `internal_accuracy_score`; `strength` = `confidence` = `detection_strength`
   = compact `conf`; `segment` = `phase`; compact `acc_warning` = detailed
@@ -190,7 +191,7 @@ intentional compatibility surfaces, not independent measurements:
 
 ## What the agent must do
 
-1. Validate the JSON (schema 2.9) before using it.
+1. Validate the JSON (schema 3.0) before using it.
 2. Pick the weakest phase from `summary.phases`: highest ACPL, tie-break by
    flagged count. A phase with `flagged == 0` **and** ACPL `0.0` (or `null`) is
    clean — it is never the weakest phase. If every phase is clean, say
@@ -229,7 +230,7 @@ intentional compatibility surfaces, not independent measurements:
 System:
 
 ```text
-You are a chess coach. You receive one compact JSON analysis (schema 2.9) of a
+You are a chess coach. You receive one compact JSON analysis (schema 3.0) of a
 game played by the user. Base every statement on the JSON fields. Never invent
 moves, evaluations, FENs or variations. If a value is null or a key is absent,
 say it was not measured instead of guessing. The user's side is game.color.
@@ -365,7 +366,7 @@ above 0.5, so they justify targeted capture/check discipline work.
 .\.venv\Scripts\python.exe -X utf8 scripts\mcp_call.py lichess_coaching_single_game --args '{"game_id":"Sl1s8KmU","username":"systeq","output_format":"compact"}'
 ```
 
-`output_format` accepts `compact` (default, schema 2.9), `detailed` (schema
+`output_format` accepts `compact` (default, schema 3.0), `detailed` (schema
 1.2) and `both` → `{"compact": …, "detailed": …}`. `full` remains a deprecated
 alias for `detailed` for one release cycle and logs a warning.
 
@@ -430,6 +431,6 @@ nezměřeného tahu; `unanalyzed_plies` = přesně nezměřené plies; `complete
 žádné wall-clock / LLM / nové engine volání, pořadí dáno `ply`; dva běhy na stejných cache
 dávají identický JSON.
 
-**Co NEDĚLÁ:** není náhrada compact 2.9 ani detailed 1.2 (ty zůstávají jednoperspektivní);
+**Co NEDĚLÁ:** není náhrada compact 3.0 ani detailed 1.2 (ty zůstávají jednoperspektivní);
 **nemá `interaction` events** (T3.3 čeká na measurement spec a kalibraci FP); nedopočítává
 chybějící plies.

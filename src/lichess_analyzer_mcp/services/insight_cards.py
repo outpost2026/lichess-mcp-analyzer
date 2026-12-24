@@ -1,4 +1,4 @@
-"""Report-only Insight cards over compact 2.9 (I1 + I4 + I5).
+"""Report-only Insight cards over compact 2.9/3.0 (I1 + I4 + I5).
 
 Pure, deterministic, no I/O and no LLM. The module never invents an
 observation count: when compact does not publish the denominator, ``n`` is
@@ -100,6 +100,9 @@ def build_insight_cards(
 
     game_acpl = _as_number(summary.get("acpl"))
     moves_n = _as_int(moves_analyzed)
+    if moves_n is None:
+        # 3.0: compact publishes its own denominator; older compact (2.9) did not.
+        moves_n = _as_int(summary.get("moves_analyzed"))
     flag_n = len(flags)
     cards: list[dict[str, Any]] = []
 
@@ -179,6 +182,7 @@ def build_insight_cards(
         acpl, flag_count = _as_number(entry[0]), _as_int(entry[1])
         if flag_count is None or flag_count <= 0:
             continue
+        move_count = _as_int(entry[2]) if len(entry) >= 3 else None
         sufficient = flag_count >= MIN_PHASE_FLAGS and acpl is not None
         if game_acpl and game_acpl > 0 and acpl is not None:
             grade = max(-1.0, min(1.0, (game_acpl - acpl) / game_acpl))
@@ -201,8 +205,14 @@ def build_insight_cards(
                 "dimension": "phase",
                 "value": acpl,
                 "unit": "acpl",
-                "n": flag_count,
-                "n_basis": "flagged moves in phase",
+                # 3.0: the phase ACPL is averaged over measured moves; publish that
+                # denominator as n. Older 2.9 compact only carries flag_count.
+                "n": move_count if move_count is not None else flag_count,
+                "n_basis": (
+                    "measured moves in phase"
+                    if move_count is not None
+                    else "flagged moves in phase"
+                ),
                 "direction": direction if sufficient else "info",
                 "grade": grade if sufficient else 0.0,
                 "sufficient": bool(sufficient),

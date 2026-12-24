@@ -145,7 +145,7 @@ def _features(detailed: dict[str, Any]) -> dict[str, Any]:
 
 def _eligible_candidate(doc: dict[str, Any], depth: int) -> dict[str, Any] | None:
     compact, detailed = _report_blocks(doc)
-    if compact.get("v") != "2.9" or detailed.get("schema_version") != "1.2":
+    if compact.get("v") not in ("2.9", "3.0") or detailed.get("schema_version") != "1.2":
         return None
     game = detailed.get("game") if isinstance(detailed.get("game"), dict) else {}
     compact_game = compact.get("game") if isinstance(compact.get("game"), dict) else {}
@@ -427,7 +427,7 @@ def build_gold_set(
             "unique_game_color_keys": len(candidates),
             "feature_targets": _FEATURE_TARGETS,
             "rules": (
-                "compact 2.9 + detailed 1.2; complete analysis; no unanalyzed plies; "
+                "compact 2.9/3.0 + detailed 1.2; complete analysis; no unanalyzed plies; "
                 "zero evaluation_errors; deterministic report source; normal PGN termination; "
                 f"at least {MIN_PLAYER_MOVES} player moves and {2 * MIN_PLAYER_MOVES} plies; "
                 "linked game_cache; one perspective per game id; stable hash seed"

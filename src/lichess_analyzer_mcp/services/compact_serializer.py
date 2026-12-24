@@ -133,10 +133,12 @@ from lichess_analyzer_mcp.services.game_impact import (
     pv_played,
 )
 
-SCHEMA_V = "2.9"
-# 2.6 payloads are still accepted by the dependency-free validator; only 2.7
-# output is described by the current JSON Schema file.
-SUPPORTED_VERSIONS = ("2.6", "2.7", "2.8", "2.9")
+SCHEMA_V = "3.0"
+# Older payloads are still read by the dependency-free validator; the current
+# JSON Schema file describes 3.0 (2.9/2.8/2.7/2.6 stay frozen).
+SUPPORTED_VERSIONS = ("2.6", "2.7", "2.8", "2.9", "3.0")
+_V28_PLUS = ("2.8", "2.9", "3.0")
+_V29_PLUS = ("2.9", "3.0")
 
 # 2.6/C-2: a pattern ID alone is not coaching signal. Stable short labels,
 # mirrored from the detailed pattern library (full name/mitigation stay there).
@@ -256,7 +258,19 @@ def _phase(stats: dict, phase: str) -> list:
     entry = stats.get(phase) or {}
     acpl = entry.get("acpl")
     flagged = entry.get("flagged", entry.get("errors", 0))
-    return [acpl if isinstance(acpl, (int, float)) else None, int(flagged or 0)]
+    raw_move_count = entry.get("move_count")
+    move_count = (
+        int(raw_move_count)
+        if isinstance(raw_move_count, int)
+        and not isinstance(raw_move_count, bool)
+        and raw_move_count >= 0
+        else 0
+    )
+    return [
+        acpl if isinstance(acpl, (int, float)) else None,
+        int(flagged or 0),
+        move_count,
+    ]
 
 
 def _fen_by_ply(moves: list[dict] | None) -> dict[int, str]:
@@ -592,11 +606,19 @@ def to_compact_v2(
         game["date"] = date
 
     stats = analysis.get("phase_stats") or {}
+    raw_moves_analyzed = analysis.get("moves_analyzed")
+    moves_analyzed = (
+        int(raw_moves_analyzed)
+        if isinstance(raw_moves_analyzed, int) and not isinstance(raw_moves_analyzed, bool)
+        else None
+    )
     summary = {
         # 2.7/C-3: exact engine policy, not just "stockfish".
         "src": _summary_src(analysis),
         "acpl": analysis.get("acpl"),
         "acc": analysis.get("accuracy"),
+        # 3.0: the measured move denominator so compact alone can build N-aware cards.
+        "moves_analyzed": moves_analyzed,
         "phases": {phase: _phase(stats, phase) for phase in _PHASES},
     }
     # P1: `acc` je interní skóre; metoda musí být viditelná, aby ho LLM
@@ -714,10 +736,10 @@ def to_compact_v2(
     }
 
     # 2.8 / REVIEW-CROSS: evidence honesty fields (no fabricated precision).
-    if SCHEMA_V in ("2.8", "2.9"):
+    if SCHEMA_V in _V28_PLUS:
         compact["precision"] = _precision_block()
         compact["decisive_moves"] = _decisive_moves(flags)
-    if SCHEMA_V == "2.9":
+    if SCHEMA_V in _V29_PLUS:
         compact["momentum_moves"] = _momentum_moves(flags)
 
     # 2.7/Wave 1: qualitative board signal for the highest-cp moments.
@@ -742,7 +764,7 @@ def to_compact_v2(
     if unavailable:
         compact["pv_unavailable"] = unavailable
 
-    if SCHEMA_V in ("2.8", "2.9"):
+    if SCHEMA_V in _V28_PLUS:
         # Measured share of a pattern's plies that carry a PV. Null only when
         # the pattern has no plies (nothing to measure), never a guess.
         for pattern in compact["patterns"]:
@@ -832,7 +854,7 @@ def _check_keys(obj: dict, required: set[str], allowed: set[str], path: str) -> 
 
 
 def validate_compact(data: dict) -> None:
-    """Structural validation mirroring `schemas/single_game_v2_compact_2.8.json`.
+    """Structural validation mirroring `schemas/single_game_v2_compact_3.0.json`.
 
     Dependency-free on purpose: ETL must run in any environment. The test
     suite additionally validates real output against the JSON Schema file.
@@ -852,17 +874,17 @@ def validate_compact(data: dict) -> None:
         "llm",
         "unclassified",
     }
-    if data["v"] in ("2.8", "2.9"):
+    if data["v"] in _V28_PLUS:
         optional_top |= {"precision", "decisive_moves"}
-    if data["v"] == "2.9":
+    if data["v"] in _V29_PLUS:
         optional_top.add("momentum_moves")
     _check_keys(data, _REQUIRED_TOP, _REQUIRED_TOP | optional_top, "$")
-    if data["v"] in ("2.8", "2.9"):
+    if data["v"] in _V28_PLUS:
         for key in ("precision", "decisive_moves"):
             if key not in data:
                 _fail(f"$.{key}", f"required in {data['v']}")
-    if data["v"] == "2.9" and "momentum_moves" not in data:
-        _fail("$.momentum_moves", "required in 2.9")
+    if data["v"] in _V29_PLUS and "momentum_moves" not in data:
+        _fail("$.momentum_moves", f"required in {data['v']}")
     if data["v"] not in SUPPORTED_VERSIONS:
         _fail("$.v", f"must be one of {SUPPORTED_VERSIONS}")
     # 2.5 payloads may still carry the non-anchor eval_before_mover_cp.
@@ -887,16 +909,29 @@ def validate_compact(data: dict) -> None:
 
     summary = data["summary"]
     required_summary = {"acpl", "acc", "phases"}
-    if data["v"] in ("2.7", "2.8", "2.9"):
+    if data["v"] in ("2.7", "2.8", "2.9", "3.0"):
         required_summary.add("src")
+    if data["v"] == "3.0":
+        required_summary.add("moves_analyzed")
+    allowed_summary = required_summary | {"acc_method", "acc_warning"}
+    if data["v"] == "3.0":
+        allowed_summary.add("moves_analyzed")
     _check_keys(
         summary,
         required_summary,
-        required_summary | {"acc_method", "acc_warning"},
+        allowed_summary,
         "$.summary",
     )
     if "src" in summary and (not isinstance(summary["src"], str) or not summary["src"]):
         _fail("$.summary.src", "must be a non-empty engine policy label")
+    if data["v"] == "3.0":
+        moves_analyzed = summary["moves_analyzed"]
+        if moves_analyzed is not None and (
+            isinstance(moves_analyzed, bool)
+            or not isinstance(moves_analyzed, int)
+            or moves_analyzed < 0
+        ):
+            _fail("$.summary.moves_analyzed", "must be an integer >= 0 or null")
     for key in ("acpl", "acc"):
         value = summary[key]
         if value is not None and not isinstance(value, (int, float)):
@@ -907,15 +942,24 @@ def validate_compact(data: dict) -> None:
         _fail("$.summary.acc_warning", f"must be one of {ACCURACY_WARNINGS}")
     phases = summary["phases"]
     _check_keys(phases, set(_PHASES), set(_PHASES), "$.summary.phases")
+    phase_len = 3 if data["v"] == "3.0" else 2
     for phase in _PHASES:
         entry = phases[phase]
-        if not isinstance(entry, list) or len(entry) != 2:
-            _fail(f"$.summary.phases.{phase}", "must be [acpl, flag_count]")
-        acpl, count = entry
-        if acpl is not None and not isinstance(acpl, (int, float)):
+        if not isinstance(entry, list) or len(entry) != phase_len:
+            expected_shape = (
+                "[acpl, flag_count, move_count]" if phase_len == 3 else "[acpl, flag_count]"
+            )
+            _fail(f"$.summary.phases.{phase}", f"must be {expected_shape}")
+        acpl = entry[0]
+        count = entry[1]
+        if acpl is not None and (isinstance(acpl, bool) or not isinstance(acpl, (int, float))):
             _fail(f"$.summary.phases.{phase}[0]", "must be number or null")
-        if not isinstance(count, int) or count < 0:
+        if isinstance(count, bool) or not isinstance(count, int) or count < 0:
             _fail(f"$.summary.phases.{phase}[1]", "must be an integer >= 0")
+        if phase_len == 3:
+            move_count = entry[2]
+            if isinstance(move_count, bool) or not isinstance(move_count, int) or move_count < 0:
+                _fail(f"$.summary.phases.{phase}[2]", "must be an integer >= 0")
 
     required_flag = _REQUIRED_FLAG if data["v"] in SUPPORTED_VERSIONS else _REQUIRED_FLAG - {"bcp"}
     for idx, flag in enumerate(data["flags"]):
@@ -1017,7 +1061,7 @@ def validate_compact(data: dict) -> None:
             if "patterns" not in flag:
                 _fail(f"{path}.patterns", "must be present when pstatus is matched")
 
-    if data["v"] in ("2.8", "2.9"):
+    if data["v"] in _V28_PLUS:
         required_pattern = _REQUIRED_PATTERN
     elif data["v"] == "2.7":
         required_pattern = _REQUIRED_PATTERN - {"pv_coverage"}
@@ -1052,7 +1096,7 @@ def validate_compact(data: dict) -> None:
             if pc is not None and (not isinstance(pc, (int, float)) or not 0 <= pc <= 1):
                 _fail(f"{path}.pv_coverage", "must be a number 0..1 or null")
 
-    if data["v"] in ("2.8", "2.9"):
+    if data["v"] in _V28_PLUS:
         precision = data["precision"]
         _check_keys(
             precision,
@@ -1067,7 +1111,7 @@ def validate_compact(data: dict) -> None:
         if precision["basis"] != "not_calibrated":
             _fail("$.precision.basis", "must be 'not_calibrated' until labeled data exists")
         decisive_keys = {"ply", "move", "cp", "game_impact"}
-        if data["v"] == "2.9":
+        if data["v"] in _V29_PLUS:
             decisive_keys |= {"mate_missed", "mate_via", "best"}
         for idx, move in enumerate(data["decisive_moves"]):
             path = f"$.decisive_moves[{idx}]"
@@ -1080,7 +1124,7 @@ def validate_compact(data: dict) -> None:
                 not isinstance(move["cp"], (int, float)) or move["cp"] < 0
             ):
                 _fail(f"{path}.cp", "must be a non-negative number or null")
-        if data["v"] == "2.9":
+        if data["v"] in _V29_PLUS:
             momentum_keys = {"ply", "move", "cp", "game_impact", "mate_missed", "mate_via", "best"}
             for idx, move in enumerate(data["momentum_moves"]):
                 path = f"$.momentum_moves[{idx}]"
