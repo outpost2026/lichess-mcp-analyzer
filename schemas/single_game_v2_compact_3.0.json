@@ -453,21 +453,13 @@
     },
     "patterns_meta": {
       "type": "object",
-      "description": "P0-8: mandatory. An empty `patterns` list always has a reason, and coverage proves every flag is accounted for.",
+      "description": "3.0 calibration: mandatory reason + coverage; compact is single-game by contract, so the constant scope/cross_game_suppressed prose is omitted. detector_version stays optional.",
       "required": [
-        "scope",
-        "cross_game_suppressed",
         "reason",
         "coverage"
       ],
       "additionalProperties": false,
       "properties": {
-        "scope": {
-          "const": "single_game"
-        },
-        "cross_game_suppressed": {
-          "const": true
-        },
         "reason": {
           "type": "string",
           "minLength": 1

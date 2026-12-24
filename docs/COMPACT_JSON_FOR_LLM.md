@@ -7,13 +7,14 @@ answer needs. Schema: `schemas/single_game_v2_compact_3.0.json` (2.9, 2.8, 2.7 a
 It is the **default** output. Schema 1.2 (detailed) is opt-in via
 `--format detailed` and exists for debugging and cross-game work.
 
-Measured size on the 157-row corpus (2026-12-24): average **5,101 chars**,
-median 4,683, p95 9,394, max 13,086; 86/157 rows exceed 4,500 chars and the
-detailed payload averages 16,072 chars (3.09x compact). The historical
-1.2-4.5 kB figure is a target for the primary regression, not a runtime
-ceiling enforced by the serializer (the 2,750-char unit test only uses a small
-synthetic fixture). Size trimming is a separate follow-up; treat the published
-JSON as the source of truth.
+Measured size on the 160 perspective rows from the 157-file corpus (2026-12-24,
+current 3.0 serializer replayed over the stored detailed payloads): average
+**3,955 chars**, median 3,803, p95 7,942, max 11,217; 58/160 rows exceed 4,500
+chars and 22/160 exceed 6,000. The detailed payload averages 16,111 chars
+(4.07x compact). The historical 1.2-4.5 kB figure is a target for the primary
+regression, not a runtime ceiling enforced by the serializer (the 2,750-char
+unit test only uses a small synthetic fixture). Size trimming continues as a
+separate follow-up; treat the published JSON as the source of truth.
 
 ## One game, both colours (D24)
 
@@ -68,7 +69,7 @@ artifact.
 | `confidence_dims` | 2.3/P0-4: mandatory. 2.x: `kinds` + `support_basis` + `published_kind = detection_strength`; `behavioral_confidence = null` with `behavioral_confidence_reason = not_calibrated`. 3.0 omits the constant `kinds`/`support_basis` prose and keeps `published_kind`, `behavioral_confidence`, `behavioral_confidence_reason`, `n_patterns`. Never present a pattern `conf` as a calibrated probability |
 | `pipeline` | 2.7: mandatory. `analysis` = `complete`/`partial`/`failed`, `coaching` = `llm`/`deterministic_fallback`/`data_only`/`failed`, `llm_requested` = false when the caller deliberately ran offline. Do **not** read `status=degraded` as "analysis failed" while `pipeline.analysis=complete` |
 | `phase_method` | which phase source the detectors used: `ply_segment`, `material`, or `mixed` (P0-3). `summary.phases` follows this source; the detailed payload additionally publishes `segment_stats` and `chess_phase_stats` so the difference is auditable (P1) |
-| `patterns_meta` | mandatory: `scope`, `cross_game_suppressed`, `reason`, `coverage {flagged, matched, unclassified}`; an empty `patterns` list always has a reason |
+| `patterns_meta` | mandatory: `reason`, `coverage {flagged, matched, unclassified}`; an empty `patterns` list always has a reason. 3.0 drops the constant `scope: single_game` / `cross_game_suppressed: true` flags and uses short fixed reason forms (`per-move evidence only; cross-game detectors suppressed`, `no flagged move met a single-game pattern threshold; cross-game detectors suppressed`, `no flagged moves; cross-game detectors suppressed`); 2.x keep the long reason + both flags. `detector_version` stays optional |
 | `unclassified` | 2.x only discovery feed: `{ply, class, cp, why}` for flagged moves without a pattern. 3.0 omits it (duplicate): each `flags[]` entry already carries `pstatus` + `why` |
 | `pv` | `ply -> [SAN, SAN, SAN]` best line (max 3 moves) |
 | `pv_unavailable` | `ply -> reason` when a blunder/mistake has no PV (explicit gap). This **is** the truncation signal: there is no separate `pv_truncated` flag |

@@ -107,6 +107,7 @@ from __future__ import annotations
 
 import json
 import re
+from typing import Any
 
 from lichess_analyzer_mcp.models.pattern import (
     PATTERN_STATUSES,
@@ -553,19 +554,32 @@ def _phase_method(moves: list[dict] | None) -> str:
 def _patterns_meta(full: dict, coverage: dict) -> dict:
     """P0-8: patterns_meta is mandatory, so an empty `patterns` list has a reason."""
     src = full.get("patterns_meta") or {}
-    reason = (src.get("reason") or "").strip()
-    if not reason:
-        reason = (
-            "No flagged move met a single-game pattern threshold; cross-game detectors suppressed (>=3 games)."
-            if coverage["unclassified"]
-            else "Single-game scope: per-move evidence only; cross-game detectors suppressed (>=3 games)."
-        )
-    out = {
-        "scope": "single_game",
-        "cross_game_suppressed": True,
-        "reason": reason,
-        "coverage": coverage,
-    }
+    out: dict[str, Any]
+    if SCHEMA_V == "3.0":
+        # 3.0 calibration: compact is single-game by contract, so the constant
+        # scope/cross_game_suppressed flags and long reason prose are dropped;
+        # the short reason still states why patterns are empty/matched.
+        if coverage["matched"] > 0:
+            reason = "per-move evidence only; cross-game detectors suppressed"
+        elif coverage["flagged"] > 0:
+            reason = "no flagged move met a single-game pattern threshold; cross-game detectors suppressed"
+        else:
+            reason = "no flagged moves; cross-game detectors suppressed"
+        out = {"reason": reason, "coverage": coverage}
+    else:
+        reason = (src.get("reason") or "").strip()
+        if not reason:
+            reason = (
+                "No flagged move met a single-game pattern threshold; cross-game detectors suppressed (>=3 games)."
+                if coverage["unclassified"]
+                else "Single-game scope: per-move evidence only; cross-game detectors suppressed (>=3 games)."
+            )
+        out = {
+            "scope": "single_game",
+            "cross_game_suppressed": True,
+            "reason": reason,
+            "coverage": coverage,
+        }
     detector_version = src.get("detector_version")
     if isinstance(detector_version, str) and detector_version:
         out["detector_version"] = detector_version
@@ -1193,16 +1207,24 @@ def validate_compact(data: dict) -> None:
         _fail("$.pipeline.llm_requested", "must be a boolean")
 
     meta = data["patterns_meta"]
-    _check_keys(
-        meta,
-        _REQUIRED_PATTERNS_META,
-        _REQUIRED_PATTERNS_META | {"detector_version"},
-        "$.patterns_meta",
-    )
-    if meta["scope"] != "single_game":
-        _fail("$.patterns_meta.scope", "must be 'single_game'")
-    if meta["cross_game_suppressed"] is not True:
-        _fail("$.patterns_meta.cross_game_suppressed", "must be true")
+    if data["v"] == "3.0":
+        _check_keys(
+            meta,
+            {"reason", "coverage"},
+            {"reason", "coverage", "detector_version"},
+            "$.patterns_meta",
+        )
+    else:
+        _check_keys(
+            meta,
+            _REQUIRED_PATTERNS_META,
+            _REQUIRED_PATTERNS_META | {"detector_version"},
+            "$.patterns_meta",
+        )
+        if meta["scope"] != "single_game":
+            _fail("$.patterns_meta.scope", "must be 'single_game'")
+        if meta["cross_game_suppressed"] is not True:
+            _fail("$.patterns_meta.cross_game_suppressed", "must be true")
     if not isinstance(meta["reason"], str) or not meta["reason"]:
         _fail("$.patterns_meta.reason", "must be a non-empty string")
     counts = meta["coverage"]

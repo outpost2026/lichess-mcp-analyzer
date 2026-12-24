@@ -8,6 +8,27 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [COMPACT-CALIBRATION] - 2026-12-24
+
+SNR kalibrace compact 3.0: `patterns_meta` bez konstant a s krátkými důvody.
+
+- `_patterns_meta` (3.0): vypouští `scope: "single_game"` a `cross_game_suppressed: true`
+  (compact je single-game kontrakt) a místo přepisu dlouhého detailed reason používá krátké
+  fixní tvary podle measured coverage: `per-move evidence only; cross-game detectors suppressed`
+  (patterns), `no flagged move met a single-game pattern threshold; cross-game detectors
+  suppressed` (flags, žádný match), `no flagged moves; cross-game detectors suppressed`.
+  2.9/2.8/2.7/2.6 zůstávají beze změny (scope + cross_game_suppressed + původní reason).
+- `schemas/single_game_v2_compact_3.0.json`: `patterns_meta` required jen `reason` + `coverage`,
+  `detector_version` optional, `scope`/`cross_game_suppressed` odstraněny; `validate_compact`
+  verzově scope-uje nový tvar 3.0 vs starší verze.
+- `docs/COMPACT_JSON_FOR_LLM.md`: aktualizován popis `patterns_meta` a měřený budget
+  (160 perspektivních řádků z 157 souborů, current 3.0 serializer nad uloženými detailed payloady):
+  avg 3,955 znaků, median 3,803, p95 7,942, max 11,217; 58/160 > 4,500, 22/160 > 6,000;
+  detailed avg 16,111 (4.07x compact). Proti předchozímu 3.0 serializéru na stejném korpusu
+  avg 4,068.6 -> 3,954.8 (-113.8 znaků, -2.8 %).
+- Testy: `tests/test_compact_serializer.py` (+1 nový zero-flags reason test, upraveny 2)
+  -> **802 passed / 18 deselected**; ruff/mypy PASS.
+
 ## [LLM-RETRY] - 2026-12-24
 
 N4: latence v token logu, krátký 5xx retry/backoff a explicitní odmítnutí `finish_reason=length`.

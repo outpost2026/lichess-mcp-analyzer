@@ -317,6 +317,7 @@ def _downgrade_3_0_to_2_9(payload: dict) -> dict:
         "behavioral_confidence_reason": "not_calibrated",
         "n_patterns": n,
     }
+    probe["patterns_meta"].update({"scope": "single_game", "cross_game_suppressed": True})
     return probe
 
 
@@ -359,10 +360,7 @@ def test_metadata_and_summary():
     assert out["v"] == "3.0"
     assert out["phase_method"] == "ply_segment"
     assert out["patterns_meta"] == {
-        "scope": "single_game",
-        "cross_game_suppressed": True,
-        "reason": "Single-game scope: only per-move evidence is aggregated. "
-        "Cross-game detectors need >=3 games and are suppressed.",
+        "reason": "per-move evidence only; cross-game detectors suppressed",
         "detector_version": "DBCL-20261111-dev",
         "coverage": {"flagged": 4, "matched": 1, "unclassified": 3},
     }
@@ -827,11 +825,28 @@ def test_empty_patterns_still_has_a_reason_and_full_coverage():
     out = to_compact_v2(full, game_meta=GAME_META, moves=MOVES)
     validate_compact(out)
     assert out["patterns"] == []
-    assert out["patterns_meta"]["reason"]
+    assert out["patterns_meta"]["reason"] == (
+        "no flagged move met a single-game pattern threshold; cross-game detectors suppressed"
+    )
+    assert "scope" not in out["patterns_meta"]
+    assert "cross_game_suppressed" not in out["patterns_meta"]
     assert out["patterns_meta"]["coverage"] == {"flagged": 4, "matched": 0, "unclassified": 4}
     assert "unclassified" not in out
     assert all(flag["pstatus"] == "unclassified" for flag in out["flags"])
     assert all(flag["why"] == "quiet_positional" for flag in out["flags"])
+
+
+def test_no_flagged_moves_has_its_own_patterns_meta_reason():
+    full = json.loads(json.dumps(FULL))
+    full["flagged_moves"] = []
+    full["unclassified"] = []
+    full["patterns"] = []
+    out = to_compact_v2(full, game_meta=GAME_META, moves=MOVES)
+    validate_compact(out)
+    assert out["patterns"] == []
+    assert out["flags"] == []
+    assert out["patterns_meta"]["reason"] == "no flagged moves; cross-game detectors suppressed"
+    assert out["patterns_meta"]["coverage"] == {"flagged": 0, "matched": 0, "unclassified": 0}
 
 
 def test_legacy_payload_without_pstatus_is_explicitly_not_classified():
