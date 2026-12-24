@@ -80,7 +80,12 @@ from lichess_analyzer_mcp.services.prompt_builder import (
     build_prompt,
 )
 from lichess_analyzer_mcp.models.analysis import DETECTOR_VERSION
-from lichess_analyzer_mcp.models.game import GameAnalysis, effective_phase
+from lichess_analyzer_mcp.models.game import (
+    PHASE_METHOD_DEFAULT,
+    GameAnalysis,
+    effective_phase,
+    effective_phase_of,
+)
 
 log = get_logger("coaching_single_game")
 
@@ -212,7 +217,13 @@ def _flagged_moves(
                 "mate_via": mate_via,
                 "win_prob_before": m.get("win_prob_before"),
                 "win_prob_after": m.get("win_prob_after"),
-                "phase": m.get("phase"),
+                # P0-3: the same effective phase the detectors and phase_stats
+                # use; material mode resolves chess_phase, ply mode the segment.
+                "phase": effective_phase_of(
+                    str(m.get("segment") or m.get("phase") or ""),
+                    str(m.get("phase_method") or PHASE_METHOD_DEFAULT),
+                    str(m.get("chess_phase") or ""),
+                ),
                 # LLM needs the position to narrate the move; the FEN is
                 # already measured in the cache, so this costs no engine call.
                 "fen_before": m.get("fen") or "",

@@ -109,6 +109,21 @@ class MoveAnalysis:
         return MoveAnalysis(**valid)
 
 
+def effective_phase_of(
+    phase: str, phase_method: str = PHASE_METHOD_DEFAULT, chess_phase: str = ""
+) -> str:
+    """Effective phase for plain dicts (serialized payloads / flagged moves).
+
+    One rule for objects and dicts: material mode uses chess_phase when
+    present, everything else (including legacy payloads) uses the ply phase.
+    """
+    if phase_method == PHASE_METHOD_MATERIAL:
+        chess = (chess_phase or "").strip()
+        if chess:
+            return chess
+    return phase or ""
+
+
 def effective_phase(move: MoveAnalysis) -> str:
     """Fáze, podle které detektory rozhodují (P0-3: oba režimy `phase_method`).
 
@@ -118,11 +133,12 @@ def effective_phase(move: MoveAnalysis) -> str:
 
     Výchozí režim je chováním identický starému `move.phase == "endgame"`.
     """
-    if getattr(move, "phase_method", PHASE_METHOD_DEFAULT) == PHASE_METHOD_MATERIAL:
-        chess_phase = (getattr(move, "chess_phase", "") or "").strip()
-        if chess_phase:
-            return chess_phase
-    return getattr(move, "segment", "") or getattr(move, "phase", "") or ""
+    raw = getattr(move, "segment", "") or getattr(move, "phase", "")
+    return effective_phase_of(
+        raw,
+        getattr(move, "phase_method", PHASE_METHOD_DEFAULT),
+        getattr(move, "chess_phase", ""),
+    )
 
 
 def phase_stats_by(moves: list[MoveAnalysis], phase_of) -> dict:

@@ -339,3 +339,50 @@ class TestPhaseStatsUseEffectivePhase:
         assert restored.chess_phase_stats == analysis.chess_phase_stats
         # Uložený phase_stats se nepřepisuje (součást identity cache).
         assert restored.phase_stats == analysis.phase_stats
+
+
+# ── AUD-P2-2: every consumer uses the effective phase (material mode too) ──
+
+
+def test_effective_phase_of_matches_effective_phase():
+    from lichess_analyzer_mcp.models.game import effective_phase_of
+
+    assert effective_phase_of("opening", PHASE_METHOD_DEFAULT, "endgame") == "opening"
+    assert effective_phase_of("opening", PHASE_METHOD_MATERIAL, "endgame") == "endgame"
+    assert effective_phase_of("middlegame", PHASE_METHOD_MATERIAL, "") == "middlegame"
+    move = _move(phase="opening", chess_phase="endgame", phase_method=PHASE_METHOD_MATERIAL)
+    assert effective_phase_of(move.phase, move.phase_method, move.chess_phase) == effective_phase(move) == "endgame"
+
+
+def test_flagged_moves_and_phase_summary_use_effective_phase():
+    from lichess_analyzer_mcp.tools.coaching_single_game import _flagged_moves, _phase_summary
+
+    move = _move(phase="opening", chess_phase="endgame", phase_method=PHASE_METHOD_MATERIAL)
+    analysis = _analysis(move)
+    flagged = _flagged_moves(analysis.to_dict())
+    assert flagged[0]["phase"] == "endgame"
+    summary = _phase_summary(analysis)
+    assert set(summary) == {"endgame"}
+    assert summary["endgame"]["flagged"] == 1
+
+
+def test_narrative_vector_phase_facts_use_effective_phase_for_dicts():
+    from lichess_analyzer_mcp.services.narrative_vector import build_narrative_vector_v2
+
+    move = _move(phase="opening", chess_phase="endgame", phase_method=PHASE_METHOD_MATERIAL)
+    raw = _analysis(move).to_dict()["moves"]
+    vector = build_narrative_vector_v2(
+        {
+            "result": "0-1",
+            "color": "white",
+            "opening": "Test",
+            "time_control": "300+0",
+            "acpl": 40.0,
+            "phase_stats": {"endgame": {"acpl": 40.0, "move_count": 1, "flagged": 1}},
+        },
+        raw,
+    )
+    facts = {fact["id"]: fact["value"] for fact in vector["facts"]}
+    assert facts["turning.40.phase"] == "endgame"
+    assert facts["error_profile.by_phase.endgame.count"] == 1
+    assert "error_profile.by_phase.opening.count" not in facts

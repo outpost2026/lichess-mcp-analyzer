@@ -35,11 +35,21 @@ from lichess_analyzer_mcp.services.narrative_v2 import (
     move_label,
     player_outcome,
 )
+from lichess_analyzer_mcp.models.game import PHASE_METHOD_DEFAULT, effective_phase_of
 
 NARRATIVE_VECTOR_SCHEMA = "narrative_fact_vector"
 NARRATIVE_VECTOR_VERSION = "0.2"
 FACT_STATUSES = frozenset({"measured", "derived", "hypothesis"})
 _POSITIVE_PROFILE_KEYS = ("best", "good", "inaccuracy", "mistake", "blunder")
+
+
+def _flagged_phase(move: Mapping[str, Any]) -> str:
+    """Effective phase for a flagged-move dict (matches detectors/phase_stats)."""
+    return effective_phase_of(
+        str(move.get("segment") or move.get("phase") or ""),
+        str(move.get("phase_method") or PHASE_METHOD_DEFAULT),
+        str(move.get("chess_phase") or ""),
+    )
 
 
 def build_positive_profile(moves: Iterable[Mapping[str, Any]]) -> dict[str, int] | None:
@@ -307,7 +317,7 @@ def build_narrative_vector_v2(
                 source=f"flagged_moves[ply={ply}].win_prob_after",
                 status="derived",
             )
-        phase_raw = str(m.get("phase") or "?")
+        phase_raw = _flagged_phase(m) or "?"
         _add(
             facts,
             entity,
@@ -625,7 +635,7 @@ def build_narrative_vector_v2(
                     source="flagged_moves[].classification",
                     status="derived",
                 )
-        by_phase = Counter(str(m.get("phase")) for m in move_list)
+        by_phase = Counter(_flagged_phase(m) for m in move_list)
         for phase_key in ("opening", "middlegame", "endgame"):
             count = by_phase.get(phase_key)
             if count:
