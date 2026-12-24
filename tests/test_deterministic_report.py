@@ -188,3 +188,16 @@ def test_missed_mate_and_game_impact_reach_the_report():
     assert "winning_to_winning" in line
     assert "mate missed: 10 via e6+" in line
     assert "e6+," not in line
+
+
+def test_accuracy_warning_thresholds_match_classifier_boundaries():
+    from lichess_analyzer_mcp.services.game_analyzer import _classify_move
+    from lichess_analyzer_mcp.tools.coaching_single_game import _accuracy_warning
+
+    flag = {"mate_missed": None, "eval_after_mover_cp": None}
+    assert _classify_move(300) == "blunder"
+    assert _accuracy_warning([{**flag, "cp_loss": 300.0}]) == "contains_blunder"
+    assert _accuracy_warning([{**flag, "cp_loss": 299.9}]) == "contains_mistake"
+    assert _classify_move(150) == "mistake"
+    assert _accuracy_warning([{**flag, "cp_loss": 150.0}]) == "contains_mistake"
+    assert _accuracy_warning([{**flag, "cp_loss": 149.9}]) is None

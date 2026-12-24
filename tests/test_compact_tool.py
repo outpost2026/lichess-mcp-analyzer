@@ -350,6 +350,25 @@ def test_build_response_defaults_to_narrative_v2(monkeypatch):
     assert result["llm"]["narrative_pipeline"]["depth"] == "compact"
 
 
+def test_clock_text_avoids_forbidden_ply_token(monkeypatch):
+    _install(monkeypatch)
+    import lichess_analyzer_mcp.services.game_analyzer as ga
+
+    monkeypatch.setattr(
+        ga,
+        "clock_data_for_game",
+        lambda gid: {"status": "ok", "plies": {1: "0:02:00", 3: "0:01:50"}},
+    )
+    result = asyncio.run(
+        cs.lichess_coaching_single_game(
+            "testgame", color="white", depth=14, output_format="detailed", use_llm=False
+        )
+    )
+    base = result["report"].split("\n\n## Insight Cards")[0]
+    assert "půltah 1 0:02:00 -> půltah 3 0:01:50 (2 měřených půltahů)" in base
+    assert "ply 1" not in base.lower()
+
+
 def test_offline_etl_skips_pv_recovery_and_cache_refresh(monkeypatch):
     _install(monkeypatch)
 

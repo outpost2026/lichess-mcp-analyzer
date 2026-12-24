@@ -272,3 +272,50 @@ def test_narrative_v2_kill_switch_helper_defaults_on():
     assert narrative_v2_enabled({"NARRATIVE_V2": ""}) is True
     assert narrative_v2_enabled({"NARRATIVE_V2": "0"}) is False
     assert narrative_v2_enabled({"NARRATIVE_V2": "off"}) is True
+
+
+def test_decisive_best_move_with_move_number_is_grounded():
+    quiet_decisive = {
+        "ply": 33,
+        "san": "Rc1",
+        "classification": "inaccuracy",
+        "cp_loss": 60,
+        "phase": "middlegame",
+        "win_prob_before": 0.42,
+        "win_prob_after": 0.38,
+        "best_move_san": "a4",
+        "game_impact": "equal_to_losing",
+    }
+    pack = build_fact_pack_v2(META, [*MOVES, quiet_decisive])
+    text = (
+        "## Co se stalo\nHra 0-1.\n\n"
+        "## Klíčový moment\n17. Rc1 byla chyba, správně bylo 17. a4; 23. Qxb7 také.\n\n"
+        "## Co se povedlo\nNic.\n\n"
+        "## Do další hry\nKdyž přijde tichý tah, tak zkontroluj hrozby."
+    )
+    probs = validate_specificity(text, pack)
+    assert not any(p.startswith("ungrounded_move:") for p in probs), probs
+
+
+def test_number_grounding_is_token_bounded():
+    pack = "- 23. Qxb7, ACPL 10.7"
+    base = (
+        "## Co se stalo\nŠance {num} %.\n\n"
+        "## Klíčový moment\n23. Qxb7 byla chyba.\n\n"
+        "## Co se povedlo\nNic.\n\n"
+        "## Do další hry\nKdyž přijde tichý tah, tak zkontroluj hrozby."
+    )
+    bad = validate_specificity(base.format(num="10"), pack)
+    assert "ungrounded_number:10" in bad, bad
+    ok = validate_specificity(base.format(num="10.7"), pack)
+    assert not any(p.startswith("ungrounded_number:") for p in ok), ok
+
+
+def test_outcome_inversion_outside_co_se_stalo_is_caught():
+    text = (
+        "## Co se stalo\nHra 1-0.\n\n"
+        "## Klíčový moment\nProhrál jsi v lepší pozici.\n\n"
+        "## Co se povedlo\nNic.\n\n"
+        "## Do další hry\nKdyž ..., tak ...."
+    )
+    assert validate_outcome_claim(text, "1-0", "white") == ["outcome_mismatch:expected_win"]

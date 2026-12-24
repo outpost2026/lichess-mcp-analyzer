@@ -277,10 +277,10 @@ def _accuracy_warning(flagged: list[dict]) -> str | None:
             continue
         if cp > 5000:
             return ACCURACY_WARNING_MATE_OUTLIER
-        if cp > 300:
+        if cp >= 300:
             return ACCURACY_WARNING_BLUNDER
     if any(
-        isinstance(flag.get("cp_loss"), (int, float)) and flag["cp_loss"] > 150 for flag in flagged
+        isinstance(flag.get("cp_loss"), (int, float)) and flag["cp_loss"] >= 150 for flag in flagged
     ):
         return ACCURACY_WARNING_MISTAKE
     return None
@@ -700,9 +700,11 @@ async def build_response(
             first_ply, first_clock = items[0]
             last_ply, last_clock = items[-1]
             # High-SNR: a compact clock trajectory instead of 12 raw comments.
+            # "půltah" (not "ply") keeps the fact printable in the LLM narrative:
+            # validate_narrative_format forbids the token `ply`.
             clock_text = (
-                f"ply {first_ply} {first_clock} -> ply {last_ply} {last_clock} "
-                f"({len(items)} měřených plies)"
+                f"půltah {first_ply} {first_clock} -> půltah {last_ply} {last_clock} "
+                f"({len(items)} měřených půltahů)"
             )
         else:
             clock_text = "clock_data_unavailable"

@@ -405,12 +405,18 @@ def _norm_ref(num: str, dots: str, san: str) -> str:
     return f"{num}{'...' if len(dots) >= 2 else '.'} {san}"
 
 
+def _number_tokens(text: str) -> set[str]:
+    """Whole numeric tokens; '10.7' never authorizes '10' or '7' separately."""
+    return {token.replace(",", ".") for token in _NUMBER_TOKEN_RE.findall(text or "")}
+
+
 def _pack_numbers(pack: str) -> set[str]:
-    return set(NUM_RE.findall(pack))
+    return _number_tokens(pack)
 
 
 _PACK_LINE_RE = re.compile(r"^-\s*(\d{1,3})(\.{1,3})\s+\S+")
 _PACK_BEST_RE = re.compile(r"správně bylo\s+([^\s,.;()]+)")
+_NUMBER_TOKEN_RE = re.compile(r"(?<![\w.,])\d+(?:[.,]\d+)?(?![0-9]|[.,]\d)")
 
 
 def _pack_best_refs(fact_pack: str) -> set[str]:
@@ -418,14 +424,17 @@ def _pack_best_refs(fact_pack: str) -> set[str]:
 
     The pack line `- 19... Qd5, ..., správně bylo Bxc5.` grounds both
     `19... Qd5` and `19... Bxc5` (same ply), so a model that expands the
-    best move with the correct move number is not falsely flagged.
+    best move with the correct move number is not falsely flagged. The same
+    applies to `- Rozhodující tah: 17. Rc1, ..., správně bylo a4`.
     """
     refs: set[str] = set()
     for raw in fact_pack.splitlines():
         line = raw.strip()
-        label = _PACK_LINE_RE.match(line)
         best = _PACK_BEST_RE.search(line)
-        if label and best:
+        if not best:
+            continue
+        label = MOVE_RE.search(line[: best.start()])
+        if label:
             refs.add(_norm_ref(label.group(1), label.group(2), best.group(1)))
     return refs
 
@@ -459,13 +468,11 @@ def validate_specificity(text: str, fact_pack: str) -> list[str]:
     for r in sorted(set(refs)):
         if r not in allowed_refs and r not in fact_pack:
             problems.append(f"ungrounded_move:{r}")
-    covered = set()
-    for m in MOVE_RE.finditer(body):
-        covered.update(NUM_RE.findall(m.group(0)))
-    allowed = _pack_numbers(fact_pack) | covered
     scan = re.sub(r"##[^\n]*", "", body)
     scan = re.sub(r"\b\d+\s*(?:minut\w*|min\b)", "", scan)  # drill length is allowed
-    for n in sorted(set(NUM_RE.findall(scan)) - allowed):
+    scan = MOVE_RE.sub(" ", scan)  # move numbers are grounded above, as whole refs
+    allowed = _pack_numbers(fact_pack)
+    for n in sorted(_number_tokens(scan) - allowed):
         problems.append(f"ungrounded_number:{n}")
     for phrase in GENERIC_PHRASES:
         if phrase in low:
@@ -479,7 +486,7 @@ def validate_specificity(text: str, fact_pack: str) -> list[str]:
 _OUTCOME_LOSS_RE = re.compile(
     r"\b(?:prohráls|prohrál\s+jsi|prohrála\s+jsi|prohráli\s+jsme|"
     r"prohrál\s+(?:jako|partii|v\s+této)|byl\s+jsi\s+poražen|byla\s+jsi\s+poražena|"
-    r"skončilo\s+(?:to|partie)\s+prohrou)\b",
+    r"skončilo\s+(?:to|partie)\s+prohrou|tvoje\s+prohra|tvá\s+prohra)\b",
     re.IGNORECASE,
 )
 _OUTCOME_WIN_RE = re.compile(
@@ -495,15 +502,12 @@ _OUTCOME_DRAW_RE = re.compile(
 
 
 def _outcome_scope(text: str) -> str:
-    """The result claim belongs in 'Co se stalo'; check that section first."""
-    body = text or ""
-    marker = "## Co se stalo"
-    idx = body.find(marker)
-    if idx == -1:
-        return body
-    rest = body[idx + len(marker) :]
-    nxt = rest.find("\n## ")
-    return rest[:nxt] if nxt != -1 else rest
+    """Check outcome claims in the whole narrative, not only 'Co se stalo'.
+
+    An inverted result anywhere ("prohrál jsi" in Klíčový moment / Co se
+    povedlo) is still factually wrong for the player.
+    """
+    return text or ""
 
 
 def validate_outcome_claim(text: str, result: Any, color: Any) -> list[str]:
@@ -548,7 +552,7 @@ def specificity_score(text: str, fact_pack: str) -> dict[str, Any]:
     anchored = 0
     for s in sentences:
         has_move = any(_norm_ref(*m.groups()) in allowed_refs for m in MOVE_RE.finditer(s))
-        has_num = any(n in nums for n in NUM_RE.findall(s))
+        has_num = any(tok in nums for tok in _number_tokens(s))
         if has_move or has_num:
             anchored += 1
     generic = sum(1 for p in GENERIC_PHRASES if p in (text or "").lower())
