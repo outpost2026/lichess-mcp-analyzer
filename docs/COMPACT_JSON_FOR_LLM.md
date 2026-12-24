@@ -62,7 +62,7 @@ artifact.
 | `patterns[]` | behavioural layer: id, short `nm`/`mit` (name and ≤50-char mitigation, 2.7/C-2), **ordinal `strength`** 0-1 (emitted as `conf`), frequency, severity, affected plies, and `support` (0-1 or null). Full name/mitigation stay in detailed. `conf` is not a probability (P1) and is **0-1**; the detailed payload's `confidence` is also **0-1** (same number, D26) - only cross-game artifacts use 0-100, so never mix the two families |
 | `patterns[].support` | 2.3/P0-4: measured share of flagged moves in this game covered by that pattern (`flagged_moves_in_game` basis, denominator in detailed `evidence_support_n_units`). Null = no measured move. This is **evidence support**, not detector strength |
 | `patterns[].pv_coverage` | 2.8: measured share of this pattern's plies that carry a PV (`pv`), 0-1 or null when the pattern has no plies. It tells an LLM how much of the pattern's evidence is actually observable — a low value means the pattern is less verifiable, not less present |
-| `precision` | 2.8: `{opening, middlegame, endgame, basis}`. **Currently all phase values are `null` with `basis: not_calibrated`** — there are no labeled outcomes, so no precision number may be invented. Never replace `null` with a guessed value |
+| `precision` | 2.8/2.9 only: `{opening, middlegame, endgame, basis}` all `null` with `basis: not_calibrated`. 3.0 omits the constant placeholder entirely (no calibrated precision exists; do not invent one) |
 | `decisive_moves` | 2.9: `{ply, move, cp, game_impact, mate_missed, mate_via, best}[]` for **every mate transition** (`winning_to_mate`, `equal_to_mate`, `losing_to_mate`) plus `winning/equal_to_losing`, ranked by `cp` descending. A missed mate is decisive even when the impact stayed winning. `mate_via` names the mating SAN; `best` the engine choice |
 | `momentum_moves` | 2.9: `{ply, move, cp, game_impact, mate_missed, mate_via, best}[]` for `winning_to_winning` swings that still deserve narration: `mate_missed > 0` OR `cp > 500`. Example: aFZC293b white 41 `Nxd6+` 9124 cp with `mate_missed=3 via Nf6+` — the single most important moment was previously absent from the structured decisive list |
 | `confidence_dims` | 2.3/P0-4: mandatory. `kinds` = `detection_strength`, `evidence_support`, `behavioral_confidence`; `published_kind = detection_strength` names what `conf` means; `behavioral_confidence = null` with `behavioral_confidence_reason = not_calibrated`. Never present a pattern `conf` as a calibrated probability |
@@ -76,7 +76,7 @@ artifact.
 | `pv_played_unavailable` | `ply -> reason` (`rank_not_in_engine_lines`, `rank_unknown`, `no_continuation`, `no_engine_lines`) when the played-move continuation is unavailable (D32, 2.7) |
 | `clusters` | runs of >= 3 consecutive flagged own moves (time-pressure signal), each with `from`, `to`, `count`, `total_cp` and `plies` — the exact moves in the run (D32) |
 | `fen_before` | `ply -> FEN`, only for `cp > 100` (reproducible drill positions). Detailed 1.2 carries `flagged_moves[].fen_before` for **every** flag, so a narrative that needs the position of a small inaccuracy must use the detailed payload |
-| `report` | short deterministic summary, ≤900 chars, never truncated mid-structure |
+| `report` | Optional (2.9 and serializer `include_report=True`); the 3.0 build_response output omits it - the report lives in detailed 1.2 only. Short deterministic summary, <=900 chars, never truncated mid-structure |
 | `llm` | `{status, provider, reason}`; `failed` + `deterministic` means no LLM was used |
 
 ### Perspective and eval POV

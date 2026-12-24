@@ -85,6 +85,7 @@ def test_default_is_compact_v2(monkeypatch):
     assert result["v"] == "3.0"
     assert result["game"]["id"] == "testgame"
     assert result["flags"][0]["ply"] == 3
+    assert "report" not in result  # 3.0: compact does not duplicate the report
 
 
 def test_detailed_returns_schema_12(monkeypatch):

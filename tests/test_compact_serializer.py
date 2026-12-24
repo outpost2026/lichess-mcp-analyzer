@@ -246,15 +246,10 @@ def test_v29_momentum_moves_rule():
 
 
 def test_v28_honesty_fields_present():
-    """2.8: precision is honest null, pv_coverage is measured per pattern."""
+    """3.0: decisive_moves/pv_coverage stay; constant precision placeholder dropped."""
     out = _compact()
     assert out["v"] == "3.0"
-    assert out["precision"] == {
-        "opening": None,
-        "middlegame": None,
-        "endgame": None,
-        "basis": "not_calibrated",
-    }
+    assert "precision" not in out
     assert isinstance(out["decisive_moves"], list)
     assert all("pv_coverage" in pattern for pattern in out["patterns"])
 
@@ -307,6 +302,12 @@ def _downgrade_3_0_to_2_9(payload: dict) -> dict:
     probe["summary"].pop("moves_analyzed", None)
     for phase in ("opening", "middlegame", "endgame"):
         probe["summary"]["phases"][phase] = probe["summary"]["phases"][phase][:2]
+    probe["precision"] = {
+        "opening": None,
+        "middlegame": None,
+        "endgame": None,
+        "basis": "not_calibrated",
+    }
     return probe
 
 
@@ -747,6 +748,15 @@ def test_report_omitted_when_no_safe_boundary():
     full = {**FULL, "report": "x" * (MAX_REPORT_CHARS + 50)}
     out = to_compact_v2(full, game_meta=GAME_META)
     assert "report" not in out
+
+
+def test_include_report_false_omits_report_and_shrinks_payload():
+    with_report = to_compact_v2(FULL, game_meta=GAME_META, moves=MOVES)
+    without = to_compact_v2(FULL, game_meta=GAME_META, moves=MOVES, include_report=False)
+    assert "report" in with_report
+    assert "report" not in without
+    assert compact_size(without) < compact_size(with_report)
+    validate_compact(without)
 
 
 def test_unmeasured_values_are_null_not_guessed():

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://lichess-analyzer-mcp/schemas/single_game_v2_compact_3.0.json",
   "title": "single_game_v2_compact_3.0",
-  "description": "Compact single-game output for LLM self-coaching, schema 3.0. Additive over 2.9: summary.moves_analyzed publishes the measured move denominator (integer or null), and summary.phases[phase] is [acpl, flagged_count, move_count] so phase ACPL has its real sample size; insight cards can be reproduced from compact alone. Null is never a guessed number.",
+  "description": "Compact single-game output for LLM self-coaching, schema 3.0. Additive over 2.9: summary.moves_analyzed publishes the measured move denominator (integer or null), and summary.phases[phase] is [acpl, flagged_count, move_count] so phase ACPL has its real sample size; insight cards can be reproduced from compact alone. The constant precision placeholder was removed (no calibrated precision exists; declared absent). Null is never a guessed number.",
   "type": "object",
   "required": [
     "v",
@@ -14,7 +14,6 @@
     "patterns_meta",
     "confidence_dims",
     "pipeline",
-    "precision",
     "decisive_moves",
     "momentum_moves"
   ],
@@ -825,46 +824,6 @@
             "string",
             "null"
           ]
-        }
-      }
-    },
-    "precision": {
-      "type": "object",
-      "description": "Honest precision per phase. null + basis=not_calibrated until labeled outcome data exists.",
-      "additionalProperties": false,
-      "required": [
-        "opening",
-        "middlegame",
-        "endgame",
-        "basis"
-      ],
-      "properties": {
-        "opening": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0,
-          "maximum": 1
-        },
-        "middlegame": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0,
-          "maximum": 1
-        },
-        "endgame": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0,
-          "maximum": 1
-        },
-        "basis": {
-          "const": "not_calibrated"
         }
       }
     },

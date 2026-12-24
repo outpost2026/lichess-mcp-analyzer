@@ -1047,12 +1047,9 @@ async def build_response(
         "scope": "single_game",
         "cross_game_suppressed": True,
         "reason": (
-            "Single-game scope: only per-move evidence is aggregated. "
-            "Cross-game detectors need >=3 games and are suppressed."
+            "Single-game scope: per-move evidence only; cross-game detectors suppressed (>=3 games)."
             if patterns
-            else "No flagged move met a single-game pattern threshold. "
-            "Every flagged move carries an explicit unclassified_reason. "
-            "Cross-game detectors need >=3 games and are suppressed."
+            else "No flagged move met a single-game pattern threshold; cross-game detectors suppressed (>=3 games)."
         ),
         # Q4 experiment: label the payload so flag-on output can never be
         # mistaken for a production DBCL detection run. Cache is keyed by the
@@ -1191,30 +1188,28 @@ async def build_response(
     # FIX-017: compact is the default; schema 1.2 is opt-in as "detailed".
     if output_format in ("compact", "both"):
         from lichess_analyzer_mcp.services.compact_serializer import (
-            MAX_REPORT_CHARS,
             to_compact_v2,
             validate_compact,
         )
         from lichess_analyzer_mcp.services.insight_cards import (
             build_insight_cards,
-            fit_short_section,
-            render_compact_insight_section,
             render_insight_section,
         )
 
+        # SNR (3.0): the compact payload no longer duplicates the report text.
+        # The structured fields are the source; the markdown report lives in
+        # detailed and cards are reproducible from compact 3.0 fields alone.
         compact = to_compact_v2(
             response,
             game_meta=game_info,
             moves=moves,
             pv_unavailable=pv_unavailable,
+            include_report=False,
         )
         validate_compact(compact)
 
-        # I1/I4/I5: report-only Insight cards over compact 2.9. No new field,
-        # no schema bump, no new tool - only a markdown section. The compact
-        # budget is 900 chars: the short variant is attached after clipping the
-        # base report at a safe boundary, so the cards are visible in the
-        # primary artifact (P0-3) without exceeding the contract limit.
+        # I1/I4/I5: report-only Insight cards over compact 3.0. Appended to the
+        # detailed report only; compact stays lean and self-contained.
         moves_n = analysis_block.get("moves_analyzed")
         insights = build_insight_cards(
             compact, moves_analyzed=moves_n if isinstance(moves_n, int) else None
@@ -1230,12 +1225,6 @@ async def build_response(
             if isinstance(meta, dict):
                 meta["chars"] = len(new_report)
                 meta["full_chars"] = len(new_report)
-            short_section = render_compact_insight_section(insights)
-            base_compact = (compact.get("report") or "").rstrip()
-            fitted = fit_short_section(base_compact, short_section, MAX_REPORT_CHARS)
-            if fitted:
-                compact["report"] = fitted
-                validate_compact(compact)
         if output_format == "compact":
             return compact
         return {"compact": compact, "detailed": response}

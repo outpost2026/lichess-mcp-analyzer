@@ -541,11 +541,9 @@ def _patterns_meta(full: dict, coverage: dict) -> dict:
     reason = (src.get("reason") or "").strip()
     if not reason:
         reason = (
-            "No flagged move met a single-game pattern threshold. "
-            "Cross-game detectors need >=3 games and are suppressed."
+            "No flagged move met a single-game pattern threshold; cross-game detectors suppressed (>=3 games)."
             if coverage["unclassified"]
-            else "Single-game scope: only per-move evidence is aggregated. "
-            "Cross-game detectors need >=3 games and are suppressed."
+            else "Single-game scope: per-move evidence only; cross-game detectors suppressed (>=3 games)."
         )
     out = {
         "scope": "single_game",
@@ -565,6 +563,7 @@ def to_compact_v2(
     game_meta: dict | None = None,
     moves: list[dict] | None = None,
     pv_unavailable: dict[int | str, str] | None = None,
+    include_report: bool = True,
 ) -> dict:
     """Serialize a contract v1.2 coaching payload to schema 2.7.
 
@@ -735,9 +734,11 @@ def to_compact_v2(
         ),
     }
 
-    # 2.8 / REVIEW-CROSS: evidence honesty fields (no fabricated precision).
+    # 3.0 drops the constant `precision` placeholder (all-null until
+    # calibration exists); 2.8/2.9 keep it in their frozen schema.
     if SCHEMA_V in _V28_PLUS:
-        compact["precision"] = _precision_block()
+        if SCHEMA_V in ("2.8", "2.9"):
+            compact["precision"] = _precision_block()
         compact["decisive_moves"] = _decisive_moves(flags)
     if SCHEMA_V in _V29_PLUS:
         compact["momentum_moves"] = _momentum_moves(flags)
@@ -790,9 +791,10 @@ def to_compact_v2(
     }
     if fen_before:
         compact["fen_before"] = fen_before
-    report = _clip_report(full.get("report") or "")
-    if report:
-        compact["report"] = report
+    if include_report:
+        report = _clip_report(full.get("report") or "")
+        if report:
+            compact["report"] = report
     llm = _llm(full.get("llm"))
     if llm:
         compact["llm"] = llm
@@ -874,15 +876,19 @@ def validate_compact(data: dict) -> None:
         "llm",
         "unclassified",
     }
+    if data["v"] in ("2.8", "2.9"):
+        optional_top.add("precision")
     if data["v"] in _V28_PLUS:
-        optional_top |= {"precision", "decisive_moves"}
+        optional_top.add("decisive_moves")
     if data["v"] in _V29_PLUS:
         optional_top.add("momentum_moves")
     _check_keys(data, _REQUIRED_TOP, _REQUIRED_TOP | optional_top, "$")
-    if data["v"] in _V28_PLUS:
+    if data["v"] in ("2.8", "2.9"):
         for key in ("precision", "decisive_moves"):
             if key not in data:
                 _fail(f"$.{key}", f"required in {data['v']}")
+    elif data["v"] == "3.0" and "decisive_moves" not in data:
+        _fail("$.decisive_moves", "required in 3.0")
     if data["v"] in _V29_PLUS and "momentum_moves" not in data:
         _fail("$.momentum_moves", f"required in {data['v']}")
     if data["v"] not in SUPPORTED_VERSIONS:
@@ -1097,19 +1103,22 @@ def validate_compact(data: dict) -> None:
                 _fail(f"{path}.pv_coverage", "must be a number 0..1 or null")
 
     if data["v"] in _V28_PLUS:
-        precision = data["precision"]
-        _check_keys(
-            precision,
-            {"opening", "middlegame", "endgame", "basis"},
-            {"opening", "middlegame", "endgame", "basis"},
-            "$.precision",
-        )
-        for phase in ("opening", "middlegame", "endgame"):
-            value = precision[phase]
-            if value is not None and (not isinstance(value, (int, float)) or not 0 <= value <= 1):
-                _fail(f"$.precision.{phase}", "must be a number 0..1 or null")
-        if precision["basis"] != "not_calibrated":
-            _fail("$.precision.basis", "must be 'not_calibrated' until labeled data exists")
+        if data["v"] in ("2.8", "2.9"):
+            precision = data["precision"]
+            _check_keys(
+                precision,
+                {"opening", "middlegame", "endgame", "basis"},
+                {"opening", "middlegame", "endgame", "basis"},
+                "$.precision",
+            )
+            for phase in ("opening", "middlegame", "endgame"):
+                value = precision[phase]
+                if value is not None and (
+                    not isinstance(value, (int, float)) or not 0 <= value <= 1
+                ):
+                    _fail(f"$.precision.{phase}", "must be a number 0..1 or null")
+            if precision["basis"] != "not_calibrated":
+                _fail("$.precision.basis", "must be 'not_calibrated' until labeled data exists")
         decisive_keys = {"ply", "move", "cp", "game_impact"}
         if data["v"] in _V29_PLUS:
             decisive_keys |= {"mate_missed", "mate_via", "best"}

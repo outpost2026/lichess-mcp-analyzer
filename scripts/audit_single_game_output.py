@@ -87,8 +87,9 @@ def audit(path: str, schemas: dict) -> dict:
         if compact["summary"].get("acc_warning") == detailed["analysis"].get("accuracy_warning")
         else "FAIL"
     )
+    compact_report_ok = ("report" in compact) or str(compact.get("v") or "") == "3.0"
     result["checks"]["report_present_both"] = (
-        "PASS" if isinstance(compact.get("report"), str) and detailed.get("report") else "MISSING"
+        "PASS" if detailed.get("report") and compact_report_ok else "MISSING"
     )
     result["checks"]["cache_hit_mirror"] = (
         "PASS" if detailed["cache"]["hit"] == detailed["timings"]["cache_hit"] else "FAIL"
@@ -128,7 +129,7 @@ def audit(path: str, schemas: dict) -> dict:
             "detail": f"{alias_pairs} duplicated eval alias values in detailed flags (D9, required)",
         }
     )
-    if detailed.get("report") != compact.get("report"):
+    if "report" in compact and detailed.get("report") != compact.get("report"):
         result["findings"].append(
             {
                 "id": "F3_report_rewritten_in_compact",
