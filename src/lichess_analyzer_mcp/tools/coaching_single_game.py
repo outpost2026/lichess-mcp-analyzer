@@ -810,6 +810,7 @@ async def build_response(
         }
         # v2 (docs/AUDIT_NARRATIVE_V2.md): grounded move references + if-then habit.
         # `flagged` holds the player's moves only; opponent errors need a follow-up.
+        opponent_moves = getattr(analysis_obj, "opponent_moves", None)
         narrative_vector = build_narrative_vector_v2(
             {
                 "result": game_info.get("result", "?"),
@@ -834,6 +835,7 @@ async def build_response(
                 "positive_profile": build_positive_profile(analysis.get("moves", [])),
             },
             flagged,
+            opponent_moves if isinstance(opponent_moves, list) else (),
             include_pv=fact_variant == "rich",
         )
         v2_pack = render_fact_pack_v2(narrative_vector)

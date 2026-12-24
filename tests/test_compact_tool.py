@@ -327,6 +327,54 @@ def test_mcp_sampling_fallback_receives_legacy_prompt_when_v2_disabled(monkeypat
     assert captured["system"] == NARRATIVE_SYSTEM_PROMPT
 
 
+def test_build_response_passes_opponent_moves_to_v2_vector(monkeypatch):
+    analysis = _analysis()
+    analysis.opponent_moves = [
+        {
+            "ply": 2,
+            "san": "e5",
+            "win_prob_before": 0.4,
+            "win_prob_after": 0.25,
+            "swing_pp": 15.0,
+            "source": "derived_adjacent_player_evals",
+        }
+    ]
+    data = {
+        "analysis": analysis.to_dict(),
+        "analysis_obj": analysis,
+        "color": "white",
+        "timings": {"io_s": 0.0},
+    }
+    monkeypatch.setattr(cs, "collect_single_game", lambda *a, **k: data)
+    monkeypatch.setattr(cs, "scan_single_game", lambda obj: ([], {}))
+    monkeypatch.setenv("NARRATIVE_V2", "1")
+    original = cs.build_narrative_vector_v2
+    seen = {}
+
+    def spy(meta, moves, opponent_moves=(), **kwargs):
+        seen["opponent_moves"] = opponent_moves
+        return original(meta, moves, opponent_moves, **kwargs)
+
+    monkeypatch.setattr(cs, "build_narrative_vector_v2", spy)
+    asyncio.run(
+        cs.build_response(
+            game_id="testgame",
+            username="",
+            detected_color="white",
+            depth=14,
+            mode="fast",
+            deadline_s=60.0,
+            call_started=__import__("time").perf_counter(),
+            analysis_obj=analysis,
+            io_s=0.0,
+            use_llm=False,
+            ctx=None,
+            output_format="detailed",
+        )
+    )
+    assert seen["opponent_moves"] == analysis.opponent_moves
+
+
 def test_build_response_defaults_to_narrative_v2(monkeypatch):
     _install(monkeypatch)
     monkeypatch.delenv("NARRATIVE_V2", raising=False)

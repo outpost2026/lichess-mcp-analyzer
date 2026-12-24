@@ -381,6 +381,55 @@ def _classify_move(cp_loss: float) -> str:
     return "best"
 
 
+def _derive_opponent_moves(analysis: GameAnalysis, opponent_sans: dict[int, str]) -> list[dict]:
+    """N2: derive opponent moves from adjacent measured player win probabilities.
+
+    No extra engine calls and no invented cp_loss: for two consecutive analysed
+    player moves `prev` (ply p) and `next` (ply p+2), the opponent move at p+1
+    changed the player's win probability from `prev.win_prob_after` to
+    `next.win_prob_before`. From the opponent's POV that is
+    `1 - prev.win_prob_after -> 1 - next.win_prob_before`; a positive swing
+    means the opponent's move helped the player. `source` names the derivation
+    so consumers never mistake it for a directly measured engine cp_loss.
+    """
+    out: list[dict] = []
+    moves = sorted(
+        (m for m in analysis.moves if getattr(m, "ply", None) is not None),
+        key=lambda m: int(m.ply),
+    )
+    for prev, nxt in zip(moves, moves[1:]):
+        if int(nxt.ply) != int(prev.ply) + 2:
+            continue
+        if not (getattr(prev, "analyzed", False) and getattr(nxt, "analyzed", False)):
+            continue
+        o_ply = int(prev.ply) + 1
+        san = opponent_sans.get(o_ply)
+        if not san:
+            continue
+        before_player = getattr(prev, "win_prob_after", None)
+        after_player = getattr(nxt, "win_prob_before", None)
+        if not (
+            isinstance(before_player, (int, float))
+            and not isinstance(before_player, bool)
+            and isinstance(after_player, (int, float))
+            and not isinstance(after_player, bool)
+        ):
+            continue
+        win_before = round(1.0 - float(before_player), 6)
+        win_after = round(1.0 - float(after_player), 6)
+        out.append(
+            {
+                "ply": o_ply,
+                "san": str(san),
+                "win_prob_before": win_before,
+                "win_prob_after": win_after,
+                "swing_pp": round((win_before - win_after) * 100.0, 1),
+                "source": "derived_adjacent_player_evals",
+            }
+        )
+    return out
+
+
 def _detect_segment(ply: int) -> str:
     """Časová segment podle ply (P0-3: není šachová fáze).
 
@@ -669,6 +718,7 @@ def _run_analyze_pgn(
     analysis.engine_hash_mb = engine_client.get_current_hash()
     board = game_node.board()
     player_side = chess.WHITE if player_color == "white" else chess.BLACK
+    opponent_sans: dict[int, str] = {}
 
     # Pre-count player plies so the per-move cap is derived from what is left
     # of the game budget, not from a constant (the "15 s × N" failure mode).
@@ -694,6 +744,13 @@ def _run_analyze_pgn(
             break
         ply += 1
         fen_before = board.fen()
+        if board.turn != player_side:
+            # N2: opponent moves are not engine-analysed; only their SAN is
+            # recorded so adjacent player evals can derive the swing later.
+            try:
+                opponent_sans[ply] = board.san(move)
+            except Exception:
+                pass
         if board.turn == player_side:
             player_plies_seen += 1
             remaining_moves = max(1, player_plies_total - player_plies_seen + 1)
@@ -1043,6 +1100,7 @@ def _run_analyze_pgn(
         bfs.context_window = ContextWindow(moves_before=before, moves_after=after)
     elapsed = time.perf_counter() - t_start
     analysis.game_plies_total = ply
+    analysis.opponent_moves = _derive_opponent_moves(analysis, opponent_sans)
     analysis.timings = {
         "engine_s": round(engine_time_s, 3),
         "parse_s": round(max(0.0, elapsed - engine_time_s), 3),

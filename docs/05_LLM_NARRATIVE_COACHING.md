@@ -98,7 +98,7 @@ services/coaching_base.safe_llm_call -> services/llm_client.py
 
 | ID | Oblast | Stav / další krok |
 |---|---|---|
-| P1 | Chybějící soupeřova data (N2) | `analysis.moves` obsahuje jen tahy hráče; soupeřovy chyby nejsou fakticky dostupné. Doplnit jejich analýzu/flagování a teprve pak do fact packu. |
+| P1 | Soupeřova data (N2) | **Vyřešeno 2026-12-24:** `GameAnalysis.opponent_moves` + `_derive_opponent_moves()` odvozují swing soupeřova tahu z přilehlých měřených win_prob hráče (bez nových engine callů, `source=derived_adjacent_player_evals`); `build_response` je předává do `build_narrative_vector_v2` -> fact pack `Soupeřovy chyby, které hráč nevyužil`. |
 | P2 | Sémantická validace (N3) | Deterministický claim audit existuje, ale fázovou záměnu, kauzalitu a „engine worship“ zachytí jen lidská/LLM rubrika. Zvážit atomický support audit pro vybraná tvrzení. |
 | P3 | Další růst SNR | Další hodnota není v dalším opisování čísel; potřebuje deterministická fakta o klíčové pozici (co hrozilo, co nejlepší tah řeší, dostupná braní/šachy) nebo řízeně označenou obecnou šachovou zásadu. |
 | P4 | Editor model u deep | Změřit GLM→Haiku (aktuální nastavení uživatele) proti GLM→Luna; najít výchozí doporučení pro komunitu. |

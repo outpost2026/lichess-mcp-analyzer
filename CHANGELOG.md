@@ -8,6 +8,21 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [NARRATIVE-OPPONENT] - 2026-12-24
+
+N2: soupeřovy tahy a nevyužité příležitosti ve V2 fact packu bez nových engine callů.
+
+- `GameAnalysis.opponent_moves` (cache round-trip): `_derive_opponent_moves()` počítá pro
+  každý soupeřův tah mezi dvěma měřenými tahy hráče změnu šance na výhru z pohledu soupeře
+  (`1 - prev.win_prob_after -> 1 - next.win_prob_before`), `source:
+  derived_adjacent_player_evals`, `swing_pp`; bez vymyšleného `cp_loss`.
+- `build_response` předává `opponent_moves` do `build_narrative_vector_v2`; fact pack pak
+  vydává `Soupeřovy chyby, které hráč nevyužil` (jen když soupeřův swing >= 15 a odpověď
+  hráče >= 10 bodů). Legacy cache / příliš krátké partie = prázdné, žádný odhad.
+- Testy: `tests/test_opponent_moves.py` (+4) + integrace v `tests/test_compact_tool.py`
+  (+1) -> **797 passed / 18 deselected**; live random Lichess hra `KMFYYnBP`: 44 tahů
+  hráče, 43 odvozených soupeřových tahů, fact pack obsahuje `soupeř 16... Qh4 (chyba)...`.
+
 ## [NARRATIVE] De novo audit fixes - 2026-12-24
 
 Opravy nálezů AUD-P1-1..P1-5 a AUD-P2-1..P2-7 z read-only auditu (HEAD baec5e3).

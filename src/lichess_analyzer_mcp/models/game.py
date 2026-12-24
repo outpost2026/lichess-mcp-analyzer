@@ -194,6 +194,10 @@ class GameAnalysis:
     # T2.2: total plies in the game (both sides), so a payload can say
     # "player 20 of 40 plies" without guessing. 0 = legacy cache without it.
     game_plies_total: int = 0
+    # N2: opponent moves derived from adjacent measured player win probs
+    # (no extra engine calls): {ply, san, win_prob_before, win_prob_after,
+    # swing_pp, source}. Empty for legacy cache / too-short games.
+    opponent_moves: list[dict] = field(default_factory=list)
     # P0.1/P0.2: observable contract fields.
     unanalyzed_plies: list[int] = field(default_factory=list)
     errors: list[dict] = field(default_factory=list)
@@ -230,6 +234,7 @@ class GameAnalysis:
             "blunder_fact_sheets": [bfs.to_dict() for bfs in self.blunder_fact_sheets],
             "evaluation_errors": self.evaluation_errors,
             "game_plies_total": self.game_plies_total,
+            "opponent_moves": self.opponent_moves,
             "unanalyzed_plies": self.unanalyzed_plies,
             "errors": self.errors,
             "timings": self.timings,
@@ -318,6 +323,9 @@ class GameAnalysis:
             ],
             evaluation_errors=d.get("evaluation_errors", 0),
             game_plies_total=d.get("game_plies_total", 0),
+            opponent_moves=[
+                move for move in (d.get("opponent_moves") or []) if isinstance(move, dict)
+            ],
             unanalyzed_plies=d.get("unanalyzed_plies", []),
             errors=d.get("errors", []),
             timings=d.get("timings", {}),
