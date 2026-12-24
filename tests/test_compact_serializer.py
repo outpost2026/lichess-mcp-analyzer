@@ -318,6 +318,11 @@ def _downgrade_3_0_to_2_9(payload: dict) -> dict:
         "n_patterns": n,
     }
     probe["patterns_meta"].update({"scope": "single_game", "cross_game_suppressed": True})
+    for flag in probe.get("flags") or []:
+        if isinstance(flag, dict):
+            # 2.x kept mandatory nullable rank/mate_after; 3.0 omits null.
+            flag.setdefault("rank", None)
+            flag.setdefault("mate_after", None)
     return probe
 
 
@@ -427,7 +432,6 @@ def test_all_flags_preserved_in_ply_order():
         "pstatus": "unclassified",
         "why": "quiet_positional",
         "game_impact": "winning_to_winning",
-        "mate_after": None,
         "bcp": None,
     }
     assert by_ply[40]["pstatus"] == "matched"
@@ -564,8 +568,8 @@ def test_summary_src_and_rank_unknown():
     out = to_compact_v2(full, game_meta=GAME_META)
     validate_compact(out)
     assert out["summary"]["src"] == "d14n150k_h64_live"
-    # 3.0: rank=null already states the unmeasured rank; no duplicate map entry.
-    assert out["flags"][0]["rank"] is None
+    # 3.0: absent rank already states the unmeasured rank; no duplicate map entry.
+    assert "rank" not in out["flags"][0]
     assert "34" not in (out.get("pv_played_unavailable") or {})
     assert "rank_unknown" not in (out.get("pv_played_unavailable") or {}).values()
 
@@ -753,7 +757,8 @@ def test_null_policy_consistent():
         flag["played_rank"] = 0
     unmeasured = to_compact_v2(full, game_meta=GAME_META)
     validate_compact(unmeasured)
-    assert all(flag["rank"] is None for flag in unmeasured["flags"])
+    assert all(flag.get("rank") is None and "rank" not in flag for flag in unmeasured["flags"])
+    assert all("mate_after" not in flag for flag in unmeasured["flags"])
     # Only the flag that genuinely has a motif keeps it; the rest omit the key.
     assert [flag["ply"] for flag in unmeasured["flags"] if "motif" in flag] == [40]
 
@@ -823,7 +828,9 @@ def test_unmeasured_values_are_null_not_guessed():
         "middlegame": [None, 0, 0],
         "endgame": [None, 0, 0],
     }
-    assert out["flags"][0]["rank"] is None
+    # 3.0 R8: null rank/mate_after are omitted, never emitted as null.
+    assert "rank" not in out["flags"][0]
+    assert "mate_after" not in out["flags"][0]
     validate_compact(out)
 
 
@@ -1047,10 +1054,36 @@ def test_mate_after_direction_survives_compaction():
     assert flag["mate_after"] == "against"
 
 
+def test_3_0_schema_rejects_null_rank_and_mate_after():
+    jsonschema = pytest.importorskip("jsonschema")
+    schema = json.load(
+        open(os.path.join(ROOT, "schemas/single_game_v2_compact_3.0.json"), encoding="utf-8")
+    )
+    out = _compact()
+    out["flags"][0]["rank"] = None
+    with pytest.raises(ValueError, match="rank"):
+        validate_compact(out)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(out, schema)
+    out = _compact()
+    out["flags"][0]["mate_after"] = None
+    with pytest.raises(ValueError, match="mate_after"):
+        validate_compact(out)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(out, schema)
+
+
 def test_validator_rejects_mate_impact_without_direction():
     out = _compact()
     out["flags"][0]["game_impact"] = "winning_to_mate"
+    with pytest.raises(ValueError, match="mate_after"):
+        validate_compact(out)
     out["flags"][0]["mate_after"] = None
+    with pytest.raises(ValueError, match="mate_after"):
+        validate_compact(out)
+    # A direction is only allowed on a *_to_mate impact; no null noise.
+    out["flags"][0]["game_impact"] = "winning_to_winning"
+    out["flags"][0]["mate_after"] = "for"
     with pytest.raises(ValueError, match="mate_after"):
         validate_compact(out)
 

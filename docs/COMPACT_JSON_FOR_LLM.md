@@ -9,9 +9,9 @@ It is the **default** output. Schema 1.2 (detailed) is opt-in via
 
 Measured size on the 160 perspective rows from the 157-file corpus (2026-12-24,
 current 3.0 serializer replayed over the stored detailed payloads): average
-**3,725 chars**, median 3,472, p95 7,565, max 10,916; 51/160 rows exceed 4,500
-chars and 17/160 exceed 6,000. The detailed payload averages 16,111 chars
-(4.33x compact). The historical 1.2-4.5 kB figure is a target for the primary
+**3,534 chars**, median 3,274, p95 7,067, max 10,112; 41/160 rows exceed 4,500
+chars and 16/160 exceed 6,000. The detailed payload averages 16,111 chars
+(4.56x compact). The historical 1.2-4.5 kB figure is a target for the primary
 regression, not a runtime ceiling enforced by the serializer (the 2,750-char
 unit test only uses a small synthetic fixture). Size trimming continues as a
 separate follow-up; treat the published JSON as the source of truth.
@@ -47,7 +47,7 @@ artifact.
 | `flags[]` | one entry per blunder/mistake/inaccuracy, ordered by ply |
 | `flags[].ply` | half-move number (1 = White's 1st move) |
 | `flags[].move` / `best` | SAN played vs SAN the engine preferred |
-| `flags[].class` / `cp` / `rank` | severity, centipawn loss, played-move rank among engine candidates |
+| `flags[].class` / `cp` / `rank` | severity, centipawn loss, played-move rank among engine candidates. 3.0 R8: `rank` is omitted when not measured (engine timeout / outside candidates); presence always means an integer >= 1. 2.x keep mandatory `null` |
 | `flags[].motif` | tactical tag when present (e.g. `discovered_check_capture`, `check`, `capture`) |
 | `flags[].bcp` / `eval_after_mover_cp` | the D12 anchor and post-move eval, both **mover POV**; `cp == bcp - eval_after_mover_cp` whenever both are present. `bcp` is mandatory but nullable; `eval_after_mover_cp` appears only inside the FIX-015 window and only when the arithmetic holds |
 | `flags[].eval_before_mover_cp` / `eval_before` / `eval_after` | **removed** (non-anchor before-eval in 2.6, aliases in 2.5); raw values remain in detailed 1.2 |
@@ -56,7 +56,7 @@ artifact.
 | `flags[].mate_in` | blunder only: forced mate in N moves from the best line (FIX-027); positive = for the player, negative = against |
 | `flags[].game_impact` | **mandatory** since 2.2: did the game change, from the mover's POV. 9 sign transitions (`winning_to_winning` … `losing_to_losing`) with a ±100 cp dead zone, plus 3 mate transitions (`*_to_mate`). `null` = evals not measured. A 9000 cp loss with `winning_to_winning` is a missed conversion, not a catastrophe (D29) |
 | `flags[].mate_missed` / `mate_via` | the best line mates for the mover in N moves and the played move does not; `mate_via` is the mating SAN. Present together, omitted otherwise. This is why `cp_loss` can be ~9000 while `game_impact` stays `winning_to_winning` (D31) |
-| `flags[].mate_after` | 2.7: mandatory, nullable. `for` = the mover mates after the played move, `against` = the mover is mated. Non-null **exactly** when `game_impact` ends in `_to_mate`. Without it a `losing_to_mate` flag is ambiguous — always quote it with the impact |
+| `flags[].mate_after` | direction of a forced mate AFTER the played move: `for` = the mover mates, `against` = the mover is mated. 3.0 R8: present **exactly** when `game_impact` ends in `_to_mate`, absent otherwise (never `null`). 2.7-2.9 mandatory nullable (`null` = no mate transition). Without it a `losing_to_mate` flag is ambiguous — always quote it with the impact |
 | `flags[].patterns` | pattern ids whose evidence includes this ply; omitted when none |
 | `flags[].pstatus` | `matched` or `unclassified` — every flag states whether a pattern covers it (P0-7) |
 | `flags[].why` | reason code, present **only** when `pstatus == "unclassified"` (P0-7) |

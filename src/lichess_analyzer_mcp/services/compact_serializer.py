@@ -287,15 +287,18 @@ def _flag(
 ) -> dict:
     ply = int(flag.get("ply") or 0)
     cp = _cp(flag.get("cp_loss"))
+    rank = int(flag["played_rank"]) if int(flag.get("played_rank") or 0) >= 1 else None
     out = {
         "ply": ply,
         "move": flag.get("san") or "",
         "class": flag.get("classification"),
         "cp": cp,
         "best": flag.get("best_move_san") or "",
-        # FIX-016: null means "not measured", never zero and never a guess.
-        "rank": int(flag["played_rank"]) if int(flag.get("played_rank") or 0) >= 1 else None,
     }
+    # FIX-016: null means "not measured", never zero and never a guess.
+    # 3.0 R8: omit the key when not measured; 2.x keep mandatory null.
+    if SCHEMA_V != "3.0" or rank is not None:
+        out["rank"] = rank
     # D29/2.2: the label that separates "threw the win away" from "missed the
     # mate". Derived from the mover-POV evals, so a legacy payload without the
     # field still gets it. Null = the evals were not measured.
@@ -307,7 +310,10 @@ def _flag(
     # 2.4: `{winning,equal,losing}_to_mate` is ambiguous without the direction.
     # Prefer the detailed flag's measured value; fall back to the same pure
     # classifier for legacy payloads that predate the field.
-    out["mate_after"] = flag.get("mate_after") or _mate_after
+    # 3.0 R8: mate_after exists exactly for a `*_to_mate` transition; omit null.
+    mate_after = flag.get("mate_after") or _mate_after
+    if SCHEMA_V != "3.0" or mate_after is not None:
+        out["mate_after"] = mate_after
     # 2.6/C-1: publish the D12 anchor `bcp` instead of the non-anchor
     # `eval_before_mover_cp`. `cp = bcp - eval_after_mover_cp` is then
     # arithmetically checkable by the LLM; a legacy payload without an anchor
@@ -1019,7 +1025,12 @@ def validate_compact(data: dict) -> None:
             if isinstance(move_count, bool) or not isinstance(move_count, int) or move_count < 0:
                 _fail(f"$.summary.phases.{phase}[2]", "must be an integer >= 0")
 
+    is_30 = data.get("v") == "3.0"
     required_flag = _REQUIRED_FLAG if data["v"] in SUPPORTED_VERSIONS else _REQUIRED_FLAG - {"bcp"}
+    if is_30:
+        # 3.0 R8 no null noise: rank/mate_after are omitted when not measured
+        # (mate_after exists only on a *_to_mate transition).
+        required_flag = _REQUIRED_FLAG - {"rank", "mate_after"}
     for idx, flag in enumerate(data["flags"]):
         path = f"$.flags[{idx}]"
         _check_keys(
@@ -1048,8 +1059,20 @@ def validate_compact(data: dict) -> None:
             _fail(f"{path}.cp", "must be a number")
         if not isinstance(flag["best"], str):
             _fail(f"{path}.best", "must be a string")
-        if flag["rank"] is not None and (not isinstance(flag["rank"], int) or flag["rank"] < 1):
-            _fail(f"{path}.rank", "must be an integer >= 1 or null")
+        if "rank" in flag:
+            if is_30:
+                if (
+                    isinstance(flag["rank"], bool)
+                    or not isinstance(flag["rank"], int)
+                    or flag["rank"] < 1
+                ):
+                    _fail(f"{path}.rank", "must be an integer >= 1 when present")
+            elif flag["rank"] is not None and (
+                isinstance(flag["rank"], bool)
+                or not isinstance(flag["rank"], int)
+                or flag["rank"] < 1
+            ):
+                _fail(f"{path}.rank", "must be an integer >= 1 or null")
         if "motif" in flag and not isinstance(flag["motif"], str):
             _fail(f"{path}.motif", "must be a string")
         if "alts" in flag:
@@ -1082,16 +1105,22 @@ def validate_compact(data: dict) -> None:
         if flag["game_impact"] is not None and flag["game_impact"] not in GAME_IMPACT_VALUES:
             _fail(f"{path}.game_impact", f"must be one of {GAME_IMPACT_VALUES} or null")
         # 2.4: a mate impact without a direction is not narratable.
-        mate_after = flag["mate_after"]
-        if mate_after not in ("for", "against", None):
+        mate_after = flag.get("mate_after") if is_30 else flag["mate_after"]
+        if is_30:
+            if mate_after not in ("for", "against", None):
+                _fail(f"{path}.mate_after", "must be 'for' or 'against' when present")
+        elif mate_after not in ("for", "against", None):
             _fail(f"{path}.mate_after", "must be 'for', 'against' or null")
         is_mate_impact = isinstance(flag["game_impact"], str) and flag["game_impact"].endswith(
             "_to_mate"
         )
         if is_mate_impact and mate_after is None:
             _fail(f"{path}.mate_after", "required for a *_to_mate game_impact")
-        if not is_mate_impact and mate_after is not None:
-            _fail(f"{path}.mate_after", "must be null unless game_impact ends in _to_mate")
+        if not is_mate_impact:
+            if is_30 and "mate_after" in flag:
+                _fail(f"{path}.mate_after", "must be absent unless game_impact ends in _to_mate")
+            if not is_30 and mate_after is not None:
+                _fail(f"{path}.mate_after", "must be null unless game_impact ends in _to_mate")
         if "mate_missed" in flag:
             if not isinstance(flag["mate_missed"], int) or flag["mate_missed"] < 1:
                 _fail(f"{path}.mate_missed", "must be an integer >= 1")

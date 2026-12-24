@@ -8,6 +8,22 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [COMPACT-CALIBRATION-3] - 2026-12-24
+
+3.0 R8 no null noise: `flags[].rank` a `flags[].mate_after` se vynechají, když nejsou měřené / není matový přechod.
+
+- `_flag` / `to_compact_v2` (3.0): `rank` klíč chybí, pokud rank nebyl měřen (2.x dál `rank: null`);
+  `mate_after` je přítomný přesně při `game_impact` končícím `_to_mate` (hodnota for/against),
+  jinak klíč chybí (2.x dál mandatory nullable null).
+- `schemas/single_game_v2_compact_3.0.json` + `validate_compact` (version-scoped): 3.0 flags
+  required bez rank/mate_after, `rank` integer >= 1, `mate_after` enum for/against a conditional
+  allOf vyžaduje mate_after právě při `_to_mate`; 2.9/2.8/2.7/2.6 beze změny.
+- Testy: `test_compact_serializer.py` (upraveny fixture/validator testy + nový schema test)
+  -> **806 passed / 18 deselected**.
+- Korpus 160 řádků: avg 3,724.8 -> 3,533.9 znaků (-190.9, -5.1 %), median 3,472 -> 3,274,
+  p95 7,565 -> 7,067, max 10,916 -> 10,112, >4500 51 -> 41, >6000 17 -> 16.
+- `docs/COMPACT_JSON_FOR_LLM.md`: rank/mate_after 3.0 pravidla + budget.
+
 ## [COMPACT-CALIBRATION-2] - 2026-12-24
 
 Lean `piece_reads` v compact 3.0: jen `{sq, pc, th, semantic}` (10.3 % -> 4.7 % objemu).

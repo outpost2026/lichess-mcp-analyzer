@@ -163,10 +163,8 @@
           "class",
           "cp",
           "best",
-          "rank",
           "pstatus",
           "game_impact",
-          "mate_after",
           "bcp"
         ],
         "additionalProperties": false,
@@ -195,12 +193,9 @@
             "description": "SAN of the engine best move"
           },
           "rank": {
-            "type": [
-              "integer",
-              "null"
-            ],
+            "type": "integer",
             "minimum": 1,
-            "description": "Played move rank among engine candidates; null when not measured (engine timeout). Never 0."
+            "description": "Played move rank among engine candidates. 3.0 R8 no null noise: omitted when not measured (engine timeout); presence always means an integer >= 1. Never 0."
           },
           "game_impact": {
             "type": [
@@ -292,16 +287,12 @@
             "description": "D31/2.2: SAN of the mating move the engine found. Present iff mate_missed is present and the best line names it."
           },
           "mate_after": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": "string",
             "enum": [
               "for",
-              "against",
-              null
+              "against"
             ],
-            "description": "2.4: direction of a forced mate AFTER the played move. `for` = mover mates, `against` = mover is mated. Mandatory and non-null exactly when game_impact ends in `_to_mate`; null otherwise. Without it an LLM cannot tell who was mated."
+            "description": "Direction of a forced mate AFTER the played move: `for` = mover mates, `against` = mover is mated. 3.0 R8 no null noise: present exactly when game_impact ends in `_to_mate`; absent otherwise (never null). Without it a mate impact is ambiguous."
           }
         },
         "allOf": [
@@ -361,13 +352,15 @@
               ]
             },
             "then": {
-              "properties": {
-                "mate_after": {
-                  "enum": [
-                    "for",
-                    "against"
-                  ]
-                }
+              "required": [
+                "mate_after"
+              ]
+            },
+            "else": {
+              "not": {
+                "required": [
+                  "mate_after"
+                ]
               }
             }
           }
