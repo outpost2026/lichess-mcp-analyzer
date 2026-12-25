@@ -234,6 +234,7 @@ async function narrativeJob(message) {
   if (message.editorProfile !== undefined) {
     payload.editor_profile = String(message.editorProfile);
   }
+  payload.include_history = message.includeHistory !== false;
   const created = await api("/jobs", { method: "POST", body: JSON.stringify(payload) });
   if (created.state === "done" && created.result) return created.result;
   const jobId = created.job_id;
@@ -306,6 +307,7 @@ async function narrative(message) {
   if (message.editorProfile !== undefined) {
     params.set("editor_profile", String(message.editorProfile));
   }
+  params.set("include_history", message.includeHistory === false ? "0" : "1");
   return api(
     `/games/${encodeURIComponent(message.gameId || "")}/narrative?${params.toString()}`
   );

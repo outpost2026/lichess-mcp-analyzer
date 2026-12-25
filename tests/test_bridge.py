@@ -1446,6 +1446,16 @@ def test_narrative_db_cache_rejects_changed_fact_hash_from_current_report(bridge
     assert body["source"] == "none"
 
 
+def test_deep_cache_profile_key_includes_history_switch():
+    assert bridge_module._cache_profile_key("glm", "compact", False) == "glm"
+    assert bridge_module._cache_profile_key("glm", "deep", True) == "glm|hist=1"
+    assert bridge_module._cache_profile_key("glm", "deep", False) == "glm|hist=0"
+    assert bridge_module._body_bool(False) is False
+    assert bridge_module._body_bool("false") is False
+    assert bridge_module._body_bool("1") is True
+    assert bridge_module._body_bool(None) is True
+
+
 def test_llm_config_redacts_key_and_stores_selection(bridge, monkeypatch):
     for var in (
         "OPENROUTER_API_KEY",

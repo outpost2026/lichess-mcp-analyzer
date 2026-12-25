@@ -28,7 +28,7 @@ Historický audit z 2026-12-21 (E01–E16, měření tří her, rešerše a star
 
 ## 2. Architektura a tok dat (stav 2026-12-22)
 
-Bridge **0.6.1**, extension **0.6.1**.
+Bridge **0.7.0**, extension **0.7.0**.
 
 ```
 html report (extension/report.html + report.js)
@@ -90,7 +90,7 @@ services/coaching_base.safe_llm_call -> services/llm_client.py
 - **`gold-v3` + facts v0.2 (Luna):** gate **16/16**, 201 supported / 0 unsupported, Ø 767 znaků, Ø $0,001325, Ø 15,9 s; kritická zátěž 0/16.
 - **Deep = GLM draft → Luna editor (gold-v3, facts02):** gate **16/16**, 343 supported / 0 unsupported, Ø 894 znaků, Ø latence 24,3 s; slepá recenze DeepSeek proti `gold-v3` Luna compact: Ø 4,68 vs 4,66, **coaching_value 4,38 vs 3,94**, evidence 4,94 vs 4,88, critical 0/16 vs 0/16, páry 5/6/5. Je to nejlepší dnes měřený kompromis kvalita/grounding, ale dražší (2 volání) a pomalejší.
 - Izolovaný pozitivní facts v0.2 (bez změny promptu) byl neutrální (Ø 4,62 vs 4,65; coaching_value 3,75 vs 3,69), takže samotná čísla nestačí — rozhoduje struktura promptu a schopnost modelu dodat přenositelný význam.
-- Aktuální stav: produkční default zůstává `base-v2` + `compact`; `gold-v3` a `deep` jsou experimentální/opt-in. Testy: **864 passed / 18 deselected**, mypy PASS (84 souborů).
+- Aktuální stav: produkční default zůstává `base-v2` + `compact`; `gold-v3` a `deep` jsou experimentální/opt-in. Testy: **867 passed / 18 deselected**, mypy PASS (84 souborů).
 
 ### Reanalýza a per-pozice deep-dive
 
@@ -119,7 +119,7 @@ services/coaching_base.safe_llm_call -> services/llm_client.py
 - **Historie = implicitní single-user historie.** Lichess anonymní režim nedává username; `analytics.db` je perspektiva jednoho lokálního hráče proti poolu soupeřů. Žádný username sloupec se nedoplňuje. `player_history()` v `scripts/analytics_db.py` je read-only: vyloučí aktuální hru, počítá `DISTINCT game_id`, filtruje stejnou `detector_version`, minimum N=3 předchozí hry a vylučuje legacy hry uložené ve dvou barvách (ambiguous perspective).
 - **`recommend_deep` je pouze poradní.** `services/deep_recommendation.py` kombinuje signály partie (`moves_analyzed >= 20`, numerický `max(wp_loss) >= 0.18`, `decisive`, `momentum` s `mate_missed > 0`) a historie (opakovaný pattern stejného detektoru v >= 3 předchozích hrách, aktuální `sev` high/critical; hypotéza, ne pravděpodobnost). Není součástí compact 3.0; bridge endpoint `GET /games/{id}/deep-recommendation` vrací `recommended`, `reasons`, `game_signals`, `history_signals`, `disclaimer`.
 - **UI volba:** extension 0.5.0 zobrazí badge s důvody, checkbox „Zohlednit historii hráče“ (výchozí zapnuto, lze vypnout) a ponechá `compact/deep` na uživateli. Doporučení nikdy nespustí LLM; deep generování je vždy explicitní akce. Od 0.6.0 se LLM rozbor **neukládá automaticky** do `mdDir`; stažení `.md` spustí až tlačítko „Uložit .md“. Od 0.6.1 nese každý attempt/stage `cost_usd` a celkové `llm.cost_usd`; OpenRouter používá skutečný `usage.cost`, OpenCode Go `opencode.list_cost` (allowance zvlášť), cena se ukládá do `narratives.cost_usd` a zobrazí v meta řádku rozboru. Čerstvé CSV OpenRouter aktivity se sanitizuje přes `scripts/import_openrouter_costs.py` do `data/llm_cost_summary.json` (bez identit/geo/klíčů).
-- **Deep plán:** opt-in deep bude rozšířením interního `narrative_fact_vector` (PV horizont, poziční snapshot, historická fakta), ne novým veřejným JSON kontraktem; deep fact verze vstoupí do cache identity. Plný tactical motif tagger je samostatný gated research. Podrobnosti a fáze P3-P5: `03_ASPIRATIONAL_ROADMAP.md` §9 a `AUDIT_INTEGRATION_2026-11-13.md` §16.6 (D55-D59).
+- **Deep plán:** opt-in deep je rozšířením interního `narrative_fact_vector` (PV horizont, poziční snapshot, historická fakta), ne novým veřejným JSON kontraktem; `deep_fact_version=1.1` vstupuje do cache identity, deep cache klíč nese `|hist=1/0`. Historická fakta jsou jen agregáty (`prior_games`, dominantní fáze, stejný detektor) a vždy hypotéza; checkbox „Zohlednit historii hráče“ je proplutý až do CLI (`--no-narrative-history`). Plný tactical motif tagger je samostatný gated research. Podrobnosti a fáze P3-P5: `03_ASPIRATIONAL_ROADMAP.md` §9 a `AUDIT_INTEGRATION_2026-11-13.md` §16.6 (D55-D59).
 
 ---
 

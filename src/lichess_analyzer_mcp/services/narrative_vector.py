@@ -269,6 +269,68 @@ def _add_deep_facts(
                     str(line["reason"]),
                     source=f"deep_facts.flags[{ply}].pv_horizon.{side}.reason",
                 )
+    history = deep_facts.get("history")
+    if isinstance(history, Mapping) and history.get("used") is True:
+        if history.get("available") is not True or not history.get("prior_games"):
+            _gap(
+                gaps,
+                "deep.history",
+                "unavailable",
+                "no_prior_valid_history",
+                source="deep_facts.history.available",
+            )
+        else:
+            prior_games = history.get("prior_games")
+            if isinstance(prior_games, int) and not isinstance(prior_games, bool):
+                _add(
+                    facts,
+                    "deep.history",
+                    "prior_games",
+                    prior_games,
+                    kind="deep_history",
+                    source="deep_facts.history.prior_games",
+                    status="derived",
+                )
+            rows = history.get("patterns")
+            if isinstance(rows, list):
+                for row in rows[:3]:
+                    if not isinstance(row, Mapping):
+                        continue
+                    pid = str(row.get("pattern_id") or "").strip()
+                    prior = row.get("prior_games")
+                    if not pid or isinstance(prior, bool) or not isinstance(prior, int):
+                        continue
+                    entity = f"deep.history.{pid}"
+                    label = PATTERN_CS.get(pid, str(row.get("pattern_name") or pid))
+                    _add(
+                        facts,
+                        entity,
+                        "pattern_label",
+                        label,
+                        kind="deep_history",
+                        source=f"deep_facts.history.patterns[{pid}].pattern_id",
+                        status="derived",
+                    )
+                    _add(
+                        facts,
+                        entity,
+                        "prior_games",
+                        prior,
+                        kind="deep_history",
+                        source=f"deep_facts.history.patterns[{pid}].prior_games",
+                        status="derived",
+                    )
+                    phase = row.get("dominant_phase")
+                    if isinstance(phase, str) and phase in PHASE_CS:
+                        _add(
+                            facts,
+                            entity,
+                            "dominant_phase_label",
+                            PHASE_CS[phase],
+                            kind="deep_history",
+                            source=f"deep_facts.history.patterns[{pid}].dominant_phase",
+                            status="derived",
+                        )
 
 
 def build_narrative_vector_v2(
@@ -1290,8 +1352,35 @@ def render_fact_pack_v2(vector: Mapping[str, Any]) -> str:
             parts.append(f"správně bylo {item['best_move_san']}")
         out.append("- Rozhodující tah: " + ", ".join(parts))
 
+    history_root = groups.get("deep.history", {})
+    history_prior = history_root.get("prior_games")
+    history_entities = sorted(
+        entity
+        for entity in groups
+        if entity.startswith("deep.history.") and entity != "deep.history"
+    )
+    if isinstance(history_prior, int) and not isinstance(history_prior, bool):
+        out.append("Historie hráče (jen pozorování z předchozích her; hypotéza, ne diagnóza):")
+        if history_entities:
+            for entity in history_entities:
+                item = groups[entity]
+                bits = [f"vzorec {item.get('pattern_label', '?')}"]
+                prior = item.get("prior_games")
+                if isinstance(prior, int) and not isinstance(prior, bool):
+                    bits.append(f"v {prior} předchozích hrách")
+                phase = item.get("dominant_phase_label")
+                if isinstance(phase, str) and phase:
+                    bits.append(f"nejčastěji ve fázi {phase}")
+                out.append("- " + "; ".join(bits) + ".")
+        else:
+            out.append(f"- V historii je {history_prior} předchozích her bez shody vzorců.")
+
     deep_entities = sorted(
-        (entity for entity in groups if entity.startswith("deep.")),
+        (
+            entity
+            for entity in groups
+            if entity.startswith("deep.") and entity.split(".", 1)[1].isdigit()
+        ),
         key=lambda entity: _deep_ply_key(entity.split(".", 1)[1]),
     )
     if deep_entities:

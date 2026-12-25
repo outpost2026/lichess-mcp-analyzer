@@ -161,6 +161,7 @@ async def _single_game(
     narrative_model: str = "",
     narrative_editor_provider: str = "",
     narrative_editor_model: str = "",
+    narrative_include_history: bool = True,
 ) -> dict:
     from lichess_analyzer_mcp.tools.coaching_single_game import (
         lichess_coaching_single_game,
@@ -186,6 +187,7 @@ async def _single_game(
             narrative_model=narrative_model,
             narrative_editor_provider=narrative_editor_provider,
             narrative_editor_model=narrative_editor_model,
+            narrative_include_history=narrative_include_history,
         )
 
     # D6a: two explicit-colour calls. Passing `username` would make the
@@ -208,6 +210,7 @@ async def _single_game(
             narrative_model=narrative_model,
             narrative_editor_provider=narrative_editor_provider,
             narrative_editor_model=narrative_editor_model,
+            narrative_include_history=narrative_include_history,
         )
         if report.get("status") == "error":
             # Same game, same failure: a second perspective only doubles the
@@ -234,6 +237,7 @@ async def _single_pgn(
     narrative_model: str = "",
     narrative_editor_provider: str = "",
     narrative_editor_model: str = "",
+    narrative_include_history: bool = True,
 ) -> dict:
     from lichess_analyzer_mcp.services.budget import budget_for_mode
     from lichess_analyzer_mcp.services.game_analyzer import analyze_pgn
@@ -294,6 +298,7 @@ async def _single_pgn(
             narrative_model=narrative_model,
             narrative_editor_provider=narrative_editor_provider,
             narrative_editor_model=narrative_editor_model,
+            narrative_include_history=narrative_include_history,
         )
     return reports[sides[0]] if len(sides) == 1 else reports
 
@@ -474,6 +479,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--narrative-editor-provider", default="")
     parser.add_argument("--narrative-editor-model", default="")
     parser.add_argument(
+        "--no-narrative-history",
+        action="store_true",
+        help="Deep narrative: omit single-user history facts from the fact pack.",
+    )
+    parser.add_argument(
         "--nodes-cap",
         type=int,
         default=0,
@@ -548,6 +558,7 @@ def main(argv: list[str] | None = None) -> int:
                     narrative_model=args.narrative_model,
                     narrative_editor_provider=args.narrative_editor_provider,
                     narrative_editor_model=args.narrative_editor_model,
+                    narrative_include_history=not args.no_narrative_history,
                 )
             )
         else:
@@ -566,6 +577,7 @@ def main(argv: list[str] | None = None) -> int:
                     narrative_model=args.narrative_model,
                     narrative_editor_provider=args.narrative_editor_provider,
                     narrative_editor_model=args.narrative_editor_model,
+                    narrative_include_history=not args.no_narrative_history,
                 )
             )
         _write(payload, args.out, args.ndjson)

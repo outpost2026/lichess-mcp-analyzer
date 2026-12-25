@@ -68,7 +68,7 @@ COACH = os.path.join(ROOT, "scripts", "coach_single.py")
 COACH_FULL = os.path.join(ROOT, "scripts", "coach.py")
 POSITION_SCRIPT = os.path.join(ROOT, "scripts", "analyze_position.py")
 
-VERSION = "0.6.1"
+VERSION = "0.7.0"
 NARRATIVE_TIMEOUT_S = 28.0  # MV3 fetch ceiling is 30 s
 NARRATIVE_DEEP_TIMEOUT_S = 120.0  # deep is run as an async /jobs task
 POSITION_TIMEOUT_S = 240.0  # single-position MultiPV deep-dive (d20-d24)
@@ -298,6 +298,21 @@ def _query_bool(query: dict[str, list[str]], key: str, *, default: bool) -> bool
     if raw is None or str(raw).strip() == "":
         return default
     return str(raw).strip().lower() not in ("0", "false", "no", "off")
+
+
+def _body_bool(value: Any, *, default: bool = True) -> bool:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() not in ("0", "false", "no", "off", "")
+
+
+def _cache_profile_key(profile_key: str, narrative_depth: str, include_history: bool = True) -> str:
+    """Deep cache identity includes the history-context switch."""
+    if narrative_depth == "deep":
+        return f"{profile_key}|hist={1 if include_history else 0}"
+    return profile_key
 
 
 def _doc_depth(doc: dict[str, Any]) -> int | None:
@@ -692,6 +707,7 @@ def generate_narrative(
     narrative_depth: str = DEFAULT_NARRATIVE_DEPTH,
     draft_selection: dict[str, str] | None = None,
     editor_selection: dict[str, str] | None = None,
+    include_history: bool = True,
     env_extra: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Run the LLM narrative on cached analysis; persist it for reuse.
@@ -714,7 +730,9 @@ def generate_narrative(
         else resolve_narrative_selection(DEFAULT_NARRATIVE_PROFILE)
     )
     editor = dict(editor_selection) if editor_selection else draft
-    profile_key = narrative_identity_signature(nd, draft, editor)
+    profile_key = _cache_profile_key(
+        narrative_identity_signature(nd, draft, editor), nd, include_history
+    )
 
     if not force:
         cached = get_narrative(db_path, game_id, color)
@@ -755,6 +773,8 @@ def generate_narrative(
             cmd.extend(["--depth", str(depth)])
         if nd != DEFAULT_NARRATIVE_DEPTH:
             cmd.extend(["--narrative-depth", nd])
+        if nd == "deep" and not include_history:
+            cmd.append("--no-narrative-history")
         if draft.get("provider"):
             cmd.extend(
                 [
@@ -781,6 +801,9 @@ def generate_narrative(
                 ]
             )
         env = dict(os.environ)
+        # The narrative subprocess reads the local single-user history from the
+        # same analytics projection as the bridge (not a hard-coded path).
+        env["LICHESS_ANALYTICS_DB"] = db_path
         if env_extra:
             env.update({str(k): str(v) for k, v in env_extra.items()})
         proc = subprocess.run(
@@ -1337,6 +1360,7 @@ def worker_loop(
                     narrative_depth=str(request.get("narrative_depth") or DEFAULT_NARRATIVE_DEPTH),
                     draft_selection=request.get("draft_selection"),
                     editor_selection=request.get("editor_selection"),
+                    include_history=_body_bool(request.get("include_history"), default=True),
                     env_extra=env_getter() if env_getter else None,
                 )
                 result = dict(result)
@@ -1975,7 +1999,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
             nd = selection["depth"]
             draft_sel = selection["draft"]
             editor_sel = selection["editor"]
-            profile_key = selection["profile_key"]
+            include_history = _query_bool(query, "include_history", default=True)
+            profile_key = _cache_profile_key(selection["profile_key"], nd, include_history)
             non_default = nd != DEFAULT_NARRATIVE_DEPTH or profile_key != DEFAULT_NARRATIVE_PROFILE
             with self.server._narrative_lock:
                 narrative: dict[str, Any] | None = None
@@ -2043,6 +2068,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                         return
                     try:
                         gen_kwargs: dict[str, Any] = {"force": refresh, "depth": depth}
+                        if nd == "deep":
+                            gen_kwargs["include_history"] = include_history
                         if non_default:
                             gen_kwargs.update(
                                 narrative_depth=nd,
@@ -2314,6 +2341,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     "narrative_depth": selection["depth"],
                     "draft_selection": selection["draft"],
                     "editor_selection": selection["editor"],
+                    "include_history": _body_bool(body.get("include_history"), default=True),
                 }
             )
             if job is None:

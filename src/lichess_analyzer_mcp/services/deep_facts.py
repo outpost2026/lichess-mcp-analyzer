@@ -21,9 +21,10 @@ from typing import Any
 
 import chess
 
-NARRATIVE_DEEP_FACT_VERSION = "1.0"
+NARRATIVE_DEEP_FACT_VERSION = "1.1"
 MAX_PV_PLIES = 5
 MAX_DEEP_FLAGS = 4
+MAX_DEEP_HISTORY_PATTERNS = 3
 
 MATERIAL_CP: dict[int, int] = {
     chess.PAWN: 100,
@@ -332,6 +333,73 @@ def position_snapshot(fen_before: Any, mover_color_value: Any) -> dict[str, Any]
         "isolated_pawn_files_mover": [chess.FILE_NAMES[f] for f in isolated_files],
         "doubled_pawn_files_mover": [chess.FILE_NAMES[f] for f in doubled_files],
     }
+
+
+def build_history_facts(
+    patterns: Any,
+    history: Mapping[str, Any] | None,
+    *,
+    limit: int = MAX_DEEP_HISTORY_PATTERNS,
+) -> dict[str, Any]:
+    """Build deep-only single-user history facts for currently matched patterns.
+
+    `history` is the read-only result of player_history(); when None the user
+    switched history off and no facts/gap are added. When requested but the DB
+    has no usable prior game, a gap is recorded. Only aggregate counts and
+    deterministic dominant phases cross into the fact vector; never identities,
+    probabilities or psychological diagnoses.
+    """
+    if not isinstance(history, Mapping):
+        return {"used": False, "available": False, "prior_games": 0, "patterns": []}
+    prior_games_raw = history.get("prior_games")
+    prior_games = (
+        int(prior_games_raw)
+        if isinstance(prior_games_raw, int) and not isinstance(prior_games_raw, bool)
+        else 0
+    )
+    available = history.get("available") is True
+    out: dict[str, Any] = {
+        "used": True,
+        "available": available,
+        "prior_games": max(0, prior_games),
+        "excluded_ambiguous_games": int(history.get("excluded_ambiguous_games") or 0),
+        "same_detector_only": history.get("same_detector_only") is True,
+        "patterns": [],
+    }
+    if not available or prior_games <= 0 or not isinstance(patterns, list):
+        return out
+    current: dict[str, Mapping[str, Any]] = {}
+    for item in patterns:
+        if not isinstance(item, Mapping):
+            continue
+        pid = str(item.get("pattern_id") or "").strip()
+        if pid and pid not in current:
+            current[pid] = item
+    history_rows = history.get("patterns")
+    history_rows = history_rows if isinstance(history_rows, Mapping) else {}
+    rows: list[dict[str, Any]] = []
+    for pid, row in history_rows.items():
+        if not isinstance(row, Mapping) or pid not in current:
+            continue
+        prior = row.get("prior_games")
+        if isinstance(prior, bool) or not isinstance(prior, int) or prior <= 0:
+            continue
+        pattern = current[pid]
+        rows.append(
+            {
+                "pattern_id": str(pid),
+                "pattern_name": str(pattern.get("pattern_name") or pattern.get("name") or pid),
+                "severity": str(pattern.get("severity") or ""),
+                "prior_games": prior,
+                "min_n_met": row.get("min_n_met") is True,
+                "dominant_phase": row.get("dominant_phase"),
+                "last_seen_date": row.get("last_seen_date"),
+                "detector_versions": list(row.get("detector_versions") or []),
+            }
+        )
+    rows.sort(key=lambda entry: (-int(entry["prior_games"]), entry["pattern_id"]))
+    out["patterns"] = rows[: max(1, min(int(limit), 10))]
+    return out
 
 
 def build_deep_facts(

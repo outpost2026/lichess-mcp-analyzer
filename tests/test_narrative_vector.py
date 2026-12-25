@@ -151,6 +151,66 @@ def test_deep_facts_add_atomic_entries_gaps_and_render_are_grounded():
     assert "Po zahrání (PV větev" not in pack
 
 
+def test_deep_history_facts_render_and_unavailable_history_is_a_gap():
+    deep = _deep_facts_sample()
+    deep["history"] = {
+        "used": True,
+        "available": True,
+        "prior_games": 42,
+        "excluded_ambiguous_games": 19,
+        "same_detector_only": True,
+        "patterns": [
+            {
+                "pattern_id": "T",
+                "pattern_name": "tactical_shaped_move_error",
+                "severity": "medium",
+                "prior_games": 12,
+                "min_n_met": True,
+                "dominant_phase": "middlegame",
+                "last_seen_date": "2026-12-20",
+                "detector_versions": ["DBCL-1"],
+            },
+            {
+                "pattern_id": "U",
+                "pattern_name": "unseen_threat",
+                "severity": "high",
+                "prior_games": 7,
+                "min_n_met": True,
+                "dominant_phase": "endgame",
+                "last_seen_date": "2026-12-19",
+                "detector_versions": ["DBCL-1"],
+            },
+        ],
+    }
+    vector = build_narrative_vector_v2(META, MOVES, deep_facts=deep, deep_fact_version="1.1")
+    facts = _by_id(vector)
+    assert facts["deep.history.prior_games"]["value"] == 42
+    assert (
+        facts["deep.history.T.pattern_label"]["value"]
+        == "takticky vypadající tah se skrytou chybou"
+    )
+    assert facts["deep.history.T.prior_games"]["value"] == 12
+    assert facts["deep.history.T.dominant_phase_label"]["value"] == "střední hra"
+    assert facts["deep.history.U.prior_games"]["value"] == 7
+    assert facts["deep.history.U.dominant_phase_label"]["value"] == "koncovka"
+    pack = render_fact_pack_v2(vector)
+    assert "Historie hráče (jen pozorování z předchozích her; hypotéza, ne diagnóza):" in pack
+    assert (
+        "vzorec takticky vypadající tah se skrytou chybou; v 12 předchozích hrách; nejčastěji ve fázi střední hra"
+        in pack
+    )
+    assert "Hlubší deterministická fakta k vybraným tahům" in pack
+
+    unavailable = _deep_facts_sample()
+    unavailable["history"] = {"used": True, "available": False, "prior_games": 0, "patterns": []}
+    vec2 = build_narrative_vector_v2(META, MOVES, deep_facts=unavailable)
+    assert any(
+        gap["id"] == "deep.history.unavailable" and gap["reason"] == "no_prior_valid_history"
+        for gap in vec2["gaps"]
+    )
+    assert "Historie hráče (jen pozorování" not in render_fact_pack_v2(vec2)
+
+
 def test_vector_is_atomic_with_source_and_status():
     vector = build_narrative_vector_v2(META, MOVES)
     assert vector["schema"] == "narrative_fact_vector"

@@ -8,6 +8,16 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [DEEP-HISTORY] - 2026-12-25
+
+Bridge/extension **0.7.0**: P3b – historická fakta v deep narrative vektoru + proplutí `include_history`.
+
+- `services/deep_facts.py`: `NARRATIVE_DEEP_FACT_VERSION` 1.0 → **1.1**; `build_history_facts(patterns, history)` filtruje historii jen na aktuálně matched patterny, řadí podle počtu předchozích her (max 3), nese `prior_games`, `dominant_phase`, `min_n_met`, `last_seen_date`, `detector_versions`; `None` = historie vypnutá (žádné facts/gap), nedostupná DB = `used=True, available=False` (gap).
+- `services/narrative_vector.py`: `deep_facts.history` → atomické `deep.history.*` facts (`prior_games`, `pattern_label`, `prior_games`, `dominant_phase_label`) a gap `deep.history.unavailable`; renderer přidá sekci „Historie hráče (jen pozorování z předchozích her; hypotéza, ne diagnóza)“. History entity se nemíchají s deep flag entitami.
+- `tools/coaching_single_game.py`: při deep + `use_llm` + `narrative_include_history` čte `player_history()` z `LICHESS_ANALYTICS_DB` (fallback `data/analytics.db`), stejný detektor; `llm.narrative_vector.history_used`. `--no-narrative-history` / `narrative_include_history=False` historii vynechá.
+- `scripts/coach.py`, `scripts/bridge.py`, `extension/background.js`, `extension/report.js`: `include_history` proplutý z UI checkboxu přes narrative job/GET do CLI; deep cache profile key rozlišuje `|hist=1` / `|hist=0`; bridge nastaví subprocessu `LICHESS_ANALYTICS_DB`.
+- Live `27MInwwc` deep GLM: historie zapnuta → vector `facts=133` (vs 123 bez historie), `history_used=true`, `deep_fact_version="1.1"`, report cituje historický pattern jako hypotézu; `--no-narrative-history` → `facts=123`, `history_used=false`. Testy: +3 (deep facts, vector history render, bridge cache key) → **867 passed / 18 deselected**; ruff/mypy PASS.
+
 ## [LLM-COST] - 2026-12-25
 
 Bridge/extension **0.6.1**: reálné ceny API volání v metadatech, DB a UI + sanitizovaný import OpenRouter CSV.

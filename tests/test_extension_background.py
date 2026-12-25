@@ -55,6 +55,10 @@ def test_deep_recommendation_handler_and_history_toggle_are_wired():
     assert 'id="narrative-history"' in REPORT_HTML
     assert 'id="narrative-recommendation"' in REPORT_HTML
     assert "includeHistory: NARRATIVE_CONFIG.useHistory !== false" in REPORT
+    _, narrative_body = _function_body(REPORT, "loadNarrative")
+    assert "includeHistory: NARRATIVE_CONFIG.useHistory !== false" in narrative_body
+    assert "payload.include_history = message.includeHistory !== false;" in BACKGROUND
+    assert 'params.set("include_history"' in BACKGROUND
     assert "data.cost_usd" in REPORT
     assert "costText" in REPORT
     # The hint never changes the user's selected depth automatically.

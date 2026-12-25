@@ -8,7 +8,7 @@
 
 > **Standing goal (dev notes 2026-12-21):** vytvořit custom originální coaching a analytický nástroj pro zlepšení a pochopení šachové hry. Každá iterace zvyšuje SNR (deterministický fakt → narativ → board), ne objem dat.
 
-Verze: `0.1.0` (balíček) | Bridge **`0.6.1`** | Extension **`0.6.1`** | Stav (2026-12-25; všech 7 Gemini ISSUE-1..7 hotových, P1/P3a deep plánu: single-user historie, `recommend_deep`, deep PV/snapshot fakta, kandidátní profily modelů, skutečné ceny API volání): **single-game pipeline [3.0]** (compact 3.0 default, detailed 1.2) + LLM narativní coaching přes OpenRouter (`openai/gpt-6-luna`) s fallbackem OpenCode Go (`glm-5.3-flash`) | Testy: **864 passed / 18 deselected** (fast gate; 18 real-engine testů je deselected, spustí se přes `pytest -m real_engine`) | mypy: **PASS** (84 souborů) | Nástrojů: **18** | Schémata: compact 3.0 (2.9/2.8/2.7/2.6 legacy) / detailed 1.2 / cross-game 1.4 / game_full 1.0
+Verze: `0.1.0` (balíček) | Bridge **`0.7.0`** | Extension **`0.7.0`** | Stav (2026-12-25; všech 7 Gemini ISSUE-1..7 hotových, P1/P3a/P3b deep plánu: single-user historie, `recommend_deep`, deep PV/snapshot fakta + historická fakta s `include_history`, kandidátní profily modelů, skutečné ceny API volání): **single-game pipeline [3.0]** (compact 3.0 default, detailed 1.2) + LLM narativní coaching přes OpenRouter (`openai/gpt-6-luna`) s fallbackem OpenCode Go (`glm-5.3-flash`) | Testy: **867 passed / 18 deselected** (fast gate; 18 real-engine testů je deselected, spustí se přes `pytest -m real_engine`) | mypy: **PASS** (84 souborů) | Nástrojů: **18** | Schémata: compact 3.0 (2.9/2.8/2.7/2.6 legacy) / detailed 1.2 / cross-game 1.4 / game_full 1.0
 
 
 ## Proč?
@@ -220,7 +220,7 @@ engine lines, `[DATA]`/`[IM]` a bez opakování čísel z HTML dashboardu. Limit
 1 600 znaků; `validate_narrative_format` kontroluje kontrakt a při porušení
 následuje jeden kratší retry.
 
-Od verze 0.3.0 (nyní bridge 0.6.1 a extension 0.6.1) je výchozí **narativ v2** (`NARRATIVE_V2=1` v
+Od verze 0.3.0 (nyní bridge 0.7.0 a extension 0.7.0) je výchozí **narativ v2** (`NARRATIVE_V2=1` v
 `scripts/coach.py`): fact pack obsahuje zlomové tahy řazené podle poklesu šance
 na výhru, mechanismus, motiv, `played_rank` a přehlédnutý mat; výstup musí
 citovat 2–4 tahy z faktů a obsahovat jeden návyk „Když …, tak …“. Limit je

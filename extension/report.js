@@ -2353,6 +2353,7 @@ async function loadNarrative(id, mode = "cached") {
         NARRATIVE_CONFIG.editorProfile !== undefined
           ? NARRATIVE_CONFIG.editorProfile
           : undefined,
+      includeHistory: NARRATIVE_CONFIG.useHistory !== false,
     });
     const data = response?.data;
     if (response?.ok && data?.status === "not_generated" && !data.report) {

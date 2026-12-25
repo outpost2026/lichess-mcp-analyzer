@@ -5,6 +5,7 @@ from __future__ import annotations
 from lichess_analyzer_mcp.services.deep_facts import (
     NARRATIVE_DEEP_FACT_VERSION,
     build_deep_facts,
+    build_history_facts,
     position_snapshot,
     pv_horizon,
 )
@@ -169,6 +170,65 @@ def test_pv_horizon_played_line_includes_played_capture_and_continuation():
     )["played"]
     assert bad["available"] is False
     assert bad["reason"] == "played_move_unparsable"
+
+
+def test_history_facts_filter_current_patterns_sort_and_respect_switch():
+    patterns = [
+        {"pattern_id": "U", "pattern_name": "unseen_threat", "severity": "high"},
+        {"pattern_id": "T", "pattern_name": "tactical_shaped_move_error", "severity": "medium"},
+        {"pattern_id": "B", "pattern_name": "automatic_grab", "severity": "high"},
+    ]
+    history = {
+        "available": True,
+        "prior_games": 42,
+        "excluded_ambiguous_games": 19,
+        "same_detector_only": True,
+        "patterns": {
+            "T": {
+                "prior_games": 12,
+                "min_n_met": True,
+                "dominant_phase": "middlegame",
+                "last_seen_date": "2026-12-20",
+                "detector_versions": ["DBCL-1"],
+            },
+            "U": {
+                "prior_games": 7,
+                "min_n_met": True,
+                "dominant_phase": "endgame",
+                "last_seen_date": "2026-12-19",
+                "detector_versions": ["DBCL-1"],
+            },
+            "B": {
+                "prior_games": 2,
+                "min_n_met": False,
+                "dominant_phase": None,
+                "last_seen_date": None,
+                "detector_versions": ["DBCL-1"],
+            },
+            "C": {
+                "prior_games": 30,
+                "min_n_met": True,
+                "dominant_phase": "opening",
+                "last_seen_date": "2026-12-18",
+                "detector_versions": ["DBCL-1"],
+            },
+        },
+    }
+    out = build_history_facts(patterns, history, limit=3)
+    assert out["used"] is True
+    assert out["available"] is True
+    assert out["prior_games"] == 42
+    assert out["excluded_ambiguous_games"] == 19
+    assert [row["pattern_id"] for row in out["patterns"]] == ["T", "U", "B"]
+    assert out["patterns"][0]["prior_games"] == 12
+    assert out["patterns"][0]["dominant_phase"] == "middlegame"
+    assert out["patterns"][2]["min_n_met"] is False
+
+    assert build_history_facts(patterns, None)["used"] is False
+    unavailable = build_history_facts(patterns, {"available": False, "prior_games": 0})
+    assert unavailable["used"] is True
+    assert unavailable["available"] is False
+    assert unavailable["patterns"] == []
 
 
 def test_build_deep_facts_bounds_flags_and_keeps_version():

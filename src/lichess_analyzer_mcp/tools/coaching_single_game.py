@@ -537,6 +537,60 @@ def _cost_total(cascade_log: list[dict]) -> float:
     return round(total, 6)
 
 
+def _detector_version_label() -> str:
+    return DETECTOR_VERSION + (
+        "+Q4-exp"
+        if os.environ.get("LICHESS_EXPERIMENTAL_Q4", "").strip().lower() in {"1", "true", "yes"}
+        else ""
+    )
+
+
+def _deep_history_facts(
+    game_id: str,
+    patterns: list[dict],
+    detector_version: str,
+) -> dict[str, Any]:
+    """Build deep-only history facts from the local single-user DB.
+
+    History is optional context; a missing DB/table yields an explicit gap,
+    never guessed statistics. The caller decides whether the user allowed
+    history (narrative_include_history).
+    """
+    from lichess_analyzer_mcp.services.deep_facts import build_history_facts
+
+    db_path = os.environ.get("LICHESS_ANALYTICS_DB", "").strip()
+    if not db_path:
+        db_path = os.path.join(
+            os.path.dirname(
+                os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            ),
+            "data",
+            "analytics.db",
+        )
+    if not os.path.isfile(db_path):
+        return build_history_facts(
+            patterns,
+            {"available": False, "prior_games": 0, "patterns": {}},
+        )
+    pattern_ids = [
+        str(pattern.get("pattern_id"))
+        for pattern in patterns
+        if isinstance(pattern, dict) and pattern.get("pattern_id")
+    ]
+    try:
+        from scripts.analytics_db import player_history
+
+        history = player_history(
+            db_path,
+            current_game_id=game_id,
+            pattern_ids=pattern_ids,
+            detector_version=detector_version or None,
+        )
+    except Exception:  # noqa: BLE001 - optional local context must not fail analysis
+        history = {"available": False, "prior_games": 0, "patterns": {}}
+    return build_history_facts(patterns, history)
+
+
 _SOFT_VIOLATION_PREFIXES = ("too_long", "ungrounded_number:", "generic:")
 
 
@@ -648,6 +702,7 @@ async def build_response(
     narrative_model: str = "",
     narrative_editor_provider: str = "",
     narrative_editor_model: str = "",
+    narrative_include_history: bool = True,
     recover_pv: bool | None = None,
 ) -> dict:
     """Build a contract v1.2 response (optionally serialized to the 2.2 shape).
@@ -889,6 +944,12 @@ async def build_response(
         deep_facts = (
             build_deep_facts(flagged, color=detected_color) if narrative_depth == "deep" else None
         )
+        if deep_facts is not None and narrative_include_history and use_llm:
+            deep_facts["history"] = _deep_history_facts(
+                game_id,
+                patterns or [],
+                _detector_version_label(),
+            )
         # v2 (docs/AUDIT_NARRATIVE_V2.md): grounded move references + if-then habit.
         # `flagged` holds the player's moves only; opponent errors need a follow-up.
         narrative_vector = build_narrative_vector_v2(
@@ -940,6 +1001,11 @@ async def build_response(
         }
         if narrative_vector.get("deep_fact_version"):
             narrative_vector_summary["deep_fact_version"] = narrative_vector["deep_fact_version"]
+        if deep_facts is not None:
+            narrative_vector_summary["history_used"] = bool(
+                isinstance(deep_facts.get("history"), dict)
+                and deep_facts["history"].get("used") is True
+            )
         narrative_system = NARRATIVE_SYSTEM_PROMPT_V2
     narrative_identity = {
         **narrative_identity,
@@ -1153,12 +1219,7 @@ async def build_response(
         # Q4 experiment: label the payload so flag-on output can never be
         # mistaken for a production DBCL detection run. Cache is keyed by the
         # policy token only - experimental runs must use a fresh/cleared cache.
-        "detector_version": DETECTOR_VERSION
-        + (
-            "+Q4-exp"
-            if os.environ.get("LICHESS_EXPERIMENTAL_Q4", "").strip().lower() in {"1", "true", "yes"}
-            else ""
-        ),
+        "detector_version": _detector_version_label(),
         "coverage": coverage_counts,
     }
     if unclassified_reasons:
@@ -1373,6 +1434,7 @@ async def lichess_coaching_single_game(
     narrative_model: str = "",
     narrative_editor_provider: str = "",
     narrative_editor_model: str = "",
+    narrative_include_history: bool = True,
 ):
     """Deep coaching report for a single game.
 
@@ -1453,6 +1515,7 @@ async def lichess_coaching_single_game(
             narrative_model=narrative_model,
             narrative_editor_provider=narrative_editor_provider,
             narrative_editor_model=narrative_editor_model,
+            narrative_include_history=narrative_include_history,
         )
     except Exception as e:
         log.exception("coaching single game error | game=%s", game_id)
