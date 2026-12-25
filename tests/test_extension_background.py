@@ -13,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BACKGROUND = (ROOT / "extension" / "background.js").read_text(encoding="utf-8")
 REPORT = (ROOT / "extension" / "report.js").read_text(encoding="utf-8")
+REPORT_HTML = (ROOT / "extension" / "report.html").read_text(encoding="utf-8")
 
 
 def _function_body(source: str, name: str) -> tuple[str, str]:
@@ -32,6 +33,20 @@ def test_analyze_handler_uses_destructured_force_not_message():
     assert "if (force) payload.force = true;" in body
     # Reanalysis intentionally forces a fresh job; persisted auto-jobs may too.
     assert "force: true" in REPORT
+
+
+def test_deep_recommendation_handler_and_history_toggle_are_wired():
+    assert "async function deepRecommendation(message)" in BACKGROUND
+    assert "deepRecommendation: () => deepRecommendation(message)" in BACKGROUND
+    assert 'params.set("include_history"' in BACKGROUND
+    assert "deepRecommendation" in REPORT
+    assert "loadDeepRecommendation" in REPORT
+    assert 'id="narrative-history"' in REPORT_HTML
+    assert 'id="narrative-recommendation"' in REPORT_HTML
+    assert "includeHistory: NARRATIVE_CONFIG.useHistory !== false" in REPORT
+    # The hint never changes the user's selected depth automatically.
+    load_body = _function_body(REPORT, "loadDeepRecommendation")[1]
+    assert "narrative-depth" not in load_body
 
 
 def test_all_message_handlers_receive_message_in_background():

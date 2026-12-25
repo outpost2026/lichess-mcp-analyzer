@@ -8,6 +8,16 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [DEEP-REC] - 2026-12-25
+
+Bridge/extension **0.5.0**: `recommend_deep` jako poradní doporučení z aktuální partie + vlastní historie hráče; historie je single-user bez username.
+
+- `scripts/analytics_db.py`: read-only `player_history()` nad lokální projekcí (žádný username sloupec, anonymní hry se počítají); vylučuje aktuální hru, počítá distinct `game_id`, filtruje stejný `detector_version` a vylučuje legacy hry uložené ve dvou barvách (dual-perspective ambiguous rows). Minimum N=3 předchozí hry pro pattern signál; dominantní fáze deterministicky z `flags.phase`.
+- `services/deep_recommendation.py`: čistý deterministický `build_deep_recommendation(compact, history, history_used=...)`. Herní pravidla: `moves_analyzed >= 20`, numerický `max(wp_loss) >= 0.18` (chybějící se ignoruje), `decisive == true` nebo `momentum == true` s `mate_missed > 0`. Historické pravidlo: stejný pattern (stejný detektor) v >= 3 předchozích hrách a aktuální `sev` high/critical; vždy hypotéza, nikdy pravděpodobnost.
+- Bridge `GET /games/{id}/deep-recommendation?color=&depth=&include_history=0|1`: vrací `recommended` (`deep|compact`), `reasons` (scope game/history + code + text), `game_signals`, `history_signals`, `disclaimer`; nikdy nespouští LLM a neukládá se do compact 3.0 (ten zůstává deterministický single-game kontrakt).
+- UI (`extension/report.js` + `report.html`): badge doporučení s důvody, checkbox „Zohlednit historii hráče“ (výchozí zapnuto, lze vypnout), `compact/deep` selector zůstává plně na uživateli; deep generování je stále jen explicitní akce.
+- Testy: `tests/test_player_history.py` (+5), `tests/test_deep_recommendation.py` (+6), bridge endpoint test, extension static guard; gates zelené.
+
 ## [SNR-DEDUPE] - 2026-12-25
 
 ISSUE-5 + ISSUE-7: `decisive`/`momentum` jako příznaky flagů místo duplicitních seznamů; `pstatus` z compactu pryč; pattern C mitigation bez softwarového debug textu.

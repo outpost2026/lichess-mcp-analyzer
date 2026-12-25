@@ -1745,8 +1745,13 @@
             <select id="narrative-editor-profile">
               <option value="">stejný jako draft</option>
             </select>
+            <label class="narrative-history-toggle">
+              <input type="checkbox" id="narrative-history" checked>
+              Zohlednit historii hráče
+            </label>
             <span id="narrative-controls-note" class="axis-note"></span>
           </div>
+          <div id="narrative-recommendation" class="axis-note" aria-live="polite"></div>
           <div class="narrative-actions">
             <button id="narrative-retry" class="btn" type="button">Vygenerovat rozbor</button>
             <button id="narrative-export" class="btn" type="button">Uložit .md</button>

@@ -50,6 +50,7 @@ from scripts.analytics_db import (  # noqa: E402  (ROOT must be on sys.path)
     narrative_identity_matches,
     opening_summary,
     phase_summary,
+    player_history,
     put_narrative,
     recent_games,
     summary as analytics_summary,
@@ -67,7 +68,7 @@ COACH = os.path.join(ROOT, "scripts", "coach_single.py")
 COACH_FULL = os.path.join(ROOT, "scripts", "coach.py")
 POSITION_SCRIPT = os.path.join(ROOT, "scripts", "analyze_position.py")
 
-VERSION = "0.4.7"
+VERSION = "0.5.0"
 NARRATIVE_TIMEOUT_S = 28.0  # MV3 fetch ceiling is 30 s
 NARRATIVE_DEEP_TIMEOUT_S = 120.0  # deep is run as an async /jobs task
 POSITION_TIMEOUT_S = 240.0  # single-position MultiPV deep-dive (d20-d24)
@@ -238,6 +239,65 @@ def _detailed_block(doc: dict[str, Any], color: str = "") -> tuple[dict[str, Any
     if wanted and found and found != wanted:
         return {}, found
     return doc, found
+
+
+def _compact_block(doc: dict[str, Any], color: str = "") -> dict[str, Any]:
+    """Return compact 3.0 for one perspective, or {} when it does not fit."""
+    wanted = color if color in NARRATIVE_COLORS else ""
+    if isinstance(doc.get("white"), dict) or isinstance(doc.get("black"), dict):
+        if not wanted:
+            return {}
+        block = doc.get(wanted)
+        if not isinstance(block, dict):
+            return {}
+        compact = block.get("compact")
+        return compact if isinstance(compact, dict) else {}
+    compact = doc.get("compact")
+    if not isinstance(compact, dict):
+        return {}
+    found = str(((compact.get("game") or {}).get("color") or "")).strip()
+    if wanted and found and found != wanted:
+        return {}
+    return compact
+
+
+def _latest_compact_report(
+    reports_dir: str,
+    game_id: str,
+    color: str,
+    *,
+    depth: int | None = None,
+) -> dict[str, Any] | None:
+    """Newest report's compact block for one perspective (optional depth)."""
+    if not os.path.isdir(reports_dir):
+        return None
+    prefix = f"single_game_{game_id}_"
+    hits = [
+        os.path.join(reports_dir, name)
+        for name in os.listdir(reports_dir)
+        if name.startswith(prefix) and name.endswith(".json")
+    ]
+    for path in sorted(hits, key=os.path.getmtime, reverse=True):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(doc, dict):
+            continue
+        if depth is not None and _doc_depth(doc) != depth:
+            continue
+        compact = _compact_block(doc, color)
+        if compact:
+            return compact
+    return None
+
+
+def _query_bool(query: dict[str, list[str]], key: str, *, default: bool) -> bool:
+    raw = (query.get(key) or [None])[0]
+    if raw is None or str(raw).strip() == "":
+        return default
+    return str(raw).strip().lower() not in ("0", "false", "no", "off")
 
 
 def _doc_depth(doc: dict[str, Any]) -> int | None:
@@ -1757,6 +1817,77 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 200,
                 {"state": job["state"], "result": job["result"], "error": job["error"]},
             )
+            return
+
+        if path.startswith("/games/") and path.endswith("/deep-recommendation"):
+            if not self._token_ok(query):
+                self._json(401, {"error": "unauthorized"})
+                return
+            game_id = path[len("/games/") : -len("/deep-recommendation")].strip("/")
+            if not GAME_ID_RE.match(game_id):
+                self._json(400, {"error": "invalid_game_id", "detail": "expected 8 alphanumerics"})
+                return
+            color = (query.get("color") or [""])[0]
+            chosen = narrative_color(self.server.reports_dir, game_id, str(color).lower())
+            depth: int | None = None
+            depth_raw = (query.get("depth") or [None])[0]
+            if depth_raw not in (None, ""):
+                try:
+                    depth = int(depth_raw)
+                except (TypeError, ValueError):
+                    depth = -1
+                if depth not in DEPTHS:
+                    self._json(
+                        400,
+                        {"error": "invalid_depth", "allowed": list(DEPTHS)},
+                    )
+                    return
+            include_history = _query_bool(query, "include_history", default=True)
+            compact = _latest_compact_report(self.server.reports_dir, game_id, chosen, depth=depth)
+            if compact is None:
+                self._json(
+                    404,
+                    {
+                        "error": "report_not_found",
+                        "game_id": game_id,
+                        "color": chosen,
+                    },
+                )
+                return
+            from lichess_analyzer_mcp.services.deep_recommendation import (
+                build_deep_recommendation,
+            )
+
+            patterns_meta = compact.get("patterns_meta")
+            detector = ""
+            if isinstance(patterns_meta, dict):
+                detector = str(patterns_meta.get("detector_version") or "").strip()
+            pattern_ids = [
+                str(pattern.get("id"))
+                for pattern in (compact.get("patterns") or [])
+                if isinstance(pattern, dict) and pattern.get("id")
+            ]
+            history = None
+            if include_history:
+                history = player_history(
+                    self.server.analytics_path,
+                    current_game_id=game_id,
+                    pattern_ids=pattern_ids,
+                    detector_version=detector or None,
+                )
+            result = build_deep_recommendation(
+                compact,
+                history,
+                history_used=include_history,
+            )
+            result.update(
+                {
+                    "game_id": game_id,
+                    "color": chosen,
+                    "history_scope": "single_user_local_history",
+                }
+            )
+            self._json(200, result)
             return
 
         if path.startswith("/games/") and path.endswith("/narrative"):

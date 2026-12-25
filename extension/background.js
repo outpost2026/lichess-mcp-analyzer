@@ -274,6 +274,17 @@ async function positionDeepDive(message) {
   throw new Error("analýza pozice překročila 240 s");
 }
 
+async function deepRecommendation(message) {
+  const params = new URLSearchParams();
+  if (message.color) params.set("color", String(message.color));
+  const chosen = Number(message.depth);
+  if (DEPTH_CHOICES.includes(chosen)) params.set("depth", String(chosen));
+  params.set("include_history", message.includeHistory === false ? "0" : "1");
+  return api(
+    `/games/${encodeURIComponent(message.gameId || "")}/deep-recommendation?${params.toString()}`
+  );
+}
+
 async function narrative(message) {
   const chosen = Number(message.depth);
   const stored = await settings();
@@ -309,6 +320,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     games: () => games(),
     timeline: () => timeline(message),
     narrative: () => narrative(message),
+    deepRecommendation: () => deepRecommendation(message),
     positionDeepDive: () => positionDeepDive(message),
     llmStatus: () => api("/llm/status"),
     llmConfig: () =>

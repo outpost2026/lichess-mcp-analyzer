@@ -123,6 +123,48 @@ def _write_report(directory, game_id, color="white", llm=False, stamp="20260101_
     return name
 
 
+def _write_recommendation_report(
+    directory,
+    game_id,
+    *,
+    color="white",
+    pattern_id="T",
+    sev="high",
+    detector="DBCL-20261117-dev",
+    moves_analyzed=10,
+    flags=None,
+    stamp="20260101_000000",
+):
+    block = _block(game_id, color, False)
+    compact = block["compact"]
+    compact["v"] = "3.0"
+    compact["summary"]["moves_analyzed"] = moves_analyzed
+    compact["summary"]["phases"] = {
+        "opening": [10.0, 0, 10],
+        "middlegame": [30.0, 0, 5],
+        "endgame": [None, 0, 0],
+    }
+    compact["flags"] = flags or []
+    compact["patterns"] = [
+        {
+            "id": pattern_id,
+            "nm": "unseen_threat",
+            "mit": "check",
+            "conf": 0.8,
+            "freq": 1,
+            "sev": sev,
+            "plie": [12],
+            "support": 1.0,
+            "pv_coverage": 0.0,
+        }
+    ]
+    compact["patterns_meta"] = {"detector_version": detector}
+    name = f"single_game_{game_id}_{stamp}.json"
+    with open(os.path.join(str(directory), name), "w", encoding="utf-8") as fh:
+        json.dump(block, fh)
+    return name
+
+
 def _fake_runner(game_id, color, llm, out_path, depth=14):
     with open(out_path, "w", encoding="utf-8") as fh:
         json.dump(_payload(game_id, color, llm), fh)
@@ -791,6 +833,116 @@ def test_analytics_endpoints(bridge):
 
     status, _, _ = call(bridge["base"], "/analytics/game?game=zzzzzzzz&color=white", token=TOKEN)
     assert status == 404
+
+
+def test_deep_recommendation_endpoint_uses_own_history_and_ui_toggle(bridge):
+    for index in range(1, 4):
+        name = _write_recommendation_report(bridge["dir"], f"hist000{index}")
+        status, _, _ = call(
+            bridge["base"],
+            "/analytics/ingest",
+            method="POST",
+            body={"file": name},
+            token=TOKEN,
+        )
+        assert status == 200
+    current = _write_recommendation_report(bridge["dir"], "curr0001")
+    status, _, _ = call(
+        bridge["base"],
+        "/analytics/ingest",
+        method="POST",
+        body={"file": current},
+        token=TOKEN,
+    )
+    assert status == 200
+
+    status, body, _ = call(
+        bridge["base"],
+        "/games/curr0001/deep-recommendation?color=white&include_history=1",
+        token=TOKEN,
+    )
+    assert status == 200
+    assert body["recommended"] == "deep"
+    assert [reason["code"] for reason in body["reasons"]] == ["history_recurring_pattern"]
+    assert body["history_scope"] == "single_user_local_history"
+    assert body["history_signals"]["used"] is True
+    assert body["history_signals"]["available"] is True
+    assert body["history_signals"]["prior_games"] == 3
+    pattern = body["history_signals"]["patterns"][0]
+    assert pattern["pattern_id"] == "T"
+    assert pattern["prior_games"] == 3
+    assert pattern["triggered"] is True
+
+    status, body, _ = call(
+        bridge["base"],
+        "/games/curr0001/deep-recommendation?color=white&include_history=0",
+        token=TOKEN,
+    )
+    assert status == 200
+    assert body["recommended"] == "compact"
+    assert body["history_signals"]["used"] is False
+    assert body["history_signals"]["patterns"] == []
+
+    status, body, _ = call(
+        bridge["base"],
+        "/games/curr0001/deep-recommendation?color=white&include_history=1&depth=16",
+        token=TOKEN,
+    )
+    assert status == 404
+    assert body["error"] == "report_not_found"
+
+    status, body, _ = call(
+        bridge["base"],
+        "/games/curr0001/deep-recommendation?color=white&depth=99",
+        token=TOKEN,
+    )
+    assert status == 400
+    assert body["error"] == "invalid_depth"
+
+    # Game-only triggers work without history and missing report is explicit.
+    game_name = _write_recommendation_report(
+        bridge["dir"],
+        "game0001",
+        moves_analyzed=20,
+        flags=[
+            {
+                "ply": 16,
+                "move": "Qxe5",
+                "class": "blunder",
+                "cp": 300,
+                "best": "Qd4",
+                "game_impact": "equal_to_losing",
+                "decisive": True,
+                "wp_loss": 0.25,
+            }
+        ],
+    )
+    status, _, _ = call(
+        bridge["base"],
+        "/analytics/ingest",
+        method="POST",
+        body={"file": game_name},
+        token=TOKEN,
+    )
+    assert status == 200
+    status, body, _ = call(
+        bridge["base"],
+        "/games/game0001/deep-recommendation?color=white&include_history=0",
+        token=TOKEN,
+    )
+    assert status == 200
+    assert body["recommended"] == "deep"
+    assert {"game_length", "wp_loss_swing", "decisive_transition"} <= {
+        reason["code"] for reason in body["reasons"]
+    }
+
+    status, body, _ = call(
+        bridge["base"],
+        "/games/zzzzzzzz/deep-recommendation?color=white",
+        token=TOKEN,
+    )
+    assert status == 404
+    assert body["error"] == "report_not_found"
 
 
 def test_narrative_endpoint(bridge):
@@ -1477,6 +1629,7 @@ def test_selection_overrides_resolve_all_profiles_and_custom(bridge):
         == "custom:OpenRouter/openai/gpt-6-luna>custom:OpenCode Go/glm-5.3-flash"
     )
 
+
 def test_position_deep_dive_job_and_validation(bridge):
     seen = {}
 
@@ -1524,8 +1677,6 @@ def test_position_deep_dive_job_and_validation(bridge):
         ({"kind": "position", "fen": fen, "depth": 15}, "invalid_position_depth"),
         ({"kind": "position", "fen": fen, "depth": 20, "multipv": 9}, "invalid_multipv"),
     ):
-        status, payload, _ = call(
-            bridge["base"], "/jobs", method="POST", token=TOKEN, body=body
-        )
+        status, payload, _ = call(bridge["base"], "/jobs", method="POST", token=TOKEN, body=body)
         assert status == 400
         assert payload["error"] == error

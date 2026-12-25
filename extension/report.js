@@ -128,7 +128,12 @@ async function runReanalysis() {
   }
 }
 
-let NARRATIVE_CONFIG = { depth: "", profile: "", editorProfile: undefined };
+let NARRATIVE_CONFIG = {
+  depth: "",
+  profile: "",
+  editorProfile: undefined,
+  useHistory: true,
+};
 const CHART_X = new Map();
 
 function el(name, attrs = {}) {
@@ -2260,7 +2265,54 @@ function syncNarrativeConfig() {
       $("narrative-editor-profile").value !== undefined
         ? $("narrative-editor-profile").value
         : "",
+    useHistory: $("narrative-history") ? $("narrative-history").checked : true,
   };
+}
+
+async function loadDeepRecommendation(id) {
+  const box = $("narrative-recommendation");
+  if (!box) return;
+  if (!id) {
+    box.textContent = "";
+    return;
+  }
+  box.textContent = "Načítám doporučení hloubky…";
+  try {
+    const response = await chrome.runtime.sendMessage({
+      type: "deepRecommendation",
+      gameId: id,
+      color: POV || undefined,
+      depth: GAME_DEPTH || undefined,
+      includeHistory: NARRATIVE_CONFIG.useHistory !== false,
+    });
+    if (!response?.ok) {
+      throw new Error(response?.error || "doporučení není dostupné");
+    }
+    const data = response.data || {};
+    const label =
+      data.recommended === "deep"
+        ? "Doporučeno: deep (více faktů + historie)"
+        : "Doporučeno: compact (bez silného signálu pro deep)";
+    const reasons = (data.reasons || [])
+      .map((item) => item.text)
+      .filter(Boolean);
+    const history = data.history_signals || {};
+    let historyNote = "historie vypnutá";
+    if (history.used) {
+      historyNote = history.available
+        ? `historie: ${history.prior_games} předchozích her`
+        : "historie: zatím žádná předchozí hra";
+    }
+    box.textContent = [label, historyNote, ...reasons].join(" · ");
+    box.title = reasons.length
+      ? reasons.join("\n")
+      : "Žádný silný signál pro deep; hra je krátká a bez velkých zvratů.";
+    box.dataset.recommended = data.recommended || "";
+  } catch (error) {
+    box.textContent = "Doporučení hloubky není dostupné";
+    box.title = String(error?.message || error);
+    box.dataset.recommended = "";
+  }
 }
 
 async function loadNarrative(id, mode = "cached") {
@@ -2273,6 +2325,7 @@ async function loadNarrative(id, mode = "cached") {
   const exportBtn = $("narrative-export");
   const optedIn = mode === "generate" || mode === "refresh";
   $("narrative").hidden = false;
+  loadDeepRecommendation(id);
   $("narrative-meta").textContent = "";
   box.textContent = "";
   box.setAttribute("aria-busy", "true");
@@ -2538,6 +2591,12 @@ for (const id of ["narrative-depth", "narrative-profile", "narrative-editor-prof
     $("narrative-controls-note").textContent =
       `Pro další generování: ${NARRATIVE_CONFIG.depth}`;
     if (gameId) await loadNarrative(gameId, "cached");
+  });
+}
+if ($("narrative-history")) {
+  $("narrative-history").addEventListener("change", async () => {
+    syncNarrativeConfig();
+    if (gameId) await loadDeepRecommendation(gameId);
   });
 }
 $("reanalysis-run").addEventListener("click", runReanalysis);

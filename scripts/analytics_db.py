@@ -22,7 +22,7 @@ import sqlite3
 import statistics
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from glob import glob
 from typing import Any
 
@@ -484,6 +484,141 @@ def recent_games(db_path: str, limit: int = 20) -> list[dict[str, Any]]:
                 (max(1, min(limit, 100)),),
             ).fetchall()
         ]
+
+
+HISTORY_MIN_PRIOR_GAMES = 3
+_HISTORY_PHASE_ORDER = ("opening", "middlegame", "endgame")
+
+
+def _ambiguous_perspective_game_ids(conn: sqlite3.Connection) -> set[str]:
+    """Game ids stored in both colours (cannot be one player's perspective)."""
+    return {
+        str(row["game_id"])
+        for row in conn.execute(
+            "SELECT game_id FROM games GROUP BY game_id HAVING COUNT(*) > 1"
+        ).fetchall()
+    }
+
+
+def _history_plies(value: Any) -> list[int]:
+    if not isinstance(value, str) or not value:
+        return []
+    try:
+        parsed = json.loads(value)
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(parsed, list):
+        return []
+    return [int(ply) for ply in parsed if isinstance(ply, int) and not isinstance(ply, bool)]
+
+
+def _history_dominant_phase(counts: Mapping[str, int]) -> str | None:
+    valid = {
+        phase: count
+        for phase, count in counts.items()
+        if phase in _HISTORY_PHASE_ORDER and count > 0
+    }
+    if not valid:
+        return None
+    return min(
+        valid,
+        key=lambda phase: (-valid[phase], _HISTORY_PHASE_ORDER.index(phase)),
+    )
+
+
+def player_history(
+    db_path: str,
+    *,
+    current_game_id: str | None = None,
+    pattern_ids: Iterable[str] | None = None,
+    detector_version: str | None = None,
+) -> dict[str, Any]:
+    """Read-only single-user history from the local analytics projection.
+
+    Lichess anonymous mode has no usernames. The analytics DB is the analysed
+    perspective of the one local player against a pool of opponents, so no
+    identity column is needed or invented. Ambiguous game ids stored in both
+    colours (legacy opponent-side/test rows) are excluded from history. The
+    current game can be excluded so DB ingest timing cannot self-count.
+    """
+    current = str(current_game_id or "").strip() or None
+    wanted = None
+    if pattern_ids is not None:
+        wanted = {str(pid) for pid in pattern_ids if isinstance(pid, str) and pid}
+    detector = str(detector_version or "").strip() or None
+    with _connect(db_path) as conn:
+        ambiguous = _ambiguous_perspective_game_ids(conn)
+        valid_games = {
+            str(row["game_id"])
+            for row in conn.execute("SELECT DISTINCT game_id FROM games").fetchall()
+        }
+        prior_games = {
+            game_id for game_id in valid_games if game_id not in ambiguous and game_id != current
+        }
+        phase_by_ply = {
+            (str(row["game_id"]), str(row["color"]), int(row["ply"])): str(row["phase"])
+            for row in conn.execute(
+                "SELECT game_id, color, ply, phase FROM flags WHERE phase IS NOT NULL"
+            ).fetchall()
+        }
+        rows = conn.execute(
+            "SELECT p.game_id, p.color, p.pattern_id, p.detector, p.plies, g.date "
+            "FROM patterns p JOIN games g ON g.game_id=p.game_id AND g.color=p.color"
+        ).fetchall()
+        grouped: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            game_id = str(row["game_id"])
+            if game_id not in prior_games:
+                continue
+            pattern_id = str(row["pattern_id"] or "")
+            if not pattern_id:
+                continue
+            if wanted is not None and pattern_id not in wanted:
+                continue
+            row_detector = str(row["detector"] or "")
+            if detector is not None and row_detector != detector:
+                continue
+            entry = grouped.setdefault(
+                pattern_id,
+                {
+                    "games": set(),
+                    "detectors": set(),
+                    "dates": set(),
+                    "phases": {},
+                },
+            )
+            entry["games"].add(game_id)
+            if row_detector:
+                entry["detectors"].add(row_detector)
+            date = str(row["date"] or "").strip()
+            if date:
+                entry["dates"].add(date)
+            for ply in _history_plies(row["plies"]):
+                phase = phase_by_ply.get((game_id, str(row["color"]), ply))
+                if phase in _HISTORY_PHASE_ORDER:
+                    entry["phases"][phase] = entry["phases"].get(phase, 0) + 1
+        patterns: dict[str, dict[str, Any]] = {}
+        for pattern_id in sorted(grouped):
+            entry = grouped[pattern_id]
+            games_count = len(entry["games"])
+            patterns[pattern_id] = {
+                "pattern_id": pattern_id,
+                "prior_games": games_count,
+                "min_n_met": games_count >= HISTORY_MIN_PRIOR_GAMES,
+                "dominant_phase": _history_dominant_phase(entry["phases"]),
+                "last_seen_date": max(entry["dates"]) if entry["dates"] else None,
+                "detector_versions": sorted(entry["detectors"]),
+            }
+    return {
+        "scope": "single_user_local_history",
+        "available": len(prior_games) > 0,
+        "prior_games": len(prior_games),
+        "excluded_ambiguous_games": len(ambiguous),
+        "current_game_id": current,
+        "detector_version": detector,
+        "same_detector_only": detector is not None,
+        "patterns": patterns,
+    }
 
 
 def narrative_identity_hash(identity: Mapping[str, Any]) -> str:
