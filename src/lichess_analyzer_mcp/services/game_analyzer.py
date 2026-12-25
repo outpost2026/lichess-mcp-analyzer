@@ -8,7 +8,12 @@ import time
 
 import chess
 
-from lichess_analyzer_mcp.models.game import GameSummary, MoveAnalysis, GameAnalysis
+from lichess_analyzer_mcp.models.game import (
+    GameAnalysis,
+    GameSummary,
+    MoveAnalysis,
+    normalize_termination,
+)
 from lichess_analyzer_mcp.config.depth import (
     DEPTH_DEFAULTS,
     MIN_USEFUL_ENGINE_S,
@@ -277,6 +282,21 @@ def analyze_pgn(
                 game_id, depth, player_color, exact_depth=strict_depth, policy=policy
             )
             if cached is not None:
+                if not cached.game.termination:
+                    # ISSUE-1: legacy caches predate termination; the PGN in hand
+                    # carries the header, so enrich the in-memory object (no engine).
+                    try:
+                        import io
+
+                        import chess.pgn
+
+                        node = chess.pgn.read_game(io.StringIO(pgn))
+                        if node is not None:
+                            cached.game.termination = normalize_termination(
+                                node.headers.get("Termination", "")
+                            )
+                    except Exception:
+                        pass
                 cached._cache_hit = True
                 cached._cache_layer = "game"
                 return cached
@@ -708,6 +728,7 @@ def _run_analyze_pgn(
         time_control=headers.get("TimeControl", ""),
         date=headers.get("Date", ""),
         url=site,
+        termination=normalize_termination(headers.get("Termination", "")),
     )
     analysis = GameAnalysis(game=game_summary)
     analysis.mode = mode

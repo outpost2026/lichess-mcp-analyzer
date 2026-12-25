@@ -42,7 +42,7 @@ artifact.
 
 | Key | Meaning |
 |---|---|
-| `game` | id, username (omitted for anonymous games), color (`white` or `black` only — the side analysed), result, opening (ECO + name), tc, date, depth |
+| `game` | id, username (omitted for anonymous games), color (`white` or `black` only — the side analysed), result, opening (ECO + name), tc, date, depth, optional `termination` (3.0 additive, ISSUE-1: normalized PGN Termination — `normal`, `time_forfeit`, `aborted`, `rules_infraction`, `unterminated`; unknown values keep a lower_snake slug; omitted when missing, never null) |
 | `summary.acpl` / `summary.acc` | centipawn loss = lower is better; `acc` is the **internal** score 0–100 (`internal_cp_linear`), not Lichess accuracy (P1) |
 | `summary.src` | 2.7: exact engine policy label (e.g. `d14n150k_h64_live`), from detailed `eval_provenance`. Reproduction signal for an LLM that must not assume depth 14 was used |
 | `summary.acc_method` | how `acc` was computed: `internal_cp_linear` = `mean(max(0, 100 - 0.15*cp_loss))`; omitted only for payloads that predate the field |

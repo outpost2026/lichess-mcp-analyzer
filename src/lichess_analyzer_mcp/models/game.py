@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field, asdict
+import re
 from typing import Optional
 
 from lichess_analyzer_mcp.models.analysis import BlunderFactSheet
@@ -11,6 +12,35 @@ PHASE_METHOD_MATERIAL = "material"
 
 PHASES = ("opening", "middlegame", "endgame")
 FLAGGED_CLASSES = ("blunder", "mistake", "inaccuracy")
+
+# ISSUE-1: normalized PGN Termination values. Lichess PGN exports use
+# `Normal`, `Time forfeit`, `Aborted`, `Rules infraction`, `Unterminated`;
+# unknown non-empty values are preserved as a lower_snake slug rather than
+# guessed into a different category. Empty/missing stays absent in JSON.
+_TERMINATION_ALIASES = {
+    "normal": "normal",
+    "time forfeit": "time_forfeit",
+    "time_forfeit": "time_forfeit",
+    "timeforfeit": "time_forfeit",
+    "aborted": "aborted",
+    "rules infraction": "rules_infraction",
+    "rules_infraction": "rules_infraction",
+    "unterminated": "unterminated",
+}
+
+
+def normalize_termination(raw: object) -> str:
+    """Normalize a PGN `Termination` header to a stable lower_snake value."""
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    key = text.lower().replace("-", " ").replace("_", " ")
+    key = " ".join(key.split())
+    if key in _TERMINATION_ALIASES:
+        return _TERMINATION_ALIASES[key]
+    slug = re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
+    return slug or ""
+
 
 # P1: `accuracy` je interní lineární skóre, ne kalibrovaná "Lichess accuracy".
 # Metoda je součástí payloadu, aby report nikdy netvrdil standardní metriku.
@@ -32,6 +62,7 @@ class GameSummary:
     time_control: str = ""
     date: str = ""
     url: str = ""
+    termination: str = ""
     automatic_grab: bool = False
     bait_trap: bool = False
     metacognition: str = ""

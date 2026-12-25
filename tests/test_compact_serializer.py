@@ -367,6 +367,8 @@ def _downgrade_3_0_to_2_9(payload: dict) -> dict:
         "n_patterns": n,
     }
     probe["patterns_meta"].update({"scope": "single_game", "cross_game_suppressed": True})
+    if "termination" in probe.get("game", {}):
+        probe["game"].pop("termination", None)
     for flag in probe.get("flags") or []:
         if isinstance(flag, dict):
             # 2.x kept mandatory nullable rank/mate_after; 3.0 omits null.

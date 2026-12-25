@@ -161,6 +161,13 @@ _ACC_WARNING_TEXT = {
     "contains_blunder": "skóre zahrnuje blunder, nečti jej jako celkovou kvalitu",
     "contains_mistake": "skóre zahrnuje mistake, nečti jej jako čistou přesnost",
 }
+_TERMINATION_TEXT = {
+    "normal": "normální konec",
+    "time_forfeit": "prohra na čas",
+    "aborted": "přerušená partie",
+    "rules_infraction": "porušení pravidel",
+    "unterminated": "neukončená partie",
+}
 
 
 def _trim_dot(value) -> str:
@@ -286,7 +293,7 @@ def _structured_token_log(content: str, input_chars: int) -> dict:
 def generate_structured_report(data: dict, *, input_chars: int = 0) -> tuple[str, dict]:
     """Deterministic report built directly from structured facts, never from prompt regexes.
 
-    `data` keys: result, color, opening, time_control, acpl, accuracy_warning,
+    `data` keys: result, color, opening, time_control, termination, acpl, accuracy_warning,
     phase_stats (effective_phase: acpl/move_count/flagged), flags (full flagged
     move dicts from `_flagged_moves`), quality (deterministic move-quality
     distribution for player/opponent, ISSUE-4), clock_text. Every sentence is
@@ -310,6 +317,7 @@ def generate_structured_report(data: dict, *, input_chars: int = 0) -> tuple[str
         quality.get("opponent") if isinstance(quality.get("opponent"), dict) else None
     )
 
+    termination = str(data.get("termination") or "").strip()
     lines = [
         "# Coaching Report (deterministický souhrn)",
         "",
@@ -317,9 +325,12 @@ def generate_structured_report(data: dict, *, input_chars: int = 0) -> tuple[str
         "",
         "## Summary",
         f"Hra {result}, {opening}, ACPL {acpl_text}.",
-        "",
-        "## Priority Issues (z dat)",
     ]
+    if termination and termination != "normal":
+        lines.append(
+            f"Ukončení: {termination} — {_TERMINATION_TEXT.get(termination, 'konec partie')}."
+        )
+    lines += ["", "## Priority Issues (z dat)"]
     if blunders:
         for flag in moments:
             lines.append(f"- Kritický moment: {_moment_text(flag)}")

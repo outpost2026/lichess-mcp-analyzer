@@ -8,6 +8,24 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [TERMINATION] - 2026-12-25
+
+ISSUE-1: normalizované ukončení partie z PGN `[Termination]` v JSON, reportu i fact packu.
+
+- `models/game.py`: `GameSummary.termination` + `normalize_termination()` (`Normal`→`normal`,
+  `Time forfeit`→`time_forfeit`, `Aborted`→`aborted`, `Rules infraction`→`rules_infraction`,
+  `Unterminated`→`unterminated`; neznámé neprázdné hodnoty lower_snake slug; chybějící = prázdné).
+- `game_analyzer`: nová analýza čte hlavičku PGN; cache hit doplní termination z PGN bez engine
+  re-analýzy (staré cache tak fungují bez migrace).
+- `compact.game.termination` (3.0 additive) + `detailed.game.termination`; schema/validator;
+  2.x downgrade pole odstraní. `audit_single_game_output.py` nově kontroluje `termination_mirror`.
+- Deterministický report: `Ukončení: time_forfeit — prohra na čas.` jen pro non-normal;
+  V2 fact pack `game.termination` + řádek `Ukončení: …` (normal se neopakuje);
+  `NARRATIVE_FACT_PACK_VERSION` 2.5 → 2.6; report adapter čte termination z detailed/compact.
+- Testy: `tests/test_termination.py` (+5) + report test -> **821 passed / 18 deselected**;
+  cache-hit enrichment ověřen na `x7MknHBz` (`Termination: Time forfeit` -> `time_forfeit`).
+- Docs: `COMPACT_JSON_FOR_LLM.md`, `05_LLM_NARRATIVE_COACHING.md`.
+
 ## [QUALITY-PROFILE] - 2026-12-25
 
 ISSUE-4: deterministická kvalita hry z distribuce klasifikací tahů (hráč přesně, soupeř odvozeně bez nových engine callů).

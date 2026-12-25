@@ -105,6 +105,13 @@ def test_structured_report_trims_trailing_dots_from_result_and_opening():
     assert ".." not in report
 
 
+def test_structured_report_renders_abnormal_termination():
+    report, _ = generate_structured_report(_data(termination="time_forfeit"))
+    assert "Ukončení: time_forfeit — prohra na čas." in report
+    normal_report, _ = generate_structured_report(_data(termination="normal"))
+    assert "Ukončení:" not in normal_report
+
+
 def test_structured_report_renders_quality_profile_and_positive_strength():
     quality = {
         "player": {

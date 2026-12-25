@@ -666,6 +666,11 @@ def to_compact_v2(
     # An unknown PGN date is "????.??.??" - never publish a placeholder.
     if re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
         game["date"] = date
+    termination = meta.get("termination") or ""
+    if not termination and isinstance(full.get("game"), dict):
+        termination = full["game"].get("termination") or ""
+    if isinstance(termination, str) and termination.strip():
+        game["termination"] = termination.strip()
 
     stats = analysis.get("phase_stats") or {}
     raw_moves_analyzed = analysis.get("moves_analyzed")
@@ -1024,7 +1029,12 @@ def validate_compact(data: dict) -> None:
         _validate_quality(data["quality"])
 
     game = data["game"]
-    _check_keys(game, _REQUIRED_GAME, _REQUIRED_GAME | {"username", "tc", "date"}, "$.game")
+    _check_keys(
+        game,
+        _REQUIRED_GAME,
+        _REQUIRED_GAME | {"username", "tc", "date", "termination"},
+        "$.game",
+    )
     if not isinstance(game["id"], str) or not game["id"]:
         _fail("$.game.id", "must be a non-empty string")
     if game["color"] not in ("white", "black"):
@@ -1037,6 +1047,10 @@ def validate_compact(data: dict) -> None:
         _fail("$.game.depth", "must be an integer 8..24")
     if "username" in game and (not isinstance(game["username"], str) or not game["username"]):
         _fail("$.game.username", "must be a non-empty string when present")
+    if "termination" in game and (
+        not isinstance(game["termination"], str) or not game["termination"]
+    ):
+        _fail("$.game.termination", "must be a non-empty string when present")
 
     summary = data["summary"]
     required_summary = {"acpl", "acc", "phases"}

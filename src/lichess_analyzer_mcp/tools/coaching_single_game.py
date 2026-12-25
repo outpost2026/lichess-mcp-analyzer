@@ -310,7 +310,7 @@ def _game_block(game_info: dict, game_id: str) -> dict:
             return None
         return number if number > 0 else None
 
-    return {
+    block = {
         "id": game_info.get("id") or game_id,
         "player_name": _public_name(game_info.get("player_name")),
         "opponent_name": _public_name(game_info.get("opponent_name")),
@@ -323,6 +323,10 @@ def _game_block(game_info: dict, game_id: str) -> dict:
         "opening_eco": game_info.get("opening_eco", ""),
         "result": game_info.get("result", ""),
     }
+    termination = game_info.get("termination")
+    if termination:
+        block["termination"] = str(termination)
+    return block
 
 
 def _move_counts(analysis: dict) -> dict:
@@ -823,6 +827,7 @@ async def build_response(
                 "color": detected_color,
                 "opening": game_info.get("opening", "?"),
                 "time_control": game_info.get("time_control", "?"),
+                "termination": str(game_info.get("termination") or ""),
                 "acpl": round(analysis.get("total_acpl", 0), 1),
                 "accuracy_warning": _accuracy_warning(flagged) or "none",
                 "what_worked": best_phase,
@@ -868,6 +873,7 @@ async def build_response(
         "color": detected_color,
         "opening": game_info.get("opening", "?"),
         "time_control": game_info.get("time_control", "?"),
+        "termination": str(game_info.get("termination") or ""),
         "acpl": (
             round(float(analysis.get("total_acpl")), 1)
             if isinstance(analysis.get("total_acpl"), (int, float))

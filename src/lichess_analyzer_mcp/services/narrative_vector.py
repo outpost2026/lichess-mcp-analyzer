@@ -26,6 +26,7 @@ from lichess_analyzer_mcp.services.narrative_v2 import (
     OUTCOME_DETAIL_CS,
     PATTERN_CS,
     PHASE_CS,
+    TERMINATION_CS,
     _DECISIVE_IMPACTS,
     _IMPACT_CS,
     _clean_mechanism,
@@ -164,6 +165,16 @@ def build_narrative_vector_v2(
         kind="summary",
         source="game.time_control",
     )
+    termination = str(meta.get("termination") or "").strip()
+    if termination:
+        _add(
+            facts,
+            "game",
+            "termination",
+            termination,
+            kind="summary",
+            source="game.termination",
+        )
 
     warning = meta.get("accuracy_warning")
     if warning and "mate" in str(warning):
@@ -804,6 +815,7 @@ def build_narrative_vector_from_report(
     time_control = game.get("time_control", compact_game.get("time_control", "?"))
     if time_control == "?" and compact_game.get("tc"):
         time_control = compact_game.get("tc")
+    termination = game.get("termination", compact_game.get("termination", ""))
 
     raw_phase_stats = analysis.get("phase_stats")
     phase_stats: dict[str, Any] = raw_phase_stats if isinstance(raw_phase_stats, dict) else {}
@@ -845,6 +857,7 @@ def build_narrative_vector_from_report(
         "color": color,
         "opening": opening,
         "time_control": time_control,
+        "termination": str(termination or ""),
         "acpl": analysis.get("acpl"),
         "accuracy_warning": analysis.get("accuracy_warning") or "none",
         "what_worked": best_phase,
@@ -908,6 +921,9 @@ def render_fact_pack_v2(vector: Mapping[str, Any]) -> str:
         f"({game.get('player_result_detail', 'výsledek není známý')}). "
         f"Zahájení: {game.get('opening', '?')}. Tempo: {game.get('time_control', '?')}."
     )
+    termination = str(game.get("termination") or "").strip()
+    if termination and termination != "normal":
+        out.append(f"Ukončení: {TERMINATION_CS.get(termination, termination)} ({termination}).")
     warning = game.get("accuracy_warning")
     if warning and "mate" in str(warning):
         out.append("ACPL je zkreslená matovou odchylkou; nehodnoť podle ní úroveň hry.")

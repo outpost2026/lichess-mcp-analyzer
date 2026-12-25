@@ -65,6 +65,11 @@
           "type": "integer",
           "minimum": 8,
           "maximum": 24
+        },
+        "termination": {
+          "type": "string",
+          "minLength": 1,
+          "description": "3.0 additive (ISSUE-1): normalized PGN Termination header; known Lichess values map to normal / time_forfeit / aborted / rules_infraction / unterminated; unknown non-empty values keep a lower_snake slug. Omitted when missing (legacy cache) — never null."
         }
       }
     },

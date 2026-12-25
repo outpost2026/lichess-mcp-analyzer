@@ -30,7 +30,7 @@ HEADINGS = ("## Co se stalo", "## Klíčový moment", "## Co se povedlo", "## Do
 # current output. These constants cover the v2 contract used in production.
 NARRATIVE_CONTRACT_VERSION = "v2"
 NARRATIVE_PROMPT_VERSION = "2.4"
-NARRATIVE_FACT_PACK_VERSION = "2.5"
+NARRATIVE_FACT_PACK_VERSION = "2.6"
 NARRATIVE_VALIDATOR_VERSION = "2.4"
 _RICH_VARIANTS = frozenset({"rich", "pv", "rich_pv"})
 
@@ -54,6 +54,13 @@ OUTCOME_DETAIL_CS = {
     "loss": "{color} partii prohrál",
     "draw": "partie skončila remízou",
     "unknown": "výsledek není známý",
+}
+TERMINATION_CS = {
+    "normal": "normální konec",
+    "time_forfeit": "prohra na čas",
+    "aborted": "přerušená partie",
+    "rules_infraction": "porušení pravidel",
+    "unterminated": "neukončená partie",
 }
 _DECISIVE_IMPACTS = {
     "winning_to_losing",
