@@ -45,6 +45,21 @@ NARRATIVE_VECTOR_SCHEMA = "narrative_fact_vector"
 NARRATIVE_VECTOR_VERSION = "0.2"
 FACT_STATUSES = frozenset({"measured", "derived", "hypothesis"})
 _POSITIVE_PROFILE_KEYS = ("best", "good", "inaccuracy", "mistake", "blunder")
+_DEEP_PAWN_TAG_CS = {
+    "isolated_pawn": "izolovaný pěšec",
+    "doubled_pawns": "zdvojené pěšce",
+    "passed_pawn": "prošlý pěšec",
+    "open_file": "otevřený soubor",
+    "semi_open_file": "polootevřený soubor pro hráče",
+    "king_in_center": "král ve středu",
+}
+_DEEP_TERMINAL_CS = {
+    "mate_for_mover": "hráč na konci větve matuje",
+    "mate_against": "hráč je na konci větve matován",
+    "check": "šach na konci větve",
+    "draw": "remízový konec větve",
+    "none": "bez matu i šachu na konci větve",
+}
 
 
 def _flagged_phase(move: Mapping[str, Any]) -> str:
@@ -100,6 +115,162 @@ def _gap(
     )
 
 
+def _deep_ply_key(value: Any) -> tuple[int, str]:
+    text = str(value)
+    return (int(text), text) if text.isdigit() else (10**9, text)
+
+
+def _add_deep_facts(
+    facts: list[dict[str, Any]],
+    gaps: list[dict[str, Any]],
+    deep_facts: Mapping[str, Any] | None,
+) -> None:
+    """Append optional deep-only facts; compact vectors pass None unchanged."""
+    if not isinstance(deep_facts, Mapping):
+        return
+    raw_flags = deep_facts.get("flags")
+    if not isinstance(raw_flags, Mapping):
+        return
+    for key in sorted(raw_flags, key=_deep_ply_key):
+        item = raw_flags.get(key)
+        if not isinstance(item, Mapping):
+            continue
+        ply_raw = item.get("ply", key)
+        if isinstance(ply_raw, bool) or not isinstance(ply_raw, int):
+            text = str(ply_raw)
+            if not text.isdigit():
+                continue
+            ply_raw = int(text)
+        ply = int(ply_raw)
+        san = str(item.get("san") or "")
+        entity = f"deep.{ply}"
+        snapshot = item.get("snapshot")
+        if isinstance(snapshot, Mapping):
+            if san:
+                _add(
+                    facts,
+                    entity,
+                    "move_label",
+                    move_label(ply, san),
+                    kind="deep_position",
+                    source=f"deep_facts.flags[{ply}].san",
+                    status="derived",
+                )
+            balance = snapshot.get("material_balance_mover_cp")
+            if isinstance(balance, (int, float)) and not isinstance(balance, bool):
+                _add(
+                    facts,
+                    entity,
+                    "material_balance_mover_pawns",
+                    round(float(balance) / 100.0, 1),
+                    kind="deep_position",
+                    source=f"deep_facts.flags[{ply}].snapshot.material_balance_mover_cp",
+                    status="derived",
+                )
+            tags = snapshot.get("pawn_structure_tags")
+            if isinstance(tags, list):
+                clean = [
+                    str(tag) for tag in tags if isinstance(tag, str) and tag in _DEEP_PAWN_TAG_CS
+                ]
+                _add(
+                    facts,
+                    entity,
+                    "pawn_structure_tags",
+                    clean,
+                    kind="deep_position",
+                    source=f"deep_facts.flags[{ply}].snapshot.pawn_structure_tags",
+                    status="derived",
+                )
+                _add(
+                    facts,
+                    entity,
+                    "pawn_structure_labels",
+                    ", ".join(_DEEP_PAWN_TAG_CS[tag] for tag in clean) or "žádné",
+                    kind="deep_position",
+                    source="derived:_DEEP_PAWN_TAG_CS(pawn_structure_tags)",
+                    status="derived",
+                )
+        horizon = item.get("pv_horizon")
+        if not isinstance(horizon, Mapping):
+            continue
+        for side, prefix, offset, source_key in (
+            ("best", "best", 0, "engine_lines"),
+            ("played", "played", 1, "pv_played"),
+        ):
+            line = horizon.get(side)
+            if not isinstance(line, Mapping):
+                continue
+            if line.get("available") is not True:
+                _gap(
+                    gaps,
+                    entity,
+                    f"{prefix}_horizon_unavailable",
+                    str(line.get("reason") or "unavailable"),
+                    source=f"deep_facts.flags[{ply}].pv_horizon.{side}.{source_key}",
+                )
+                continue
+            raw_line = line.get("line")
+            if isinstance(raw_line, list):
+                sans = [str(san) for san in raw_line if isinstance(san, str) and san]
+                formatted = _format_pv(ply + offset, sans)
+                if formatted:
+                    _add(
+                        facts,
+                        entity,
+                        f"{prefix}_horizon_line",
+                        formatted,
+                        kind="deep_pv_horizon",
+                        source=f"deep_facts.flags[{ply}].pv_horizon.{side}.line",
+                        status="derived",
+                    )
+            for claim, source_field in (
+                ("material_delta_mover_pawns", "material_delta_mover_cp"),
+                ("horizon_plies", "horizon_plies"),
+            ):
+                value = line.get(source_field)
+                if isinstance(value, bool) or not isinstance(value, (int, float)):
+                    continue
+                if claim == "material_delta_mover_pawns":
+                    value = round(float(value) / 100.0, 1)
+                _add(
+                    facts,
+                    entity,
+                    f"{prefix}_{claim}",
+                    value,
+                    kind="deep_pv_horizon",
+                    source=f"deep_facts.flags[{ply}].pv_horizon.{side}.{source_field}",
+                    status="derived",
+                )
+            terminal = line.get("terminal")
+            if isinstance(terminal, str) and terminal:
+                _add(
+                    facts,
+                    entity,
+                    f"{prefix}_terminal",
+                    terminal,
+                    kind="deep_pv_horizon",
+                    source=f"deep_facts.flags[{ply}].pv_horizon.{side}.terminal",
+                    status="derived",
+                )
+                _add(
+                    facts,
+                    entity,
+                    f"{prefix}_terminal_label",
+                    _DEEP_TERMINAL_CS.get(terminal, terminal),
+                    kind="deep_pv_horizon",
+                    source=f"derived:_DEEP_TERMINAL_CS(pv_horizon.{side}.terminal)",
+                    status="derived",
+                )
+            if line.get("partial") is True and line.get("reason"):
+                _gap(
+                    gaps,
+                    entity,
+                    f"{prefix}_horizon_partial",
+                    str(line["reason"]),
+                    source=f"deep_facts.flags[{ply}].pv_horizon.{side}.reason",
+                )
+
+
 def build_narrative_vector_v2(
     meta: dict[str, Any],
     moves: Iterable[dict[str, Any]],
@@ -107,6 +278,8 @@ def build_narrative_vector_v2(
     *,
     max_turning: int = 3,
     include_pv: bool = False,
+    deep_facts: Mapping[str, Any] | None = None,
+    deep_fact_version: str | None = None,
 ) -> dict[str, Any]:
     """Build the versioned fact vector from the same fields as the v2 pack."""
     move_list = [m for m in moves if m.get("ply") is not None]
@@ -829,12 +1002,15 @@ def build_narrative_vector_v2(
             status="derived",
         )
 
+    _add_deep_facts(facts, gaps, deep_facts)
     vector: dict[str, Any] = {
         "schema": NARRATIVE_VECTOR_SCHEMA,
         "version": NARRATIVE_VECTOR_VERSION,
         "facts": facts,
         "gaps": gaps,
     }
+    if deep_fact_version:
+        vector["deep_fact_version"] = str(deep_fact_version)
     vector["hash"] = narrative_vector_hash(vector)
     return vector
 
@@ -844,6 +1020,8 @@ def build_narrative_vector_from_report(
     *,
     include_pv: bool = True,
     positive_profile: dict[str, int] | None = None,
+    deep_facts: Mapping[str, Any] | None = None,
+    deep_fact_version: str | None = None,
 ) -> dict[str, Any]:
     """Build the vector from a persisted compact 2.9 + detailed 1.2 report."""
     raw_compact = report.get("compact")
@@ -927,12 +1105,18 @@ def build_narrative_vector_from_report(
     piece_reads = compact.get("piece_reads")
     if isinstance(piece_reads, dict):
         meta["piece_reads"] = piece_reads
-    return build_narrative_vector_v2(meta, flagged, include_pv=include_pv)
+    return build_narrative_vector_v2(
+        meta,
+        flagged,
+        include_pv=include_pv,
+        deep_facts=deep_facts,
+        deep_fact_version=deep_fact_version,
+    )
 
 
 def narrative_vector_hash(vector: Mapping[str, Any]) -> str:
     """Canonical content hash of the vector facts/gaps, excluding `hash`."""
-    payload = {
+    payload: dict[str, Any] = {
         "schema": vector.get("schema"),
         "version": vector.get("version"),
         "facts": sorted(
@@ -944,6 +1128,9 @@ def narrative_vector_hash(vector: Mapping[str, Any]) -> str:
             key=lambda item: str(item.get("id", "")) if isinstance(item, Mapping) else "",
         ),
     }
+    deep_version = vector.get("deep_fact_version")
+    if isinstance(deep_version, str) and deep_version:
+        payload["deep_fact_version"] = deep_version
     blob = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
 
@@ -1102,6 +1289,43 @@ def render_fact_pack_v2(vector: Mapping[str, Any]) -> str:
         if item.get("best_move_san"):
             parts.append(f"správně bylo {item['best_move_san']}")
         out.append("- Rozhodující tah: " + ", ".join(parts))
+
+    deep_entities = sorted(
+        (entity for entity in groups if entity.startswith("deep.")),
+        key=lambda entity: _deep_ply_key(entity.split(".", 1)[1]),
+    )
+    if deep_entities:
+        out.append(
+            "Hlubší deterministická fakta k vybraným tahům (PV horizont je jen větev, "
+            "ne odehraná hra):"
+        )
+    for entity in deep_entities:
+        item = groups[entity]
+        label = str(item.get("move_label") or "?")
+        snapshot_bits: list[str] = []
+        balance = item.get("material_balance_mover_pawns")
+        if isinstance(balance, (int, float)) and not isinstance(balance, bool):
+            snapshot_bits.append(f"materiálová bilance hráče (v pěšcích): {float(balance):.1f}")
+        tags_label = item.get("pawn_structure_labels")
+        if isinstance(tags_label, str) and tags_label and tags_label != "žádné":
+            snapshot_bits.append(f"pěšcová struktura: {tags_label}")
+        if snapshot_bits:
+            out.append(f"- {label}: " + "; ".join(snapshot_bits) + ".")
+        for prefix, title in (
+            ("best", "Pokračování nejlepšího tahu (PV větev, max 5 půltahů)"),
+            ("played", "Po zahrání (PV větev, max 5 půltahů)"),
+        ):
+            horizon_line = item.get(f"{prefix}_horizon_line")
+            if not isinstance(horizon_line, str) or not horizon_line:
+                continue
+            bits = [f"{title}: {horizon_line}"]
+            delta = item.get(f"{prefix}_material_delta_mover_pawns")
+            if isinstance(delta, (int, float)) and not isinstance(delta, bool):
+                bits.append(f"materiálový rozdíl na horizontu (v pěšcích): {float(delta):.1f}")
+            terminal_label = item.get(f"{prefix}_terminal_label")
+            if isinstance(terminal_label, str) and terminal_label:
+                bits.append(terminal_label)
+            out.append(f"- {label} — " + "; ".join(bits) + ".")
 
     for entity in [entity for entity in groups if entity.startswith("piece_read.")]:
         item = groups[entity]

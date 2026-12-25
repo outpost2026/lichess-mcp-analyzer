@@ -23,7 +23,7 @@ znovu ověřen na HEAD `9885148` dne
 
 > **2026-12-24 update (opravy po de novo auditu):** HEAD obsahuje fixy AUD-P1-1..P1-5 a AUD-P2-1..P2-7, včetně compact **3.0** (moves_analyzed + phase move_count; bez report/precision v compact buildu). Kanonický detail viz `CHANGELOG.md` [NARRATIVE] De novo audit fixes; tento handoff je historický snapshot 2026-12-23 (měření LLM narací z 2026-12-22).
 >
-> **2026-12-25 update:** všech 7 Gemini ISSUE-1..7 je hotových (termination, board_phase, capped metriky + wp_loss, prev_move/clocky, kvalita, decisive/momentum flagy, SNR cleanup), compact **3.0** zůstává aditivní. P1/P2 deep plánu: single-user historie (`scripts/analytics_db.py` `player_history()`, bez username) + deterministický `recommend_deep` (`services/deep_recommendation.py`) + bridge endpoint a UI badge/reasons + history toggle; bridge/extension **0.5.0**, **852 passed / 18 deselected** (HEAD `328bba2`). Rozhodnutí D55-D59 a fáze P0-P5 viz `AUDIT_INTEGRATION_2026-11-13.md` §16.6 a `03_ASPIRATIONAL_ROADMAP.md` §9. N7 security cleanup a browser E2E baseline zůstávají otevřené.
+> **2026-12-25 update:** všech 7 Gemini ISSUE-1..7 je hotových (termination, board_phase, capped metriky + wp_loss, prev_move/clocky, kvalita, decisive/momentum flagy, SNR cleanup), compact **3.0** zůstává aditivní. P1/P2 deep plánu: single-user historie (`scripts/analytics_db.py` `player_history()`, bez username) + deterministický `recommend_deep` (`services/deep_recommendation.py`) + bridge endpoint a UI badge/reasons + history toggle; bridge/extension **0.5.0**, **861 passed / 18 deselected** (P3a: `services/deep_facts.py` PV horizont + poziční snapshot v interním narrative vektoru, `deep_fact_version=1.0`; HEAD `328bba2` + P3a commit). Rozhodnutí D55-D59 a fáze P0-P5 viz `AUDIT_INTEGRATION_2026-11-13.md` §16.6 a `03_ASPIRATIONAL_ROADMAP.md` §9. N7 security cleanup, P3b historická fakta, P4 claims audit/editor bakeoff, P5 evaluace a browser E2E zůstávají otevřené.
 
 ## 0. Rychlý start
 
@@ -50,8 +50,8 @@ node --check extension\report.js; node --check extension\background.js; node --c
 | Branch / remote | `main`, **ahead 23** oproti `origin/main` (`baec5e3`); push pouze na explicitní vyžádání |
 | Working tree | čistý |
 | Bridge / extension | **0.5.0 / 0.5.0** |
-| Testy | **852 passed / 18 deselected** (fast gate; 18 real-engine testů je deselected, poslední plné ověření real-engine sady viz CHANGELOG) |
-| Ruff / mypy | PASS / PASS (83 souborů) |
+| Testy | **861 passed / 18 deselected** (fast gate; 18 real-engine testů je deselected, poslední plné ověření real-engine sady viz CHANGELOG) |
+| Ruff / mypy | PASS / PASS (84 souborů) |
 | Docs | 12 aktivních docs, budget < 322 kB (`scripts/verify_docs_trimming.py` PASS); `_ARCHIVE` není aktivní navigace |
 | Verzovací gate | `scripts/verify_bridge_version.py` PASS |
 | Node syntaxe | `report.js`, `background.js`, `options.js` PASS |

@@ -53,6 +53,104 @@ def _by_id(vector):
     return {fact["id"]: fact for fact in vector["facts"]}
 
 
+def _deep_facts_sample():
+    return {
+        "version": "1.0",
+        "flags": {
+            "45": {
+                "ply": 45,
+                "san": "Qxb7",
+                "snapshot": {
+                    "material_balance_mover_cp": -300,
+                    "pawn_structure_tags": ["isolated_pawn", "passed_pawn"],
+                    "king_in_center": False,
+                },
+                "pv_horizon": {
+                    "best": {
+                        "available": True,
+                        "line": ["Qd2", "Nf3"],
+                        "horizon_plies": 2,
+                        "material_delta_mover_cp": -300,
+                        "material_balance_mover_cp": -300,
+                        "terminal": "none",
+                        "partial": False,
+                        "reason": None,
+                    },
+                    "played": {
+                        "available": False,
+                        "reason": "no_played_pv",
+                        "line": [],
+                        "horizon_plies": 0,
+                        "material_delta_mover_cp": None,
+                        "terminal": None,
+                    },
+                },
+            }
+        },
+    }
+
+
+def test_compact_vector_without_deep_facts_is_unchanged_and_has_no_deep_key():
+    compact = build_narrative_vector_v2(META, MOVES)
+    assert "deep_fact_version" not in compact
+    assert not any(fact["id"].startswith("deep.") for fact in compact["facts"])
+    assert compact["hash"] == narrative_vector_hash(compact)
+
+    with_deep = build_narrative_vector_v2(
+        META,
+        MOVES,
+        deep_facts=_deep_facts_sample(),
+        deep_fact_version="1.0",
+    )
+    assert with_deep["deep_fact_version"] == "1.0"
+    assert with_deep["hash"] != compact["hash"]
+    changed_version = build_narrative_vector_v2(
+        META,
+        MOVES,
+        deep_facts=_deep_facts_sample(),
+        deep_fact_version="1.1",
+    )
+    assert changed_version["hash"] != with_deep["hash"]
+
+
+def test_deep_facts_add_atomic_entries_gaps_and_render_are_grounded():
+    vector = build_narrative_vector_v2(
+        META,
+        MOVES,
+        deep_facts=_deep_facts_sample(),
+        deep_fact_version="1.0",
+    )
+    facts = _by_id(vector)
+    assert facts["deep.45.move_label"]["value"] == "23. Qxb7"
+    assert facts["deep.45.material_balance_mover_pawns"]["value"] == -3.0
+    assert facts["deep.45.pawn_structure_labels"]["value"] == ("izolovaný pěšec, prošlý pěšec")
+    assert facts["deep.45.best_horizon_line"]["value"] == "23. Qd2 23... Nf3"
+    assert facts["deep.45.best_material_delta_mover_pawns"]["value"] == -3.0
+    assert facts["deep.45.best_terminal"]["value"] == "none"
+    assert facts["deep.45.best_terminal_label"]["value"] == "bez matu i šachu na konci větve"
+    assert "deep.45.played_horizon_line" not in facts
+    assert any(
+        gap["id"] == "deep.45.played_horizon_unavailable" and gap["reason"] == "no_played_pv"
+        for gap in vector["gaps"]
+    )
+    # Every fact keeps unique ids and declared sources/statuses (same contract
+    # as compact facts; deep facts are derived, never raw engine tokens).
+    ids = [fact["id"] for fact in vector["facts"]]
+    assert len(ids) == len(set(ids))
+    for fact in vector["facts"]:
+        if fact["kind"].startswith("deep_"):
+            assert fact["status"] == "derived"
+            assert fact["source"].startswith("deep_facts.") or fact["source"].startswith("derived:")
+
+    pack = render_fact_pack_v2(vector)
+    assert "Hlubší deterministická fakta k vybraným tahům" in pack
+    assert "materiálová bilance hráče (v pěšcích): -3.0" in pack
+    assert "pěšcová struktura: izolovaný pěšec, prošlý pěšec" in pack
+    assert "Pokračování nejlepšího tahu (PV větev, max 5 půltahů): 23. Qd2 23... Nf3" in pack
+    assert "materiálový rozdíl na horizontu (v pěšcích): -3.0" in pack
+    assert "Po zahrání (PV větev" not in pack
+
+
 def test_vector_is_atomic_with_source_and_status():
     vector = build_narrative_vector_v2(META, MOVES)
     assert vector["schema"] == "narrative_fact_vector"

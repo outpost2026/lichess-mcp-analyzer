@@ -322,7 +322,7 @@ sám; UI nechává volbu compact/deep a přepínač historie (výchozí zapnuto)
 | P0 | Rozhodnutí D55-D59, sync current-state docs, N7 security cleanup, browser E2E baseline | rozpracováno (docs ano; N7/E2E baseline čeká na uživatele/prostředí) |
 | P1 | `player_history()` single-user historie, vyloučení aktuální hry a dual-perspective her, stejný detektor, min N=3, dominantní fáze | **hotovo** 328bba2; bez username migrace |
 | P2 | `services/deep_recommendation.py` (herní + historická pravidla), bridge `GET /games/{id}/deep-recommendation`, UI badge/reasons + history toggle, bridge/extension 0.5.0 | **hotovo** 328bba2; 852 testů |
-| P3 | Deep facts v1: PV horizont (materiál na horizontu + terminální stav), poziční snapshot (pěšcové tagy), historická fakta; interní narrative vector + deep fact verze v cache identitě; bez nového veřejného JSON kontraktu | plánováno; plný motif tagger až pozdější gate |
+| P3 | Deep facts v1: PV horizont (materiál na horizontu + terminální stav), poziční snapshot (pěšcové tagy), historická fakta; interní narrative vector + deep fact verze v cache identitě; bez nového veřejného JSON kontraktu | **částečně (P3a hotovo):** PV horizont + poziční snapshot v `deep_facts` a narrative vektoru, `deep_fact_version=1.0` v hashi; zbývá P3b historická fakta + `include_history` plumbit; plný motif tagger až pozdější gate |
 | P4 | Claims audit v deep pipeline, deep prompt, GLM→Haiku vs GLM→Luna bakeoff na gold sadě; podmíněný editor jen jako měřený experiment | plánováno; deep zůstává opt-in |
 | P5 | Gold evaluace + lidská rubrika N6, JSON-first telemetrie N8, browser E2E po UI změnách, depth-comparison warning, N1a closure, release gates | plánováno |
 

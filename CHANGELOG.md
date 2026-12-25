@@ -8,6 +8,17 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [DEEP-FACTS] - 2026-12-25
+
+P3a: deep-only deterministická fakta (PV horizont + poziční snapshot) v interním narrative vektoru.
+
+- `services/deep_facts.py`: `pv_horizon()` aplikuje přes python-chess nejlepší PV (max 5 půltahů) a odehraný tah + pokračování (celkem max 5 půltahů); vrací materiálový rozdíl z původní pozice z pohledu hráče, materiál na horizontu, terminální stav (`mate_for_mover`, `mate_against`, `check`, `draw`, `none`), částečný/invalidní důvod. Nikdy netvrdí skutečný průběh partie, pouze stav na horizontu PV větve.
+- `position_snapshot()`: materiálová bilance POV hráče + konzervativní pěšcové tagy (izolovaný, zdvojené, prošlý, otevřený/semi-otevřený soubor POV hráče, král ve středu s jasnou definicí) z `fen_before`; nevalidní FEN vrací None.
+- `build_deep_facts()` vybere max 4 flagy podle `cp_loss` a vrací deterministic strukturu s `version = "1.0"`; používá se jen při `narrative_depth=deep`, compact 3.0 se nemění.
+- `narrative_vector.py`: volitelné `deep_facts` / `deep_fact_version`; přidává atomické deep fakty (`deep.<ply>.*`) a gapy (`played_horizon_unavailable`, partial) se source/status; `deep_fact_version` vstupuje do vektorového hashe jen když je přítomný (compact hash beze změny). Renderer přidá sekci „Hlubší deterministická fakta…“ s výslovnou poznámkou, že PV horizont je jen větev.
+- `coaching_single_game.py`: při deep narrative sestaví deep facts z existujících flagged dat (žádné nové engine cally) a předá je do vektoru; `llm.narrative_vector.deep_fact_version`.
+- Testy: `tests/test_deep_facts.py` (+7), `tests/test_narrative_vector.py` (+2) -> **861 passed / 18 deselected**; ruff/mypy PASS. Zbývá P3b (historická fakta + plumbit `include_history`) a P4 (claims audit/editor/prompt).
+
 ## [DEEP-REC] - 2026-12-25
 
 Bridge/extension **0.5.0**: `recommend_deep` jako poradní doporučení z aktuální partie + vlastní historie hráče; historie je single-user bez username.

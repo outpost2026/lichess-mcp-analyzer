@@ -66,6 +66,10 @@ from lichess_analyzer_mcp.services.narrative_vector import (
 )
 from lichess_analyzer_mcp.services.move_quality import build_move_quality
 from lichess_analyzer_mcp.services.eval_metrics import capped_metrics, win_prob_loss
+from lichess_analyzer_mcp.services.deep_facts import (
+    NARRATIVE_DEEP_FACT_VERSION,
+    build_deep_facts,
+)
 from lichess_analyzer_mcp.services.board_facts import board_phase
 from lichess_analyzer_mcp.services.logger import get_logger
 from lichess_analyzer_mcp.services.pipeline_status import pipeline_block
@@ -866,6 +870,12 @@ async def build_response(
                 1 for move in flagged if move.get("pattern_status") == PATTERN_STATUS_MATCHED
             ),
         }
+        # P3: deep-only deterministic facts (PV horizon + position snapshot).
+        # Compact never computes/emits them; the helper reads existing flagged
+        # data and makes no engine calls.
+        deep_facts = (
+            build_deep_facts(flagged, color=detected_color) if narrative_depth == "deep" else None
+        )
         # v2 (docs/AUDIT_NARRATIVE_V2.md): grounded move references + if-then habit.
         # `flagged` holds the player's moves only; opponent errors need a follow-up.
         narrative_vector = build_narrative_vector_v2(
@@ -903,6 +913,8 @@ async def build_response(
             flagged,
             opponent_moves,
             include_pv=fact_variant == "rich",
+            deep_facts=deep_facts,
+            deep_fact_version=(NARRATIVE_DEEP_FACT_VERSION if narrative_depth == "deep" else None),
         )
         v2_pack = render_fact_pack_v2(narrative_vector)
         input_facts_hash = narrative_vector["hash"]
@@ -913,6 +925,8 @@ async def build_response(
             "facts": len(narrative_vector["facts"]),
             "gaps": len(narrative_vector["gaps"]),
         }
+        if narrative_vector.get("deep_fact_version"):
+            narrative_vector_summary["deep_fact_version"] = narrative_vector["deep_fact_version"]
         narrative_system = NARRATIVE_SYSTEM_PROMPT_V2
     narrative_identity = {
         **narrative_identity,
