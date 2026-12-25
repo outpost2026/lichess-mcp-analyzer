@@ -329,6 +329,15 @@ def build_narrative_vector_v2(
             source=f"flagged_moves[ply={ply}].ply+san",
             status="derived",
         )
+        if isinstance(m.get("prev_move"), str) and m["prev_move"]:
+            _add(
+                facts,
+                entity,
+                "prev_move",
+                m["prev_move"],
+                kind="turning_point",
+                source=f"flagged_moves[ply={ply}].prev_move",
+            )
         before = _pct(m.get("win_prob_before"))
         after = _pct(m.get("win_prob_after"))
         if before is not None:
@@ -999,6 +1008,8 @@ def render_fact_pack_v2(vector: Mapping[str, Any]) -> str:
     for entity in turning_entities:
         item = groups[entity]
         parts = [str(item.get("move_label", "?"))]
+        if item.get("prev_move"):
+            parts.append(f"po předchozím tahu soupeře {item['prev_move']}")
         before = item.get("win_prob_before_pct")
         after = item.get("win_prob_after_pct")
         if before is not None and after is not None:

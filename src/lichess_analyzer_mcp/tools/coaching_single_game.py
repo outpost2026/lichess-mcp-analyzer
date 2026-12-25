@@ -181,6 +181,7 @@ def _flagged_moves(
             {
                 "ply": m.get("ply"),
                 "san": m.get("move_san"),
+                **({"prev_move": str(m["prev_move_san"])} if m.get("prev_move_san") else {}),
                 "uci": m.get("move_uci"),
                 "classification": m.get("classification"),
                 "cp_loss": m.get("centipawn_loss"),
@@ -706,7 +707,18 @@ async def build_response(
         clock_data = clock_data_for_game(game_id)
     if clock_data.get("status") == "ok":
         clock_plies = clock_data.get("plies") or {}
-        items = sorted(clock_plies.items())
+        # Single-perspective report: only the player's own clocks, never mix
+        # White's first clock with Black's last clock. ISSUE-6 also enriches
+        # flagged moves with clock_remaining_s / time_spent_s below.
+        from lichess_analyzer_mcp.services.game_analyzer import clock_fields_for_ply
+
+        player_parity = 1 if detected_color == "white" else 0
+        player_clock_items = sorted(
+            (int(ply_key), str(clock_value))
+            for ply_key, clock_value in clock_plies.items()
+            if str(ply_key).isdigit() and int(ply_key) % 2 == player_parity
+        )
+        items = player_clock_items
         if items:
             first_ply, first_clock = items[0]
             last_ply, last_clock = items[-1]
@@ -719,6 +731,20 @@ async def build_response(
             )
         else:
             clock_text = "clock_data_unavailable"
+        for item in flagged:
+            try:
+                flag_ply = int(item.get("ply") or 0)
+            except (TypeError, ValueError):
+                flag_ply = 0
+            spent, remaining = clock_fields_for_ply(
+                clock_plies,
+                ply=flag_ply,
+                time_control=game_info.get("time_control"),
+            )
+            if remaining is not None:
+                item["clock_remaining_s"] = remaining
+            if spent is not None:
+                item["time_spent_s"] = spent
     else:
         clock_text = "clock_data_unavailable"
 

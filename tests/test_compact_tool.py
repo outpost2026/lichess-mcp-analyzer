@@ -478,6 +478,45 @@ def test_clock_text_avoids_forbidden_ply_token(monkeypatch):
     assert "ply 1" not in base.lower()
 
 
+def test_flag_clock_fields_and_prev_move_in_compact(monkeypatch):
+    analysis = _analysis()
+    analysis.moves[1].prev_move_san = "e5"
+    data = {
+        "analysis": analysis.to_dict(),
+        "analysis_obj": analysis,
+        "color": "white",
+        "timings": {"io_s": 0.0},
+    }
+    monkeypatch.setattr(cs, "collect_single_game", lambda *a, **k: data)
+    monkeypatch.setattr(cs, "scan_single_game", lambda obj: ([], {}))
+    import lichess_analyzer_mcp.services.game_analyzer as ga
+
+    monkeypatch.setattr(
+        ga,
+        "clock_data_for_game",
+        lambda gid: {
+            "status": "ok",
+            "plies": {1: "0:05:00", 2: "0:05:00", 3: "0:04:58", 4: "0:04:59"},
+        },
+    )
+    result = asyncio.run(
+        cs.lichess_coaching_single_game(
+            "testgame", color="white", depth=14, output_format="both", use_llm=False
+        )
+    )
+    flag = result["compact"]["flags"][0]
+    assert flag["prev_move"] == "e5"
+    assert flag["clock_remaining_s"] == 298.0
+    assert flag["time_spent_s"] == 2.0
+    detailed_flag = result["detailed"]["flagged_moves"][0]
+    assert detailed_flag["prev_move"] == "e5"
+    assert detailed_flag["clock_remaining_s"] == 298.0
+    assert detailed_flag["time_spent_s"] == 2.0
+    assert (
+        "půltah 1 0:05:00 -> půltah 3 0:04:58 (2 měřených půltahů)" in result["detailed"]["report"]
+    )
+
+
 def test_offline_etl_skips_pv_recovery_and_cache_refresh(monkeypatch):
     _install(monkeypatch)
 

@@ -176,6 +176,18 @@ def test_positive_profile_lists_move_quality_and_clean_phases():
     assert "Tvoje tahy: celkem 5, nejlepších 2, dobrých 1, nepřesností 1, hrubých chyb 1." in pack
 
 
+def test_prev_move_reaches_fact_pack_and_render():
+    import copy
+
+    moves = copy.deepcopy(MOVES)
+    target = next(m for m in moves if int(m.get("ply", 0)) == 45)
+    target["prev_move"] = "Qe7"
+    vector = build_narrative_vector_v2(META, moves)
+    facts = _by_id(vector)
+    assert facts["turning.45.prev_move"]["value"] == "Qe7"
+    assert "po předchozím tahu soupeře Qe7" in render_fact_pack_v2(vector)
+
+
 def test_quality_meta_renders_player_and_derived_opponent_quality():
     meta = dict(
         META,

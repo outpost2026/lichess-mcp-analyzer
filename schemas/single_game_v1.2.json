@@ -289,6 +289,21 @@
           "win_prob_before": { "type": ["number", "null"] },
           "win_prob_after": { "type": ["number", "null"] },
           "phase": { "type": "string" },
+          "prev_move": {
+            "type": "string",
+            "minLength": 1,
+            "description": "ISSUE-6 additive: SAN of the opponent's immediately preceding move (ply-1); omitted when not available."
+          },
+          "time_spent_s": {
+            "type": "number",
+            "minimum": 0,
+            "description": "ISSUE-6 additive: seconds spent on this move from same-side PGN clocks; omitted if not measured."
+          },
+          "clock_remaining_s": {
+            "type": "number",
+            "minimum": 0,
+            "description": "ISSUE-6 additive: remaining clock seconds after this move from PGN [%clk]; omitted if no clock data."
+          },
           "best_move_san": { "type": ["string", "null"] },
           "played_rank": { "type": ["integer", "null"] },
           "engine_lines": {

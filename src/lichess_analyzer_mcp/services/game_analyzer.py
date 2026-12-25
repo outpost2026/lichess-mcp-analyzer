@@ -122,6 +122,59 @@ def parse_clock_data(pgn: str) -> dict:
     return {"status": "ok", "plies": plies}
 
 
+def _clock_lookup(plies: dict, ply: int) -> object:
+    if ply in plies:
+        return plies[ply]
+    text = str(ply)
+    if text in plies:
+        return plies[text]
+    return None
+
+
+def clock_seconds(value: object) -> float | None:
+    """Parse PGN `[%clk M:SS]` / `[%clk H:MM:SS]` to seconds; None if invalid."""
+    if not isinstance(value, str):
+        return None
+    match = re.fullmatch(r"\s*(\d{1,3}):(\d{2})(?::(\d{2}))?\s*", value)
+    if not match:
+        return None
+    if match.group(3) is not None:
+        hours, minutes, seconds = int(match.group(1)), int(match.group(2)), int(match.group(3))
+    else:
+        hours, minutes, seconds = 0, int(match.group(1)), int(match.group(2))
+    if minutes >= 60 or seconds >= 60:
+        return None
+    return float(hours * 3600 + minutes * 60 + seconds)
+
+
+def clock_increment_seconds(time_control: object) -> float:
+    """Increment part of `300+3`; 0 when absent/not measured."""
+    match = re.search(r"\+\s*(\d+(?:\.\d+)?)", str(time_control or ""))
+    return float(match.group(1)) if match else 0.0
+
+
+def clock_fields_for_ply(
+    clock_plies: dict, *, ply: int, time_control: object
+) -> tuple[float | None, float | None]:
+    """Return `(time_spent_s, clock_remaining_s)` for one ply; never guessed.
+
+    PGN `%clk` is the remaining clock after the move (with increment). Time
+    spent is computed from the same side's previous measured clock (ply-2):
+    `prev_clock + increment - current_clock`. First measured move of a side /
+    missing predecessor -> time_spent_s None (omitted in JSON).
+    """
+    if not isinstance(clock_plies, dict) or ply <= 0:
+        return None, None
+    current = clock_seconds(_clock_lookup(clock_plies, ply))
+    if current is None:
+        return None, None
+    previous = clock_seconds(_clock_lookup(clock_plies, ply - 2))
+    if previous is None:
+        return None, round(current, 1)
+    spent = previous + clock_increment_seconds(time_control) - current
+    return round(max(0.0, spent), 1), round(current, 1)
+
+
 def clock_data_for_game(game_id: str) -> dict:
     """P84/D23: read clock facts from the clock-aware PGN cache.
 
@@ -282,9 +335,12 @@ def analyze_pgn(
                 game_id, depth, player_color, exact_depth=strict_depth, policy=policy
             )
             if cached is not None:
-                if not cached.game.termination:
-                    # ISSUE-1: legacy caches predate termination; the PGN in hand
-                    # carries the header, so enrich the in-memory object (no engine).
+                needs_termination = not cached.game.termination
+                needs_prev = any(m.ply and not m.prev_move_san for m in cached.moves)
+                if needs_termination or needs_prev:
+                    # ISSUE-1/ISSUE-6: legacy caches predate termination and
+                    # prev_move; the PGN in hand carries both, so enrich the
+                    # in-memory object without an engine re-analysis.
                     try:
                         import io
 
@@ -292,9 +348,26 @@ def analyze_pgn(
 
                         node = chess.pgn.read_game(io.StringIO(pgn))
                         if node is not None:
-                            cached.game.termination = normalize_termination(
-                                node.headers.get("Termination", "")
-                            )
+                            if needs_termination:
+                                cached.game.termination = normalize_termination(
+                                    node.headers.get("Termination", "")
+                                )
+                            if needs_prev:
+                                probe = node.board()
+                                sans: dict[int, str] = {}
+                                for index, main_move in enumerate(node.mainline_moves(), start=1):
+                                    try:
+                                        sans[index] = probe.san(main_move)
+                                    except Exception:
+                                        pass
+                                    probe.push(main_move)
+                                for cached_move in cached.moves:
+                                    ply = int(cached_move.ply or 0)
+                                    if ply <= 1 or cached_move.prev_move_san:
+                                        continue
+                                    prev_san = sans.get(ply - 1, "")
+                                    if prev_san:
+                                        cached_move.prev_move_san = prev_san
                     except Exception:
                         pass
                 cached._cache_hit = True
@@ -616,7 +689,11 @@ def _build_explanation(move: MoveAnalysis, engine_lines: list[dict]) -> str:
 
 
 def _unanalyzed_move(
-    ply: int, board: chess.Board, move: chess.Move, fen_before: str
+    ply: int,
+    board: chess.Board,
+    move: chess.Move,
+    fen_before: str,
+    prev_move_san: str = "",
 ) -> MoveAnalysis:
     """Explicit placeholder for a move the engine never measured.
 
@@ -639,6 +716,7 @@ def _unanalyzed_move(
         phase=_detect_segment(ply),
         chess_phase=board_facts.chess_phase(fen_before),
         fen=fen_before,
+        prev_move_san=prev_move_san,
         was_in_check=board.is_check(),
         gives_check=board.gives_check(move),
         analyzed=False,
@@ -757,6 +835,7 @@ def _run_analyze_pgn(
     ply = 0
     total_cp = 0.0
     move_count = 0
+    prev_san = ""
     node: chess.pgn.GameNode = game_node
     while node.variations:
         node = node.variations[0]
@@ -765,13 +844,16 @@ def _run_analyze_pgn(
             break
         ply += 1
         fen_before = board.fen()
+        try:
+            curr_san = board.san(move)
+        except Exception:
+            curr_san = ""
+        move_prev_san = prev_san
         if board.turn != player_side:
             # N2: opponent moves are not engine-analysed; only their SAN is
             # recorded so adjacent player evals can derive the swing later.
-            try:
-                opponent_sans[ply] = board.san(move)
-            except Exception:
-                pass
+            if curr_san:
+                opponent_sans[ply] = curr_san
         if board.turn == player_side:
             player_plies_seen += 1
             remaining_moves = max(1, player_plies_total - player_plies_seen + 1)
@@ -787,8 +869,11 @@ def _run_analyze_pgn(
                         "message": f"no engine time left ({remaining_engine:.2f}s, budget {_budget.remaining():.2f}s)",
                     }
                 )
-                analysis.moves.append(_unanalyzed_move(ply, board, move, fen_before))
+                analysis.moves.append(
+                    _unanalyzed_move(ply, board, move, fen_before, prev_move_san=move_prev_san)
+                )
                 board.push(move)
+                prev_san = curr_san
                 continue
 
             per_move_s = remaining_engine / remaining_moves
@@ -846,8 +931,11 @@ def _run_analyze_pgn(
                     analysis.deadline_hit = True
                 analysis.unanalyzed_plies.append(ply)
                 analysis.errors.append({"code": code, "ply": ply, "message": err_text})
-                analysis.moves.append(_unanalyzed_move(ply, board, move, fen_before))
+                analysis.moves.append(
+                    _unanalyzed_move(ply, board, move, fen_before, prev_move_san=move_prev_san)
+                )
                 board.push(move)
+                prev_san = curr_san
                 continue
 
             cp_loss = float(eval_result["centipawn_loss"])
@@ -916,7 +1004,7 @@ def _run_analyze_pgn(
             move_analysis = MoveAnalysis(
                 ply=ply,
                 move_uci=move.uci(),
-                move_san=board.san(move),
+                move_san=curr_san or board.san(move),
                 eval_before=eval_before_val,
                 eval_after=eval_after_val,
                 best_eval=best_eval_val,
@@ -931,6 +1019,7 @@ def _run_analyze_pgn(
                 phase=phase,
                 chess_phase=board_facts.chess_phase(fen_before),
                 fen=fen_before,
+                prev_move_san=move_prev_san,
                 was_in_check=was_in_check,
                 gives_check=gives_check,
                 # P0-6: the engine names the provenance; the analyzer stores it
@@ -1097,6 +1186,7 @@ def _run_analyze_pgn(
                 )
                 analysis.blunder_fact_sheets.append(bfs)
         board.push(move)
+        prev_san = curr_san
     if move_count > 0:
         analysis.total_acpl = total_cp / move_count
     # Fill context window for each BFS

@@ -295,6 +295,15 @@ def _flag(
         "cp": cp,
         "best": flag.get("best_move_san") or "",
     }
+    # ISSUE-6: opponent's immediately preceding SAN (omitted for first move /
+    # legacy cache), and clock context when measured (never invented).
+    prev_move = flag.get("prev_move")
+    if isinstance(prev_move, str) and prev_move:
+        out["prev_move"] = prev_move
+    for clock_key in ("time_spent_s", "clock_remaining_s"):
+        clock_value = flag.get(clock_key)
+        if isinstance(clock_value, (int, float)) and not isinstance(clock_value, bool):
+            out[clock_key] = round(float(clock_value), 1)
     # FIX-016: null means "not measured", never zero and never a guess.
     # 3.0 R8: omit the key when not measured; 2.x keep mandatory null.
     if SCHEMA_V != "3.0" or rank is not None:
@@ -1129,6 +1138,9 @@ def validate_compact(data: dict) -> None:
                 "mate_missed",
                 "mate_via",
                 "why",
+                "prev_move",
+                "time_spent_s",
+                "clock_remaining_s",
             },
             path,
         )
@@ -1156,6 +1168,19 @@ def validate_compact(data: dict) -> None:
                 _fail(f"{path}.rank", "must be an integer >= 1 or null")
         if "motif" in flag and not isinstance(flag["motif"], str):
             _fail(f"{path}.motif", "must be a string")
+        if "prev_move" in flag and (
+            not isinstance(flag["prev_move"], str) or not flag["prev_move"]
+        ):
+            _fail(f"{path}.prev_move", "must be a non-empty SAN string when present")
+        for clock_key in ("time_spent_s", "clock_remaining_s"):
+            if clock_key in flag:
+                clock_value = flag[clock_key]
+                if (
+                    isinstance(clock_value, bool)
+                    or not isinstance(clock_value, (int, float))
+                    or float(clock_value) < 0
+                ):
+                    _fail(f"{path}.{clock_key}", "must be a number >= 0")
         if "alts" in flag:
             alts = flag["alts"]
             if not isinstance(alts, list) or len(alts) != 1:

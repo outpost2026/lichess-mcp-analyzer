@@ -374,6 +374,9 @@ def _downgrade_3_0_to_2_9(payload: dict) -> dict:
             # 2.x kept mandatory nullable rank/mate_after; 3.0 omits null.
             flag.setdefault("rank", None)
             flag.setdefault("mate_after", None)
+            # 3.0 additive ISSUE-6 fields are not in frozen 2.x schemas.
+            for key in ("prev_move", "time_spent_s", "clock_remaining_s"):
+                flag.pop(key, None)
     return probe
 
 

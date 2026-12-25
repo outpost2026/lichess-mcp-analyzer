@@ -16,7 +16,7 @@ Historický audit z 2026-12-21 (E01–E16, měření tří her, rešerše a star
   - profil fází (ACPL, tahy, chyby) a fáze bez zaznamenané chyby;
   - `Tvoje tahy` (počty nejlepších/dobrých/nepřesností/chyb/hrubých chyb z `analysis.moves`) s `quality_share` z deterministického `quality` profilu;
   - `Soupeřovy tahy (odvozeno z okolních šancí)` — odvozený win-prob profil soupeře z `opponent_moves[]` (bez engine klasifikace soupeře; `best` se netvrdí);
-  - zlomové tahy (win-prob před→po, fáze, klasifikace, best move, rank, motiv, PV), rozhodující tahy, případné piece reads, pattern hypotézy.
+  - zlomové tahy (win-prob před→po, fáze, klasifikace, best move, rank, motiv, PV, případně `prev_move` předchozího soupeřova tahu), rozhodující tahy, případné piece reads, pattern hypotézy.
 - `build_fact_pack_v2()` je jediný renderer faktů; LLM nikdy nedostává raw compact/detailed JSON. Produkční default fact packu je `base` (`NARRATIVE_FACT_VARIANT=rich` přidává PV; gold sada referenční vektory počítá s `include_pv=True`).
 - **Výchozí narace:** krátký `compact` (jeden LLM call, limit 1 600 znaků, soft 1 480), `temperature=0.0`, `max_tokens=5000`.
 - **Výchozí prompt:** produkční `base-v2` (`services/narrative_v2.py`). Prompt `gold-v3` (`services/narrative_gold.py`, facts v0.2) je experimentální kandidát; `gold-v1` a `gold-v2` zůstávají verzované pro reprodukci.

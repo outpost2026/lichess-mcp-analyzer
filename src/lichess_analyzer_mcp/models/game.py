@@ -94,6 +94,9 @@ class MoveAnalysis:
     motif_type: Optional[str]
     phase: str
     fen: str = ""
+    # ISSUE-6: SAN of the immediately preceding move (opponent's move, ply-1).
+    # "" for the first move / legacy caches; never fabricated.
+    prev_move_san: str = ""
     # D12: eval of the engine's best move from the mover's POV. `centipawn_loss`
     # is `max(0, best_eval - eval_after)`, so without this anchor the published
     # loss cannot be reconstructed from the eval pair (different searches).

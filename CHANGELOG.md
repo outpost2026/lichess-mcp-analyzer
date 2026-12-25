@@ -8,6 +8,29 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [PREV-CLOCKS] - 2026-12-25
+
+ISSUE-6: `prev_move` (předchozí tah soupeře) a clock kontext u flagů, bez nových engine callů a bez vymyšlených hodnot.
+
+- `MoveAnalysis.prev_move_san` + `game_analyzer`: při analýze se u každého tahu hráče uloží SAN
+  bezprostředně předcházejícího soupeřova tahu (ply-1); cache hit legacy caches doplní
+  `prev_move_san` ze PGN bez engine re-analýzy.
+- `compact.flags[].prev_move`, `time_spent_s`, `clock_remaining_s` + stejná pole v detailed
+  `flagged_moves[]`; schema/validator; 2.x downgrade pole odstraní; `audit_single_game_output.py`
+  kontroluje `flag_context_mirror`.
+- Clock pole se berou z PGN `[%clk]` (`parse_clock_data` / `clock_data_for_game`):
+  `clock_remaining_s` = zbytek po tahu; `time_spent_s` = předchozí clock stejné strany
+  + inkrement z time_control − aktuální clock; první měřený tah strany / chybějící clock
+  = pole se vynechá (žádné hádání). `clock_text` v reportu nyní míchá jen clocky hráče
+  (ne první bílý + poslední černý) a počítá jen jeho měřené půltahy.
+- V2 fact pack: `turning.<ply>.prev_move` + render `po předchozím tahu soupeře ...`;
+  `NARRATIVE_FACT_PACK_VERSION` 2.6 → 2.7.
+- Testy: `tests/test_clocks.py` (+3) + compact tool/report test (+1) + fact pack test (+1)
+  -> **826 passed / 18 deselected**; live cache re-run `x7MknHBz` (např. 30... Qxe5:
+  `prev_move=Qxd4`, `time_spent_s=2.0`, `clock_remaining_s=229.0`, termination=time_forfeit)
+  a `3E7f9UcC`.
+- Docs: `COMPACT_JSON_FOR_LLM.md`, `05_LLM_NARRATIVE_COACHING.md`.
+
 ## [TERMINATION] - 2026-12-25
 
 ISSUE-1: normalizované ukončení partie z PGN `[Termination]` v JSON, reportu i fact packu.

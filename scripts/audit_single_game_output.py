@@ -120,6 +120,18 @@ def audit(path: str, schemas: dict) -> dict:
         == (detailed.get("game") or {}).get("termination")
         else "FAIL"
     )
+    flag_context_keys = ("prev_move", "time_spent_s", "clock_remaining_s")
+    compact_context = {
+        str(flag.get("ply")): {k: flag.get(k) for k in flag_context_keys if k in flag}
+        for flag in flags
+    }
+    detailed_context = {
+        str(flag.get("ply")): {k: flag.get(k) for k in flag_context_keys if k in flag}
+        for flag in moves
+    }
+    result["checks"]["flag_context_mirror"] = (
+        "PASS" if compact_context == detailed_context else "FAIL"
+    )
     result["checks"]["offline_not_failed"] = (
         "PASS"
         if compact["pipeline"]["llm_requested"]

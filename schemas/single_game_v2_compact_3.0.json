@@ -410,6 +410,21 @@
               "against"
             ],
             "description": "Direction of a forced mate AFTER the played move: `for` = mover mates, `against` = mover is mated. 3.0 R8 no null noise: present exactly when game_impact ends in `_to_mate`; absent otherwise (never null). Without it a mate impact is ambiguous."
+          },
+          "prev_move": {
+            "type": "string",
+            "minLength": 1,
+            "description": "3.0 additive (ISSUE-6): SAN of the opponent's immediately preceding move (ply-1). Omitted for the first move of the game or legacy caches — never null."
+          },
+          "time_spent_s": {
+            "type": "number",
+            "minimum": 0,
+            "description": "3.0 additive (ISSUE-6): seconds spent on this move from same-side PGN clocks (previous same-side clock + increment - current clock). Omitted when not measured (first measured move of a side / no clock data) — never guessed."
+          },
+          "clock_remaining_s": {
+            "type": "number",
+            "minimum": 0,
+            "description": "3.0 additive (ISSUE-6): remaining clock seconds after this move from PGN [%clk]. Omitted when no clock data — never guessed."
           }
         },
         "allOf": [
