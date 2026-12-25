@@ -246,12 +246,14 @@ def test_v29_momentum_moves_rule():
 
 
 def test_v28_honesty_fields_present():
-    """3.0: decisive_moves/pv_coverage stay; constant precision placeholder dropped."""
+    """3.0: pv_coverage stays; constant precision and duplicated move lists dropped."""
     out = _compact()
     assert out["v"] == "3.0"
     assert "precision" not in out
-    assert isinstance(out["decisive_moves"], list)
+    assert "decisive_moves" not in out
+    assert "momentum_moves" not in out
     assert all("pv_coverage" in pattern for pattern in out["patterns"])
+    assert all("pstatus" not in flag for flag in out["flags"])
 
 
 def test_decisive_moves_rank_by_impact_then_cp():
@@ -408,14 +410,34 @@ def _downgrade_3_0_to_2_9(payload: dict) -> dict:
     probe["patterns_meta"].update({"scope": "single_game", "cross_game_suppressed": True})
     if "termination" in probe.get("game", {}):
         probe["game"].pop("termination", None)
+    decisive_legacy = []
+    momentum_legacy = []
     for flag in probe.get("flags") or []:
         if isinstance(flag, dict):
-            # 2.x kept mandatory nullable rank/mate_after; 3.0 omits null.
+            # 2.x kept mandatory nullable rank/mate_after + pstatus; 3.0 omits them.
             flag.setdefault("rank", None)
             flag.setdefault("mate_after", None)
-            # 3.0 additive ISSUE-6/ISSUE-3 fields are not in frozen 2.x schemas.
+            flag["pstatus"] = "matched" if flag.get("patterns") else "unclassified"
+            # 3.0 additive ISSUE-6/ISSUE-3/2/5 fields are not in frozen 2.x schemas.
             for key in ("prev_move", "time_spent_s", "clock_remaining_s", "wp_loss", "board_phase"):
                 flag.pop(key, None)
+            row = {
+                "ply": flag["ply"],
+                "move": flag["move"],
+                "cp": flag.get("cp"),
+                "game_impact": flag.get("game_impact"),
+                "mate_missed": flag.get("mate_missed"),
+                "mate_via": flag.get("mate_via"),
+                "best": flag.get("best") or "",
+            }
+            if flag.get("decisive"):
+                decisive_legacy.append(row)
+            if flag.get("momentum"):
+                momentum_legacy.append(row)
+            flag.pop("decisive", None)
+            flag.pop("momentum", None)
+    probe["decisive_moves"] = decisive_legacy
+    probe["momentum_moves"] = momentum_legacy
     return probe
 
 
@@ -522,16 +544,17 @@ def test_all_flags_preserved_in_ply_order():
         "cp": 84,
         "best": "Qg6",
         "rank": 3,
-        "pstatus": "unclassified",
         "why": "quiet_positional",
         "game_impact": "winning_to_winning",
         "bcp": None,
     }
-    assert by_ply[40]["pstatus"] == "matched"
+    assert "patterns" not in by_ply[34]
     assert "why" not in by_ply[40]
+    assert by_ply[40]["patterns"] == ["T"]
     assert by_ply[40]["motif"] == "discovered_check_capture"
     assert "motif" not in by_ply[46]  # R8: no null noise
     assert by_ply[68]["cp"] == 120
+    assert "pstatus" not in by_ply[34]
 
 
 def test_pv_capped_at_three_moves():
@@ -934,6 +957,25 @@ def test_missing_game_meta_does_not_crash():
     assert out["game"]["opening"] == ""
 
 
+def test_validator_3_0_rejects_removed_duplicates():
+    out = _compact()
+    out["flags"][0]["pstatus"] = "unclassified"
+    with pytest.raises(ValueError):
+        validate_compact(out)
+    out = _compact()
+    out["decisive_moves"] = []
+    with pytest.raises(ValueError):
+        validate_compact(out)
+    out = _compact()
+    out["momentum_moves"] = []
+    with pytest.raises(ValueError):
+        validate_compact(out)
+    out = _compact()
+    out["flags"][0]["decisive"] = "yes"
+    with pytest.raises(ValueError):
+        validate_compact(out)
+
+
 def test_validator_rejects_broken_shape():
     out = _compact()
     out["flags"][0]["class"] = "blunder!!"
@@ -946,13 +988,11 @@ def test_validator_rejects_broken_shape():
 
 def test_unclassified_feed_lists_exactly_the_unclassified_flags():
     out = _compact()
-    # 3.0: top-level discovery feed removed; every flag carries pstatus/why.
+    # 3.0: pstatus is derived from patterns/why presence; no duplicate keys.
     assert "unclassified" not in out
     by_ply = {flag["ply"]: flag for flag in out["flags"]}
-    assert by_ply[34]["pstatus"] == "unclassified"
-    assert by_ply[34]["why"] == "quiet_positional"
-    assert by_ply[40]["pstatus"] == "matched"
-    assert "why" not in by_ply[40]
+    assert "patterns" not in by_ply[34] and by_ply[34]["why"] == "quiet_positional"
+    assert by_ply[40].get("patterns") == ["T"] and "why" not in by_ply[40]
     assert out["patterns_meta"]["coverage"] == {"flagged": 4, "matched": 1, "unclassified": 3}
 
 
@@ -972,7 +1012,7 @@ def test_empty_patterns_still_has_a_reason_and_full_coverage():
     assert "cross_game_suppressed" not in out["patterns_meta"]
     assert out["patterns_meta"]["coverage"] == {"flagged": 4, "matched": 0, "unclassified": 4}
     assert "unclassified" not in out
-    assert all(flag["pstatus"] == "unclassified" for flag in out["flags"])
+    assert all("pstatus" not in flag and "patterns" not in flag for flag in out["flags"])
     assert all(flag["why"] == "quiet_positional" for flag in out["flags"])
 
 
@@ -1000,10 +1040,11 @@ def test_legacy_payload_without_pstatus_is_explicitly_not_classified():
     out = to_compact_v2(full, game_meta=GAME_META, moves=MOVES)
     validate_compact(out)
     by_ply = {flag["ply"]: flag for flag in out["flags"]}
-    assert by_ply[34]["pstatus"] == "unclassified"
+    assert "patterns" not in by_ply[34]
     assert by_ply[34]["why"] == "not_classified"
     # The one ply covered by the pattern list is still matched.
-    assert by_ply[40]["pstatus"] == "matched"
+    assert by_ply[40].get("patterns") == ["T"]
+    assert "why" not in by_ply[40]
 
 
 def test_validator_rejects_matched_flag_without_patterns():

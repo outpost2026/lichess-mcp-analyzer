@@ -164,7 +164,7 @@ class PatternLibrary:
                 it_analogy="Fixing one bug while creating another",
                 detection_method="consecutive_errors",
                 severity="medium",
-                mitigation="Set 15-min timer during debugging; ask 'Has a new problem emerged elsewhere?'",
+                mitigation="Po první chybě se na chvíli zastav a zkontroluj, zda stejný taktický motiv nehrozí i jinde na desce.",
             ),
             PatternDef(
                 id="G",

@@ -13,9 +13,7 @@
     "patterns",
     "patterns_meta",
     "confidence_dims",
-    "pipeline",
-    "decisive_moves",
-    "momentum_moves"
+    "pipeline"
   ],
   "additionalProperties": false,
   "properties": {
@@ -324,7 +322,6 @@
           "class",
           "cp",
           "best",
-          "pstatus",
           "game_impact",
           "bcp"
         ],
@@ -379,13 +376,6 @@
               null
             ],
             "description": "D29/2.2: did the game change, from the mover's point of view. Nine sign transitions with a documented +/-100 cp dead zone, plus three mate transitions; a forced mate is never reported as losing_to_losing. Null = eval not measured."
-          },
-          "pstatus": {
-            "enum": [
-              "matched",
-              "unclassified"
-            ],
-            "description": "P0-7: 'matched' = at least one pattern covers this ply (patterns present); 'unclassified' = no pattern covers it (why present)."
           },
           "why": {
             "enum": [
@@ -484,37 +474,37 @@
               "endgame"
             ],
             "description": "3.0 additive (ISSUE-2 second view): readable board phase from material/queen state + ply (opening <= 20 plies; endgame when queens are gone or non-pawn material <= 6/24; middlegame otherwise). Does NOT replace phase_method / summary.phases (which stay ply_segment for detectors/ACPL); use this for narrative phase wording. Omitted for legacy payloads."
+          },
+          "decisive": {
+            "type": "boolean",
+            "description": "3.0 additive (ISSUE-5): true when the flag is a state-changing/decisive error: game_impact in winning/equal/losing-to-losing/mate transitions, or a non-winning_to_winning error with cp >= 250 or wp_loss >= 0.15 (e.g. major blunder while already losing). Omitted when false. Disjoint from momentum."
+          },
+          "momentum": {
+            "type": "boolean",
+            "description": "3.0 additive: true when a winning_to_winning flag is a notable swing (mate_missed > 0 or cp > 500); omitted when false."
           }
         },
         "allOf": [
           {
             "if": {
-              "properties": {
-                "pstatus": {
-                  "const": "unclassified"
-                }
-              },
               "required": [
-                "pstatus"
+                "patterns"
               ]
             },
             "then": {
+              "not": {
+                "required": [
+                  "why"
+                ]
+              }
+            },
+            "else": {
               "required": [
                 "why"
               ],
               "not": {
                 "required": [
                   "patterns"
-                ]
-              }
-            },
-            "else": {
-              "required": [
-                "patterns"
-              ],
-              "not": {
-                "required": [
-                  "why"
                 ]
               }
             }
@@ -913,126 +903,6 @@
             "string",
             "null"
           ]
-        }
-      }
-    },
-    "decisive_moves": {
-      "type": "array",
-      "description": "Moves that changed game_impact away from winning/equal; ranked by cp descending.",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "ply",
-          "move",
-          "cp",
-          "game_impact",
-          "mate_missed",
-          "mate_via",
-          "best"
-        ],
-        "properties": {
-          "ply": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "move": {
-            "type": "string",
-            "minLength": 1
-          },
-          "cp": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "minimum": 0
-          },
-          "game_impact": {
-            "enum": [
-              "winning_to_losing",
-              "equal_to_losing",
-              "equal_to_mate",
-              "winning_to_mate",
-              "losing_to_mate"
-            ]
-          },
-          "mate_missed": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 0
-          },
-          "mate_via": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "best": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        }
-      }
-    },
-    "momentum_moves": {
-      "type": "array",
-      "description": "winning-to-winning swings worth narrating: mate_missed>0 or cp>500.",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "ply",
-          "move",
-          "cp",
-          "game_impact",
-          "mate_missed",
-          "mate_via",
-          "best"
-        ],
-        "properties": {
-          "ply": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "move": {
-            "type": "string",
-            "minLength": 1
-          },
-          "cp": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "minimum": 0
-          },
-          "game_impact": {
-            "enum": [
-              "winning_to_winning"
-            ]
-          },
-          "mate_missed": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 0
-          },
-          "mate_via": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "best": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
         }
       }
     }

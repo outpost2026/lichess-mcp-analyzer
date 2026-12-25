@@ -173,7 +173,8 @@ def test_compact_output_is_schema_22(monkeypatch):
     assert result["flags"][0]["rank"] == 4
     assert result["summary"]["phases"]["opening"] == [60.0, 1, 2]
     assert result["summary"]["moves_analyzed"] == 2
-    assert result["flags"][0]["pstatus"] == "unclassified"
+    assert "pstatus" not in result["flags"][0]
+    assert "patterns" not in result["flags"][0]
     assert result["flags"][0]["why"] == "quiet_positional"
 
 

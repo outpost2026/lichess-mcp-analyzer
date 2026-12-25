@@ -68,20 +68,22 @@ artifact.
 | `flags[].game_impact` | **mandatory** since 2.2: did the game change, from the mover's POV. 9 sign transitions (`winning_to_winning` … `losing_to_losing`) with a ±100 cp dead zone, plus 3 mate transitions (`*_to_mate`). `null` = evals not measured. A 9000 cp loss with `winning_to_winning` is a missed conversion, not a catastrophe (D29) |
 | `flags[].mate_missed` / `mate_via` | the best line mates for the mover in N moves and the played move does not; `mate_via` is the mating SAN. Present together, omitted otherwise. This is why `cp_loss` can be ~9000 while `game_impact` stays `winning_to_winning` (D31) |
 | `flags[].mate_after` | direction of a forced mate AFTER the played move: `for` = the mover mates, `against` = the mover is mated. 3.0 R8: present **exactly** when `game_impact` ends in `_to_mate`, absent otherwise (never `null`). 2.7-2.9 mandatory nullable (`null` = no mate transition). Without it a `losing_to_mate` flag is ambiguous — always quote it with the impact |
-| `flags[].patterns` | pattern ids whose evidence includes this ply; omitted when none |
-| `flags[].pstatus` | `matched` or `unclassified` — every flag states whether a pattern covers it (P0-7) |
-| `flags[].why` | reason code, present **only** when `pstatus == "unclassified"` (P0-7) |
+| `flags[].patterns` | pattern ids whose evidence includes this ply; omitted when none. Presence means the flag is pattern-matched; absence means unclassified (`why` present) |
+| `flags[].pstatus` | **2.x only** (`matched`/`unclassified`). 3.0 omits it as derivable: `patterns` present = matched, `why` present = unclassified (P0-7 invariant) |
+| `flags[].why` | reason code, present **only** when the flag has no `patterns` (unclassified; P0-7). In 2.x this equals `pstatus == "unclassified"` |
+| `flags[].decisive` | 3.0 additive (ISSUE-5): `true` when the flag is a state-changing/decisive error — `game_impact` in `winning/equal_to_losing`, `equal/winning/losing_to_mate` — or a non-`winning_to_winning` error with `cp >= 250` or `wp_loss >= 0.15` (e.g. major blunder while already losing). Omitted when false; disjoint from `momentum` |
+| `flags[].momentum` | 3.0 additive: `true` when a `winning_to_winning` flag is a notable swing (`mate_missed > 0` or `cp > 500`); omitted when false. Disjoint from `decisive` |
 | `patterns[]` | behavioural layer: id, short `nm`/`mit` (name and ≤50-char mitigation, 2.7/C-2), **ordinal `strength`** 0-1 (emitted as `conf`), frequency, severity, affected plies, and `support` (0-1 or null). Full name/mitigation stay in detailed. `conf` is not a probability (P1) and is **0-1**; the detailed payload's `confidence` is also **0-1** (same number, D26) - only cross-game artifacts use 0-100, so never mix the two families |
 | `patterns[].support` | 2.3/P0-4: measured share of flagged moves in this game covered by that pattern (`flagged_moves_in_game` basis, denominator in detailed `evidence_support_n_units`). Null = no measured move. This is **evidence support**, not detector strength |
 | `patterns[].pv_coverage` | 2.8: measured share of this pattern's plies that carry a PV (`pv`), 0-1 or null when the pattern has no plies. It tells an LLM how much of the pattern's evidence is actually observable — a low value means the pattern is less verifiable, not less present |
 | `precision` | 2.8/2.9 only: `{opening, middlegame, endgame, basis}` all `null` with `basis: not_calibrated`. 3.0 omits the constant placeholder entirely (no calibrated precision exists; do not invent one) |
-| `decisive_moves` | 2.9: `{ply, move, cp, game_impact, mate_missed, mate_via, best}[]` for **every mate transition** (`winning_to_mate`, `equal_to_mate`, `losing_to_mate`) plus `winning/equal_to_losing`, ranked by `cp` descending. A missed mate is decisive even when the impact stayed winning. `mate_via` names the mating SAN; `best` the engine choice |
-| `momentum_moves` | 2.9: `{ply, move, cp, game_impact, mate_missed, mate_via, best}[]` for `winning_to_winning` swings that still deserve narration: `mate_missed > 0` OR `cp > 500`. Example: aFZC293b white 41 `Nxd6+` 9124 cp with `mate_missed=3 via Nf6+` — the single most important moment was previously absent from the structured decisive list |
+| `decisive_moves` | 2.9 only: `{ply, move, cp, game_impact, mate_missed, mate_via, best}[]` for mate transitions plus `winning/equal_to_losing`, ranked by `cp` descending. 3.0 omits the duplicated list and uses `flags[].decisive: true` instead |
+| `momentum_moves` | 2.9 only: `{...}[]` for `winning_to_winning` swings (`mate_missed > 0` OR `cp > 500`). 3.0 omits it and uses `flags[].momentum: true`; decisive/momentum sets are disjoint |
 | `confidence_dims` | 2.3/P0-4: mandatory. 2.x: `kinds` + `support_basis` + `published_kind = detection_strength`; `behavioral_confidence = null` with `behavioral_confidence_reason = not_calibrated`. 3.0 omits the constant `kinds`/`support_basis` prose and keeps `published_kind`, `behavioral_confidence`, `behavioral_confidence_reason`, `n_patterns`. Never present a pattern `conf` as a calibrated probability |
 | `pipeline` | 2.7: mandatory. `analysis` = `complete`/`partial`/`failed`, `coaching` = `llm`/`deterministic_fallback`/`data_only`/`failed`, `llm_requested` = false when the caller deliberately ran offline. Do **not** read `status=degraded` as "analysis failed" while `pipeline.analysis=complete` |
 | `phase_method` | which phase source the detectors used: `ply_segment`, `material`, or `mixed` (P0-3). `summary.phases` follows this source; the detailed payload additionally publishes `segment_stats` and `chess_phase_stats` so the difference is auditable (P1) |
 | `patterns_meta` | mandatory: `reason`, `coverage {flagged, matched, unclassified}`; an empty `patterns` list always has a reason. 3.0 drops the constant `scope: single_game` / `cross_game_suppressed: true` flags and uses short fixed reason forms (`per-move evidence only; cross-game detectors suppressed`, `no flagged move met a single-game pattern threshold; cross-game detectors suppressed`, `no flagged moves; cross-game detectors suppressed`); 2.x keep the long reason + both flags. `detector_version` stays optional |
-| `unclassified` | 2.x only discovery feed: `{ply, class, cp, why}` for flagged moves without a pattern. 3.0 omits it (duplicate): each `flags[]` entry already carries `pstatus` + `why` |
+| `unclassified` | 2.x only discovery feed: `{ply, class, cp, why}` for flagged moves without a pattern. 3.0 omits it (duplicate): flags without `patterns` already carry `why` |
 | `pv` | `ply -> [SAN, SAN, SAN]` best line (max 3 moves) |
 | `pv_unavailable` | `ply -> reason` when a blunder/mistake has no PV (explicit gap). This **is** the truncation signal: there is no separate `pv_truncated` flag |
 | `pv_played` | `ply -> [SAN, …]` (max 3): the engine continuation **after the played move**, from the same multipv search as `pv`. It is a line, not the opponent's actual reply — never narrate it as "what was played next" (D32) |
@@ -160,9 +162,10 @@ a different artifact (`game_full` 1.0, Tier 3 in
   `engine_timeout`, `engine_error`, `no_engine_lines`, `engine_lines_empty`,
   `retry_budget_exhausted`, `no_fen`. Do not claim the position is simple;
   say the engine line was unavailable.
-- `flags[].pstatus` — always present. `matched` means at least one pattern in
-  `flags[].patterns`; `unclassified` means none did. `why` is present exactly
-  when `pstatus == "unclassified"` and absent when matched.
+- `flags[].pstatus` (2.x only) — always present in 2.x. `matched` means at least one
+  pattern in `flags[].patterns`; `unclassified` means none did. `why` is present
+  exactly when unclassified and absent when matched. 3.0 omits `pstatus`:
+  **`patterns` present = matched, `why` present = unclassified**.
 - `why` values - `evidence_gap`, `quiet_positional`, `quiet_blunder`
   (quiet shape with `cp > 200`, D13), `check_escape` (non-capturing king move
   out of check, D14), `forcing_move_unexplained`, `capture_unexplained`,
@@ -194,7 +197,7 @@ intentional compatibility surfaces, not independent measurements:
 - **`cascade_log` (detailed) is raw provider telemetry; `llm.attempts` is the
   derived view.** Use `llm.attempts`; don't narrate raw log entries.
 - **Bidirectional indexes repeat one relation.** `flags[].patterns` ↔
-  `patterns[].plie`, `flags[].pstatus`/`why` ↔ top-level `unclassified[]`, and
+  `patterns[].plie`, `flags[].why` ↔ top-level `unclassified[]` (2.x), and
   `clusters[].plies` ↔ `flags[].ply` all encode the same facts twice on purpose
   (LLM robustness). Pick one direction per claim.
 - **`pv` and `pv_played` are different lines.** `pv` is the engine's best line;
@@ -221,11 +224,11 @@ intentional compatibility surfaces, not independent measurements:
    getting worse, not the decisive moment.
 5. Cross-reference `patterns[].plie` with `flags[].ply`; `flags[].patterns`
    already tells you which pattern a specific mistake feeds. For a flag with
-   `pstatus == "unclassified"`, say that no calibrated pattern covers it and
-   quote `why`; never invent a mechanism. Read `confidence_dims` before quoting
-   a pattern `conf`: it is an ordinal detection strength, `support` is measured
-   coverage of flagged moves, and `behavioral_confidence` is null because no
-   mechanism calibration exists.
+   no `patterns` (`why` present; 2.x `pstatus == "unclassified"`), say that
+   no calibrated pattern covers it and quote `why`; never invent a mechanism.
+   Read `confidence_dims` before quoting a pattern `conf`: it is an ordinal
+   detection strength, `support` is measured coverage of flagged moves, and
+   `behavioral_confidence` is null because no mechanism calibration exists.
 6. Mention `clusters` as a time-pressure / attention hypothesis, not a proven
    cause. A cluster is a run of flagged own moves, not a diagnosis.
 7. Answer in this order: one-sentence verdict, weakest phase + one drill, top
@@ -234,7 +237,7 @@ intentional compatibility surfaces, not independent measurements:
    - never invent a move, eval, FEN or PV;
    - never say "no blunders" if any `flags[].class == "blunder"`;
    - never call an inaccuracy a blunder (severity is in `class`);
-   - never claim a cause for `pstatus == "unclassified"` — report `why`;
+   - never claim a cause for a flag without `patterns` (2.x `pstatus == "unclassified"`) — report `why`;
    - if `llm.status == "failed"`, do not present `report` as LLM analysis.
 
 ## Prompt template (copy-paste)
@@ -269,7 +272,7 @@ Rules:
    `strength`, not a probability). Use flags[].patterns to link a specific
    mistake to its pattern.
 5. Do not claim "no blunders" if flags contains class=blunder.
-6. A flag with pstatus=unclassified has no calibrated pattern: quote its why
+6. A flag without `patterns` (2.x `pstatus=unclassified`) has no calibrated pattern: quote its why
    and say the cause was not identified. Never invent a mechanism.
 
 JSON:

@@ -133,6 +133,23 @@ def test_highlights_are_balanced_and_deduplicated():
         assert all(c["n"] is not None and c["n"] >= 1 for c in side)
 
 
+def test_decisive_and_momentum_cards_read_flag_booleans_in_3_0():
+    payload = _compact()
+    payload.pop("decisive_moves", None)
+    payload.pop("momentum_moves", None)
+    payload["flags"][0]["decisive"] = True
+    payload["flags"][2]["momentum"] = True
+    payload["flags"][2]["mate_missed"] = 2
+    insights = build_insight_cards(payload, moves_analyzed=37)
+    decisive = next(c for c in insights["cards"] if c["id"] == "decisive_moves")
+    momentum = next(c for c in insights["cards"] if c["id"] == "momentum_moves")
+    assert decisive["value"] == 1.0
+    assert decisive["label"] == "Decisive moves"
+    assert momentum["value"] == 1.0
+    assert momentum["label"] == "Missed mate swings"
+    assert momentum["direction"] == "issue"
+
+
 def test_quality_card_uses_compact_quality_profile():
     payload = _compact()
     payload["quality"] = {

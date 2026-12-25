@@ -379,14 +379,13 @@ def _flag(
     # CAND-E: which behavioural patterns this single mistake feeds.
     if cover and ply in cover:
         out["patterns"] = cover[ply]
-    # P0-7: silence about a flagged move is a contract violation. `pstatus` is
-    # always present; an unclassified move always carries `why`.
+    # P0-7: every flag is either covered by a pattern (`patterns` present) or
+    # explains itself (`why` present). 3.0 drops the redundant `pstatus` key.
     status = flag.get("pattern_status")
     why = flag.get("unclassified_reason")
     if status not in PATTERN_STATUSES:
         status = PATTERN_STATUS_MATCHED if (cover and ply in cover) else PATTERN_STATUS_UNCLASSIFIED
         why = None
-    out["pstatus"] = status
     if status == PATTERN_STATUS_UNCLASSIFIED:
         # A payload that predates P0-7 is reported as `not_classified`; the
         # serializer never invents a mechanism it cannot measure.
@@ -435,6 +434,51 @@ _DECISIVE_IMPACTS = {
     "losing_to_mate",
 }
 MOMENTUM_CP = 500
+DECISIVE_CP = 250
+DECISIVE_WP_LOSS = 0.15
+
+
+def _is_momentum_flag(flag: dict) -> bool:
+    """3.0 flag predicate: winning_to_winning swing worth narrating."""
+    if flag.get("game_impact") != "winning_to_winning":
+        return False
+    mate_missed_value = flag.get("mate_missed")
+    cp_value = flag.get("cp")
+    return (
+        isinstance(mate_missed_value, int)
+        and not isinstance(mate_missed_value, bool)
+        and mate_missed_value > 0
+    ) or (
+        isinstance(cp_value, (int, float))
+        and not isinstance(cp_value, bool)
+        and cp_value > MOMENTUM_CP
+    )
+
+
+def _is_decisive_flag(flag: dict) -> bool:
+    """3.0 flag predicate: state transition or big error outside winning_to_winning.
+
+    Non-winning_to_winning errors qualify by cp_loss >= 250 OR wp_loss >= 0.15;
+    this catches major blunders even when the eval was already losing (e.g.
+    losing_to_losing Qxe5) without duplicating winning_to_winning momentum
+    swings/missed mates.
+    """
+    impact = str(flag.get("game_impact") or "")
+    if impact in _DECISIVE_IMPACTS:
+        return True
+    if impact == "winning_to_winning":
+        return False
+    cp_value = flag.get("cp")
+    wp_value = flag.get("wp_loss")
+    return (
+        isinstance(cp_value, (int, float))
+        and not isinstance(cp_value, bool)
+        and cp_value >= DECISIVE_CP
+    ) or (
+        isinstance(wp_value, (int, float))
+        and not isinstance(wp_value, bool)
+        and wp_value >= DECISIVE_WP_LOSS
+    )
 
 
 def _decisive_moves(flags: list[dict]) -> list[dict]:
@@ -782,7 +826,7 @@ def to_compact_v2(
         elif (
             isinstance(rank, int)
             and rank > len(raw.get("engine_lines") or [])
-            and flag["pstatus"] == PATTERN_STATUS_MATCHED
+            and "patterns" in flag
         ):
             # 2.7/N-2: out-of-window rank is explicit for matched flags — the
             # ones an LLM will actually narrate with a pattern.
@@ -795,15 +839,22 @@ def to_compact_v2(
     for _cp_value, ply_key, reads in sorted(piece_candidates, reverse=True)[:3]:
         piece_reads[ply_key] = _compact_piece_reads(reads)
 
+    # 3.0 flags carry decisive/momentum booleans (no duplicated top-level lists).
+    for flag in flags:
+        if _is_momentum_flag(flag):
+            flag["momentum"] = True
+        elif _is_decisive_flag(flag):
+            flag["decisive"] = True
+
     coverage = {
         "flagged": len(flags),
-        "matched": sum(1 for flag in flags if flag["pstatus"] == PATTERN_STATUS_MATCHED),
-        "unclassified": sum(1 for flag in flags if flag["pstatus"] == PATTERN_STATUS_UNCLASSIFIED),
+        "matched": sum(1 for flag in flags if flag.get("patterns")),
+        "unclassified": sum(1 for flag in flags if not flag.get("patterns")),
     }
     unclassified = [
-        {"ply": flag["ply"], "class": flag["class"], "cp": flag["cp"], "why": flag["why"]}
+        {"ply": flag["ply"], "class": flag["class"], "cp": flag["cp"], "why": flag.get("why")}
         for flag in flags
-        if flag["pstatus"] == PATTERN_STATUS_UNCLASSIFIED
+        if not flag.get("patterns")
     ]
 
     compact: dict = {
@@ -835,13 +886,13 @@ def to_compact_v2(
     if quality_block:
         compact["quality"] = quality_block
 
-    # 3.0 drops the constant `precision` placeholder (all-null until
-    # calibration exists); 2.8/2.9 keep it in their frozen schema.
-    if SCHEMA_V in _V28_PLUS:
-        if SCHEMA_V in ("2.8", "2.9"):
-            compact["precision"] = _precision_block()
+    # 3.0 drops the constant `precision` placeholder and duplicated top-level
+    # decisive_moves/momentum_moves lists (flags carry booleans instead);
+    # 2.8/2.9 keep them in their frozen schemas.
+    if SCHEMA_V in ("2.8", "2.9"):
+        compact["precision"] = _precision_block()
         compact["decisive_moves"] = _decisive_moves(flags)
-    if SCHEMA_V in _V29_PLUS:
+    if SCHEMA_V == "2.9":
         compact["momentum_moves"] = _momentum_moves(flags)
 
     # 2.7/Wave 1: qualitative board signal for the highest-cp moments.
@@ -850,7 +901,7 @@ def to_compact_v2(
 
     # P0-7: the discovery feed — critical moments no pattern explains. Omitted
     # when empty (R8: no null noise), never omitted when non-empty.
-    # 3.0: each flag already carries pstatus + why; do not duplicate the subset.
+    # 3.0: each flag already carries patterns/why; do not duplicate the subset.
     if unclassified and SCHEMA_V != "3.0":
         compact["unclassified"] = unclassified
 
@@ -1027,18 +1078,15 @@ def validate_compact(data: dict) -> None:
         optional_top.add("quality")
     if data["v"] in ("2.8", "2.9"):
         optional_top.add("precision")
-    if data["v"] in _V28_PLUS:
         optional_top.add("decisive_moves")
-    if data["v"] in _V29_PLUS:
+    if data["v"] == "2.9":
         optional_top.add("momentum_moves")
     _check_keys(data, _REQUIRED_TOP, _REQUIRED_TOP | optional_top, "$")
     if data["v"] in ("2.8", "2.9"):
         for key in ("precision", "decisive_moves"):
             if key not in data:
                 _fail(f"$.{key}", f"required in {data['v']}")
-    elif data["v"] == "3.0" and "decisive_moves" not in data:
-        _fail("$.decisive_moves", "required in 3.0")
-    if data["v"] in _V29_PLUS and "momentum_moves" not in data:
+    if data["v"] == "2.9" and "momentum_moves" not in data:
         _fail("$.momentum_moves", f"required in {data['v']}")
     if data["v"] not in SUPPORTED_VERSIONS:
         _fail("$.v", f"must be one of {SUPPORTED_VERSIONS}")
@@ -1159,34 +1207,33 @@ def validate_compact(data: dict) -> None:
     is_30 = data.get("v") == "3.0"
     required_flag = _REQUIRED_FLAG if data["v"] in SUPPORTED_VERSIONS else _REQUIRED_FLAG - {"bcp"}
     if is_30:
-        # 3.0 R8 no null noise: rank/mate_after are omitted when not measured
-        # (mate_after exists only on a *_to_mate transition).
-        required_flag = _REQUIRED_FLAG - {"rank", "mate_after"}
+        # 3.0 R8/SNR: rank/mate_after omitted when null; pstatus derivable from
+        # patterns/why and therefore omitted; decisive/momentum are booleans.
+        required_flag = _REQUIRED_FLAG - {"rank", "mate_after", "pstatus"}
+    allowed_flag = _REQUIRED_FLAG | {
+        "motif",
+        "alts",
+        "eval_after_mover_cp",
+        *(({"eval_before_mover_cp"}) if legacy_aliases else set()),
+        *(({"eval_before", "eval_after"}) if legacy_aliases else set()),
+        "patterns",
+        "mate_in",
+        "mate_missed",
+        "mate_via",
+        "why",
+        "prev_move",
+        "time_spent_s",
+        "clock_remaining_s",
+        "wp_loss",
+        "board_phase",
+        "decisive",
+        "momentum",
+    }
+    if is_30:
+        allowed_flag = allowed_flag - {"pstatus"}
     for idx, flag in enumerate(data["flags"]):
         path = f"$.flags[{idx}]"
-        _check_keys(
-            flag,
-            required_flag,
-            _REQUIRED_FLAG
-            | {
-                "motif",
-                "alts",
-                "eval_after_mover_cp",
-                *(({"eval_before_mover_cp"}) if legacy_aliases else set()),
-                *(({"eval_before", "eval_after"}) if legacy_aliases else set()),
-                "patterns",
-                "mate_in",
-                "mate_missed",
-                "mate_via",
-                "why",
-                "prev_move",
-                "time_spent_s",
-                "clock_remaining_s",
-                "wp_loss",
-                "board_phase",
-            },
-            path,
-        )
+        _check_keys(flag, required_flag, allowed_flag, path)
         if not isinstance(flag["ply"], int) or flag["ply"] < 1:
             _fail(f"{path}.ply", "must be an integer >= 1")
         if flag["class"] not in _CLASSES:
@@ -1234,6 +1281,9 @@ def validate_compact(data: dict) -> None:
                 _fail(f"{path}.wp_loss", "must be a number in [0, 1]")
         if "board_phase" in flag and flag["board_phase"] not in _PHASES:
             _fail(f"{path}.board_phase", f"must be one of {_PHASES}")
+        for bool_key in ("decisive", "momentum"):
+            if bool_key in flag and not isinstance(flag[bool_key], bool):
+                _fail(f"{path}.{bool_key}", "must be a boolean")
         if "alts" in flag:
             alts = flag["alts"]
             if not isinstance(alts, list) or len(alts) != 1:
@@ -1294,18 +1344,25 @@ def validate_compact(data: dict) -> None:
             if not all(isinstance(p, str) and p for p in flag["patterns"]):
                 _fail(f"{path}.patterns", "must contain non-empty strings")
         # P0-7: a flagged move is either covered by a pattern or explains itself.
-        if flag["pstatus"] not in PATTERN_STATUSES:
-            _fail(f"{path}.pstatus", f"must be one of {PATTERN_STATUSES}")
-        if flag["pstatus"] == PATTERN_STATUS_UNCLASSIFIED:
-            if flag.get("why") not in UNCLASSIFIED_REASONS:
-                _fail(f"{path}.why", f"must be one of {UNCLASSIFIED_REASONS} when unclassified")
+        if is_30:
             if "patterns" in flag:
-                _fail(f"{path}.patterns", "must be absent when pstatus is unclassified")
+                if "why" in flag:
+                    _fail(f"{path}.why", "must be absent when patterns is present")
+            elif flag.get("why") not in UNCLASSIFIED_REASONS:
+                _fail(f"{path}.why", f"must be one of {UNCLASSIFIED_REASONS} when unclassified")
         else:
-            if "why" in flag:
-                _fail(f"{path}.why", "must be absent when pstatus is matched")
-            if "patterns" not in flag:
-                _fail(f"{path}.patterns", "must be present when pstatus is matched")
+            if flag["pstatus"] not in PATTERN_STATUSES:
+                _fail(f"{path}.pstatus", f"must be one of {PATTERN_STATUSES}")
+            if flag["pstatus"] == PATTERN_STATUS_UNCLASSIFIED:
+                if flag.get("why") not in UNCLASSIFIED_REASONS:
+                    _fail(f"{path}.why", f"must be one of {UNCLASSIFIED_REASONS} when unclassified")
+                if "patterns" in flag:
+                    _fail(f"{path}.patterns", "must be absent when pstatus is unclassified")
+            else:
+                if "why" in flag:
+                    _fail(f"{path}.why", "must be absent when pstatus is matched")
+                if "patterns" not in flag:
+                    _fail(f"{path}.patterns", "must be present when pstatus is matched")
 
     if data["v"] in _V28_PLUS:
         required_pattern = _REQUIRED_PATTERN
@@ -1342,25 +1399,22 @@ def validate_compact(data: dict) -> None:
             if pc is not None and (not isinstance(pc, (int, float)) or not 0 <= pc <= 1):
                 _fail(f"{path}.pv_coverage", "must be a number 0..1 or null")
 
-    if data["v"] in _V28_PLUS:
-        if data["v"] in ("2.8", "2.9"):
-            precision = data["precision"]
-            _check_keys(
-                precision,
-                {"opening", "middlegame", "endgame", "basis"},
-                {"opening", "middlegame", "endgame", "basis"},
-                "$.precision",
-            )
-            for phase in ("opening", "middlegame", "endgame"):
-                value = precision[phase]
-                if value is not None and (
-                    not isinstance(value, (int, float)) or not 0 <= value <= 1
-                ):
-                    _fail(f"$.precision.{phase}", "must be a number 0..1 or null")
-            if precision["basis"] != "not_calibrated":
-                _fail("$.precision.basis", "must be 'not_calibrated' until labeled data exists")
+    if data["v"] in ("2.8", "2.9"):
+        precision = data["precision"]
+        _check_keys(
+            precision,
+            {"opening", "middlegame", "endgame", "basis"},
+            {"opening", "middlegame", "endgame", "basis"},
+            "$.precision",
+        )
+        for phase in ("opening", "middlegame", "endgame"):
+            value = precision[phase]
+            if value is not None and (not isinstance(value, (int, float)) or not 0 <= value <= 1):
+                _fail(f"$.precision.{phase}", "must be a number 0..1 or null")
+        if precision["basis"] != "not_calibrated":
+            _fail("$.precision.basis", "must be 'not_calibrated' until labeled data exists")
         decisive_keys = {"ply", "move", "cp", "game_impact"}
-        if data["v"] in _V29_PLUS:
+        if data["v"] == "2.9":
             decisive_keys |= {"mate_missed", "mate_via", "best"}
         for idx, move in enumerate(data["decisive_moves"]):
             path = f"$.decisive_moves[{idx}]"
@@ -1373,7 +1427,7 @@ def validate_compact(data: dict) -> None:
                 not isinstance(move["cp"], (int, float)) or move["cp"] < 0
             ):
                 _fail(f"{path}.cp", "must be a non-negative number or null")
-        if data["v"] in _V29_PLUS:
+        if data["v"] == "2.9":
             momentum_keys = {"ply", "move", "cp", "game_impact", "mate_missed", "mate_via", "best"}
             for idx, move in enumerate(data["momentum_moves"]):
                 path = f"$.momentum_moves[{idx}]"
@@ -1454,9 +1508,7 @@ def validate_compact(data: dict) -> None:
         if not isinstance(unclassified, list) or not unclassified:
             _fail("$.unclassified", "must be a non-empty array when present")
         expected = {
-            (flag["ply"], flag["class"])
-            for flag in data["flags"]
-            if flag["pstatus"] == PATTERN_STATUS_UNCLASSIFIED
+            (flag["ply"], flag["class"]) for flag in data["flags"] if "patterns" not in flag
         }
         seen = set()
         for idx, item in enumerate(unclassified):

@@ -103,10 +103,19 @@ def build_insight_cards(
     flags = [f for f in flags_raw if isinstance(f, dict)]
     decisive_value = compact.get("decisive_moves")
     decisive_raw: list[Any] = decisive_value if isinstance(decisive_value, list) else []
-    decisive = [f for f in decisive_raw if isinstance(f, dict)]
     momentum_value = compact.get("momentum_moves")
     momentum_raw: list[Any] = momentum_value if isinstance(momentum_value, list) else []
-    momentum = [f for f in momentum_raw if isinstance(f, dict)]
+    # 3.0: decisive/momentum are boolean markers on flags; 2.9 legacy payloads
+    # still carry the duplicated top-level lists.
+    uses_flag_markers = any("decisive" in f or "momentum" in f for f in flags) or (
+        "decisive_moves" not in compact and "momentum_moves" not in compact
+    )
+    if uses_flag_markers:
+        decisive = [f for f in flags if f.get("decisive") is True]
+        momentum = [f for f in flags if f.get("momentum") is True]
+    else:
+        decisive = [f for f in decisive_raw if isinstance(f, dict)]
+        momentum = [f for f in momentum_raw if isinstance(f, dict)]
     piece_value = compact.get("piece_reads")
     piece_reads: dict[Any, Any] = piece_value if isinstance(piece_value, dict) else {}
     quality_value = compact.get("quality")

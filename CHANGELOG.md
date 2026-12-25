@@ -8,6 +8,31 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [SNR-DEDUPE] - 2026-12-25
+
+ISSUE-5 + ISSUE-7: `decisive`/`momentum` jako příznaky flagů místo duplicitních seznamů; `pstatus` z compactu pryč; pattern C mitigation bez softwarového debug textu.
+
+- 3.0 compact: odstraněn top-level `decisive_moves` a `momentum_moves`; každý flag nese
+  volitelný boolean `decisive: true` / `momentum: true` (false se neemituje).
+  - `decisive` = `game_impact` v `winning/equal_to_losing`, `equal/winning/losing_to_mate`
+    NEBO non-`winning_to_winning` flag s `cp >= 250` nebo `wp_loss >= 0.15` (chytí
+    např. `losing_to_losing` `Qxe5` 622 cp; missed maty ve `winning_to_winning` ne).
+  - `momentum` = `winning_to_winning` s `mate_missed > 0` nebo `cp > 500`; množiny jsou
+    disjunktní.
+- 3.0 compact flags: odstraněn `pstatus` (derivovatelný: `patterns` present = matched,
+  `why` present = unclassified); validator/schema vynucují invariant přes `patterns`/`why`;
+  2.x legacy zůstává `pstatus` + top-level seznamy (downgrade helper je rekonstruuje).
+- `insight_cards`: rozhodující/momentum karty čtou v 3.0 boolean příznaky flagů
+  (legacy 2.9 fallback na top-level seznamy zůstává).
+- `models/pattern.py`: pattern C mitigation `"Set 15-min timer during debugging..."` →
+  šachový cue `"Po první chybě se na chvíli zastav a zkontroluj, zda stejný taktický motiv
+  nehrozí i jinde na desce."` (compact už dřív maskoval krátkým českým `mit`).
+- Testy: `tests/test_decisive_momentum.py` (+2) + compact validator test (+1) + insight
+  cards test (+1) -> **839 passed / 18 deselected**; live cache re-run `3E7f9UcC`:
+  decisive only ply 20 Nbd7, momentum plies 46/48/56/58; `x7MknHBz`: decisive 7 včetně
+  ply 60 Qxe5 (losing_to_losing 622 cp), žádné `decisive_moves`/`momentum_moves`/`pstatus`.
+- Docs: `COMPACT_JSON_FOR_LLM.md`.
+
 ## [BOARD-PHASE] - 2026-12-25
 
 ISSUE-2: druhý čitelný pohled na fázi (deska/materiál) bez přepočtu kanonických detektorů a ACPL.
