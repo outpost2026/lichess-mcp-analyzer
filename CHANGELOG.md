@@ -8,6 +8,16 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [CLAIM-AUDIT] - 2026-12-25
+
+P4a: deterministický claim audit v deep pipeline + oprava falešného poplachu u zobrazených procent (`quality_share`).
+
+- `services/narrative_claims.py` (verze **0.2**): `_number_variants` u `*_share` faktů v [0, 1] přijímá i renderované procento (`0.9487` → `94.9` i `95`), takže „94,9 %“ z fact packu už není nepodložené číslo. `critical_claim_claims()` a `claim_violations()` sdílejí kritické skupiny (outcome, moves, numbers, phases) s gold evaluací.
+- `services/narrative_pipeline.py`: `run_narrative_pipeline(..., vector=...)` v deep audituje draft i finální text; výsledek nese `claim_audit` (verze, `vector_hash`, summary draft/final, `violations`); compact se neaudituje (`claim_audit=None`).
+- `tools/coaching_single_game.py`: kritické claim violations vstupují do tvrdého kontraktu (spustí retry a bridge je blokuje jako `claim_*` tokeny), `_contract_retry_note` na ně dává české hinty; `llm.narrative_pipeline` nese `claim_audit` (přijatý běh) a `claim_audit_attempts` (všechny pokusy).
+- `scripts/evaluate_narrative_gold.py`: používá sdílené `critical_claim_claims()` (stejné skupiny a reason kódy).
+- Live `27MInwwc` deep GLM (133 facts, historie): draft 21 supported / final 45 supported, 0 unsupported/contradicted; `format_valid=false` jen soft `too_long:1658`; text „94,9 %“ prošel bez falešného `claim_number`. Testy +6 → **873 passed / 18 deselected**; ruff/mypy PASS.
+
 ## [DEEP-HISTORY] - 2026-12-25
 
 Bridge/extension **0.7.0**: P3b – historická fakta v deep narrative vektoru + proplutí `include_history`.

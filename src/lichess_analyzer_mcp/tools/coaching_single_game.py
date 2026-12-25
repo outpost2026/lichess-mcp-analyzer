@@ -639,6 +639,16 @@ def _contract_retry_note(violations: list[str], char_limit: int | None = None) -
             hint = "napiš návyk ve tvaru 'Když ..., tak ...'"
         elif violation == "empty":
             hint = "napiš celý rozbor"
+        elif violation.startswith("claim_number:"):
+            hint = f"odstraň nepodložené číslo {token} (není ve faktech)"
+        elif violation.startswith("claim_move:"):
+            hint = f"odstraň nepodložený tah {token} (není ve faktech)"
+        elif violation.startswith("claim_best_move:"):
+            hint = f"oprav tvrzení o nejlepším tahu {token} (není ve faktech)"
+        elif violation.startswith("claim_outcome:"):
+            hint = "oprav výsledkové tvrzení podle faktů"
+        elif violation.startswith("claim_phase:"):
+            hint = "oprav tvrzení o rozdělení chyb do fází podle faktů"
         else:
             hint = violation
         if hint not in hints:
@@ -1081,6 +1091,7 @@ async def build_response(
             draft_selection=draft_selection,
             editor_selection=editor_selection,
             timeout_s=budget_s,
+            vector=narrative_vector if use_v2 else None,
         )
 
     pipeline_result: dict[str, Any] | None = None
@@ -1122,26 +1133,38 @@ async def build_response(
 
     non_llm_sources = ("deterministic", "data_dump", "none", None)
     report_is_llm = report_source not in non_llm_sources
+    claim_audit = (
+        pipeline_result.get("claim_audit")
+        if use_llm and isinstance(pipeline_result, dict)
+        else None
+    )
+    if not isinstance(claim_audit, dict):
+        claim_audit = None
+    claim_audit_attempts: list[dict[str, Any]] = [claim_audit] if claim_audit else []
     format_violations = validate_narrative_format(report or "", char_limit) if report_is_llm else []
     if use_v2 and report and report_is_llm and grounding_ready(v2_pack):
         format_violations += validate_specificity(report, v2_pack)
         format_violations += validate_outcome_claim(
             report or "", game_info.get("result", "?"), detected_color
         )
-    if format_violations and report_is_llm:
-        # Soft-only violations return the first answer immediately; a retry
-        # only makes sense for structural/factual errors.
-        format_violations_hard = _has_hard_violations(format_violations)
+    # P4: critical claim-audit failures (contradicted outcome/phase, unsupported
+    # move/best-move/number) join the hard contract gate for deep runs.
+    claim_violations: list[str] = []
+    if claim_audit is not None and report_is_llm:
+        claim_violations = [str(v) for v in (claim_audit.get("violations") or [])]
+    combined_violations = format_violations + claim_violations
+    if combined_violations and report_is_llm:
+        violations_hard = _has_hard_violations(combined_violations)
     else:
-        format_violations_hard = False
-    if format_violations and format_violations_hard and report_is_llm:
+        violations_hard = False
+    if combined_violations and violations_hard and report_is_llm:
         # The retry must stay inside the same LLM budget as the first call;
         # otherwise the total exceeds the 28 s bridge timeout (MV3 fetch).
         retry_budget = llm_timeout - (time.perf_counter() - t_llm)
         if retry_budget >= 2.0:
             retry_prompt = _make_prompt(
                 max(600, int(char_limit * 0.65)),
-                _contract_retry_note(format_violations, char_limit),
+                _contract_retry_note(combined_violations, char_limit),
             )
             retry_result = _run_narrative_llm(
                 retry_prompt,
@@ -1158,10 +1181,21 @@ async def build_response(
                     retry_violations += validate_outcome_claim(
                         retry_report, game_info.get("result", "?"), detected_color
                     )
-                if len(retry_violations) < len(format_violations):
+                retry_claim_audit = retry_result.get("claim_audit")
+                retry_claim_violations: list[str] = []
+                if isinstance(retry_claim_audit, dict):
+                    claim_audit_attempts.append(retry_claim_audit)
+                    retry_claim_violations = [
+                        str(v) for v in (retry_claim_audit.get("violations") or [])
+                    ]
+                if len(retry_violations) + len(retry_claim_violations) < len(combined_violations):
                     report = retry_report
                     report_source = retry_source
                     format_violations = retry_violations
+                    claim_violations = retry_claim_violations
+                    if isinstance(retry_claim_audit, dict):
+                        claim_audit = retry_claim_audit
+    format_violations = format_violations + claim_violations
     llm_s = time.perf_counter() - t_llm
 
     llm_ok = report_source not in ("deterministic", "data_dump", "none", None)
@@ -1354,6 +1388,8 @@ async def build_response(
                 "editor_provider": editor_selection.get("provider", ""),
                 "editor_model": editor_selection.get("model", ""),
                 "stages": (pipeline_result or {}).get("stages", []),
+                **({"claim_audit": claim_audit} if claim_audit is not None else {}),
+                **({"claim_audit_attempts": claim_audit_attempts} if claim_audit_attempts else {}),
             },
         },
         "report": report_text,

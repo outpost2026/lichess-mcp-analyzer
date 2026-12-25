@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from lichess_analyzer_mcp.services.narrative_claims import audit_narrative_claims
+from lichess_analyzer_mcp.services.narrative_claims import (
+    audit_narrative_claims,
+    claim_violations,
+    critical_claim_claims,
+)
 from lichess_analyzer_mcp.services.narrative_vector import build_narrative_vector_v2
 
 META = {
@@ -155,3 +159,62 @@ def test_unverifiable_when_vector_lacks_needed_fact():
     outcome = _by_type(audit["claims"])["outcome"][0]
     assert outcome["status"] == "unverifiable"
     assert audit["summary"]["unverifiable"] == 1
+
+
+def test_rendered_quality_percent_is_grounded_number_claim():
+    meta = dict(
+        META,
+        quality={
+            "player": {
+                "total": 78,
+                "best": 67,
+                "good": 7,
+                "inaccuracy": 3,
+                "mistake": 1,
+                "blunder": 0,
+                "quality_share": 0.9487,
+            },
+            "opponent": {
+                "total": 10,
+                "good": 10,
+                "inaccuracy": 0,
+                "mistake": 0,
+                "blunder": 0,
+                "quality_share": 1.0,
+            },
+        },
+    )
+    vector = build_narrative_vector_v2(meta, MOVES)
+    audit = audit_narrative_claims("Tvoje tahy byly kvalitní z 94,9 % a soupeř na 100 %.", vector)
+    numbers = {claim["text"]: claim for claim in _by_type(audit["claims"]).get("number", [])}
+    assert numbers["94,9"]["status"] == "supported"
+    assert "positive.quality_share" in numbers["94,9"]["evidence_fact_ids"]
+    assert numbers["100"]["status"] == "supported"
+    assert "opponent_quality.quality_share" in numbers["100"]["evidence_fact_ids"]
+    assert audit["summary"]["unsupported"] == 0
+
+
+def test_critical_claim_groups_and_violation_tokens():
+    vector = build_narrative_vector_v2(META, MOVES)
+    text = (
+        "## Co se stalo\nVyhráls jako bílý. "
+        "## Klíčový moment\n40. Rxh7 nebyl ve faktech, správně bylo Qh5. "
+        "Šance byla 73 %. "
+        "## Co se povedlo\nVšechny chyby byly v zahájení."
+    )
+    audit = audit_narrative_claims(text, vector)
+    groups = critical_claim_claims(audit)
+    assert [claim["text"] for claim in groups["outcome"]] == ["Vyhráls jako bílý."]
+    assert {claim["text"] for claim in groups["moves"]} == {
+        "40. Rxh7",
+        "správně bylo Qh5",
+    }
+    assert [claim["text"] for claim in groups["numbers"]] == ["73"]
+    assert [claim["text"] for claim in groups["phases"]] == ["Všechny chyby byly v zahájení."]
+    assert claim_violations(audit) == [
+        "claim_outcome:contradicted",
+        "claim_move:40. Rxh7",
+        "claim_best_move:Qh5",
+        "claim_number:73",
+        "claim_phase:contradicted",
+    ]

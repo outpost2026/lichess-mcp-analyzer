@@ -21,7 +21,7 @@ from lichess_analyzer_mcp.services.narrative_v2 import (
     player_outcome,
 )
 
-NARRATIVE_CLAIM_AUDIT_VERSION = "0.1"
+NARRATIVE_CLAIM_AUDIT_VERSION = "0.2"
 CLAIM_STATUSES = ("supported", "contradicted", "unsupported", "unverifiable")
 
 _BEST_MOVE_RE = re.compile(
@@ -119,7 +119,7 @@ def _allowed_moves(
     return allowed
 
 
-def _number_variants(value: Any) -> set[str]:
+def _number_variants(value: Any, claim: str = "") -> set[str]:
     variants: set[str] = set()
     if isinstance(value, bool):
         return variants
@@ -129,6 +129,13 @@ def _number_variants(value: Any) -> set[str]:
         variants.add(str(value))
         if value.is_integer():
             variants.add(str(int(value)))
+        # narrative_vector renders quality_share (0-1) as a percentage with one
+        # decimal; the rendered form is grounded even though the raw fact is 0-1.
+        if claim.endswith("_share") and 0.0 <= value <= 1.0:
+            pct = round(value * 100.0, 1)
+            variants.add(f"{pct:.1f}")
+            if pct.is_integer():
+                variants.add(str(int(pct)))
     elif isinstance(value, str):
         for match in _RANK_RE.finditer(value):
             variants.add(match.group(0).replace(",", "."))
@@ -141,7 +148,8 @@ def _allowed_numbers(facts: list[dict[str, Any]]) -> dict[str, set[str]]:
         fact_id = fact.get("id")
         if not isinstance(fact_id, str):
             continue
-        for number in _number_variants(fact.get("value")):
+        claim = str(fact.get("claim") or "")
+        for number in _number_variants(fact.get("value"), claim):
             allowed.setdefault(number, set()).add(fact_id)
     return allowed
 
@@ -397,3 +405,55 @@ def audit_narrative_claims(text: str, vector: Mapping[str, Any]) -> dict[str, An
         "summary": summary,
         "claims": claims,
     }
+
+
+def critical_claim_claims(audit: Mapping[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    """Return the claim failures that fail the deterministic gate.
+
+    Shared by the gold evaluator and the deep narrative pipeline so both judge
+    the same critical groups: contradicted outcome, unsupported move/best-move
+    references, unsupported numbers, contradicted phase distribution.
+    """
+    claims = audit.get("claims", [])
+    if not isinstance(claims, list):
+        claims = []
+    grouped: dict[str, list[dict[str, Any]]] = {
+        "outcome": [],
+        "moves": [],
+        "numbers": [],
+        "phases": [],
+    }
+    for claim in claims:
+        if not isinstance(claim, Mapping):
+            continue
+        claim_type = claim.get("type")
+        status = claim.get("status")
+        if claim_type == "outcome" and status == "contradicted":
+            grouped["outcome"].append(dict(claim))
+        elif claim_type in ("move_reference", "best_move") and status == "unsupported":
+            grouped["moves"].append(dict(claim))
+        elif claim_type == "number" and status == "unsupported":
+            grouped["numbers"].append(dict(claim))
+        elif claim_type == "phase_distribution" and status == "contradicted":
+            grouped["phases"].append(dict(claim))
+    return grouped
+
+
+def claim_violations(audit: Mapping[str, Any]) -> list[str]:
+    """Short retry/gate tokens for critical claim failures (deduplicated)."""
+    grouped = critical_claim_claims(audit)
+    out: list[str] = []
+    for _claim in grouped["outcome"]:
+        out.append("claim_outcome:contradicted")
+    for claim in grouped["moves"]:
+        text = str(claim.get("text") or "").strip()
+        if claim.get("type") == "best_move":
+            san = text.split("správně bylo", 1)[-1].strip() or text
+            out.append(f"claim_best_move:{san}")
+        else:
+            out.append(f"claim_move:{text}")
+    for claim in grouped["numbers"]:
+        out.append(f"claim_number:{str(claim.get('text') or '').strip()}")
+    for _claim in grouped["phases"]:
+        out.append("claim_phase:contradicted")
+    return list(dict.fromkeys(out))

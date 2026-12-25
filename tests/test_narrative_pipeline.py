@@ -12,6 +12,7 @@ from lichess_analyzer_mcp.services.narrative_pipeline import (
     resolve_narrative_selection,
     run_narrative_pipeline,
 )
+from lichess_analyzer_mcp.services.narrative_vector import build_narrative_vector_v2
 
 
 def test_profile_selection_is_allowlisted_and_canonical():
@@ -127,6 +128,77 @@ def test_deep_depth_uses_factual_editor_and_keeps_its_output():
     assert "Výsledek: 1-0." in calls[1][1]
     assert draft in calls[1][1]
     assert calls[1][2] == {"provider": "Editor", "model": "e"}
+
+
+def _claim_vector():
+    meta = {
+        "result": "0-1",
+        "color": "white",
+        "opening": "Vienna Game",
+        "time_control": "180+2",
+        "acpl": 41.1,
+    }
+    moves = [
+        {
+            "ply": 45,
+            "san": "Qxb7",
+            "classification": "blunder",
+            "cp_loss": 420,
+            "phase": "middlegame",
+            "win_prob_before": 0.62,
+            "win_prob_after": 0.18,
+            "best_move_san": "Qd2",
+            "played_rank": 6,
+        }
+    ]
+    return build_narrative_vector_v2(meta, moves)
+
+
+def test_deep_pipeline_audits_draft_and_final_against_vector():
+    vector = _claim_vector()
+    calls = []
+    draft = "Prohráls jako bílý, ale 23. Qxb7 a číslo 777."
+    edited = "Prohráls jako bílý, 23. Qxb7 byla chyba, správně bylo 23. Qd2."
+    result = run_narrative_pipeline(
+        "prompt",
+        "system",
+        "FACTS",
+        1600,
+        depth="deep",
+        call_stage=_fake_stage(
+            calls,
+            [
+                (draft, [{"provider": "Draft"}], False, "Draft"),
+                (edited, [{"provider": "Editor"}], False, "Editor"),
+            ],
+        ),
+        timeout_s=30.0,
+        vector=vector,
+    )
+    audit = result["claim_audit"]
+    assert audit["version"] == "0.2"
+    assert audit["vector_hash"] == vector["hash"]
+    assert audit["draft"]["violations"] == ["claim_number:777"]
+    assert audit["draft"]["summary"]["unsupported"] == 1
+    assert audit["final"]["violations"] == []
+    assert audit["final"]["summary"]["unsupported"] == 0
+    assert audit["violations"] == []
+    assert result["report"] == edited
+
+
+def test_compact_pipeline_never_audits_claims():
+    calls = []
+    draft = "## Co se stalo\nText."
+    result = run_narrative_pipeline(
+        "prompt",
+        "system",
+        "FACTS",
+        1600,
+        depth="compact",
+        call_stage=_fake_stage(calls, [(draft, [{"provider": "P"}], False, "P")]),
+        vector=_claim_vector(),
+    )
+    assert result["claim_audit"] is None
 
 
 def test_deep_depth_falls_back_to_draft_when_editor_fails():

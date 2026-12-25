@@ -255,6 +255,28 @@ def _remaining_timeout(
     return max(0.5, remaining / max(1, stages_left))
 
 
+def _claim_audit_entry(
+    text: str | None,
+    provider: str | None,
+    vector: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    """Summary + critical violations of one deep-stage output against the vector."""
+    if not _usable(text, provider):
+        return None
+    from lichess_analyzer_mcp.services.narrative_claims import (
+        audit_narrative_claims,
+        claim_violations,
+    )
+
+    audit = audit_narrative_claims(str(text), vector)
+    return {
+        "version": audit.get("version"),
+        "sentences_checked": audit.get("sentences_checked"),
+        "summary": dict(audit.get("summary") or {}),
+        "violations": claim_violations(audit),
+    }
+
+
 def run_narrative_pipeline(
     prompt: str,
     system_prompt: str,
@@ -266,12 +288,18 @@ def run_narrative_pipeline(
     draft_selection: Mapping[str, str] | None = None,
     editor_selection: Mapping[str, str] | None = None,
     timeout_s: float | None = None,
+    vector: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run the compact single call or the deep draft + factual-editor pipeline.
 
     `call_stage(system_prompt, user_prompt, selection, timeout_s)` must return
     the same 4-tuple as `safe_llm_call`. The editor fallback keeps the draft
     when the second call fails or returns no usable text.
+
+    In `deep`, when `vector` (the narrative fact vector) is supplied, both the
+    draft and the final text are audited by the deterministic claim audit; the
+    result carries `claim_audit` with per-stage summaries and critical
+    violations. Compact runs never audit and return `claim_audit=None`.
     """
     resolved_depth = normalize_narrative_depth(depth)
     started = time.monotonic()
@@ -294,6 +322,20 @@ def run_narrative_pipeline(
     report = draft
     provider = draft_provider
     exhausted = bool(draft_exhausted)
+    claim_audit: dict[str, Any] | None = None
+    if resolved_depth == "deep" and isinstance(vector, Mapping):
+        from lichess_analyzer_mcp.services.narrative_claims import (
+            NARRATIVE_CLAIM_AUDIT_VERSION,
+        )
+
+        draft_audit = _claim_audit_entry(draft, draft_provider, vector)
+        claim_audit = {
+            "version": NARRATIVE_CLAIM_AUDIT_VERSION,
+            "vector_hash": vector.get("hash"),
+            "draft": draft_audit,
+            "final": draft_audit,
+            "violations": list(draft_audit["violations"]) if draft_audit else [],
+        }
 
     if (
         resolved_depth == "deep"
@@ -324,6 +366,11 @@ def run_narrative_pipeline(
             provider = editor_provider
             exhausted = bool(editor_exhausted) and not _usable(edited, editor_provider)
 
+    if claim_audit is not None and isinstance(vector, Mapping):
+        final_audit = _claim_audit_entry(report, provider, vector)
+        claim_audit["final"] = final_audit
+        claim_audit["violations"] = list(final_audit["violations"]) if final_audit else []
+
     return {
         "report": report,
         "cascade_log": log,
@@ -333,4 +380,5 @@ def run_narrative_pipeline(
         "stages": stages,
         "elapsed_s": round(time.monotonic() - started, 3),
         "cost_usd": round(sum(float(stage.get("cost_usd") or 0) for stage in stages), 6),
+        "claim_audit": claim_audit,
     }

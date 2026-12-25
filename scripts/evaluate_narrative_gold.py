@@ -28,6 +28,7 @@ if SRC not in sys.path:
 
 from lichess_analyzer_mcp.services.narrative_claims import (  # noqa: E402
     audit_narrative_claims,
+    critical_claim_claims,
 )
 from lichess_analyzer_mcp.services.narrative_v2 import (  # noqa: E402
     grounding_ready,
@@ -190,30 +191,7 @@ def evaluate_candidate(
         ),
     ]
     hard_validator = _hard(validator_violations)
-    claims = claim_audit.get("claims", [])
-    critical_claim_groups = {
-        "outcome": [
-            claim
-            for claim in claims
-            if claim.get("type") == "outcome" and claim.get("status") == "contradicted"
-        ],
-        "moves": [
-            claim
-            for claim in claims
-            if claim.get("type") in ("move_reference", "best_move")
-            and claim.get("status") == "unsupported"
-        ],
-        "numbers": [
-            claim
-            for claim in claims
-            if claim.get("type") == "number" and claim.get("status") == "unsupported"
-        ],
-        "phases": [
-            claim
-            for claim in claims
-            if claim.get("type") == "phase_distribution" and claim.get("status") == "contradicted"
-        ],
-    }
+    critical_claim_groups = critical_claim_claims(claim_audit)
     reasons = []
     if hard_validator:
         reasons.append("hard_validator_violation")
