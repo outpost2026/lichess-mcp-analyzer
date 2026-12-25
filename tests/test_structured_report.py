@@ -165,6 +165,23 @@ def test_structured_report_renders_quality_profile_and_positive_strength():
     assert "Z těchto dat nelze prokázat konkrétní sílu hráče" not in report
 
 
+def test_structured_report_decisive_flag_without_blunder_is_not_praised():
+    flag = _flag(
+        classification="inaccuracy",
+        cp_loss=75.0,
+        game_impact="equal_to_losing",
+        mate_missed=None,
+        mate_via=None,
+        best_move_san="Ne4",
+    )
+    report, _ = generate_structured_report(_data(flags=[flag], accuracy=87.5))
+    assert "Rozhodující chyba: ply 44 hxg6 75cp [equal_to_losing]" in report
+    assert "Bez cp-blunderu (cp_loss < 300), ale 1 rozhodující chyba; celkem 1 chyb" in report
+    assert "Žádný blunder" not in report
+    assert "Bez blunderů" not in report
+    assert "Kvalitní tahy hráče" not in report  # fixture has no quality profile
+
+
 def test_structured_report_token_log_is_deterministic_fallback():
     report, log = generate_structured_report(_data(), input_chars=400)
     assert log["provider"] == "Deterministic report"

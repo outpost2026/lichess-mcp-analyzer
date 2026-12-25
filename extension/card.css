@@ -147,6 +147,12 @@
   color: #9aa3ab;
 }
 
+.lcb-acc {
+  color: #7f8992;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
 .lcb-phases {
   display: grid;
   gap: 4px;

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Lichess Coach Bridge",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Zachytí ID hry na lichess.org, pošle ho lokálnímu coaching bridge a ukáže kartu i analýzu hry.",
   "permissions": ["storage", "downloads", "activeTab", "scripting"],
   "host_permissions": ["http://127.0.0.1/*"],

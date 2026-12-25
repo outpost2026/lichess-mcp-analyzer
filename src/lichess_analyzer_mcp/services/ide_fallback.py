@@ -157,7 +157,7 @@ _IMPACT_PRIORITY = {
     "winning_to_equal": 1,
 }
 _ACC_WARNING_TEXT = {
-    "contains_mate_level_outlier": "lineární accuracy může skrývat matový výkyv",
+    "contains_mate_level_outlier": "ACPL může skrývat matový výkyv (přesnost používá clamp ±1000 cp)",
     "contains_blunder": "skóre zahrnuje blunder, nečti jej jako celkovou kvalitu",
     "contains_mistake": "skóre zahrnuje mistake, nečti jej jako čistou přesnost",
 }
@@ -290,6 +290,35 @@ def _structured_token_log(content: str, input_chars: int) -> dict:
     }
 
 
+_REPORT_DECISIVE_IMPACTS = {
+    "winning_to_losing",
+    "equal_to_losing",
+    "equal_to_mate",
+    "winning_to_mate",
+    "losing_to_mate",
+}
+
+
+def _report_decisive_flags(flags: list[dict]) -> list[dict]:
+    out: list[dict] = []
+    for flag in flags:
+        impact = str(flag.get("game_impact") or "")
+        if impact in _REPORT_DECISIVE_IMPACTS:
+            out.append(flag)
+            continue
+        if impact == "winning_to_winning":
+            continue
+        cp = flag.get("cp_loss")
+        if not isinstance(cp, (int, float)) or isinstance(cp, bool):
+            cp = flag.get("cp")
+        wp = flag.get("wp_loss")
+        if isinstance(cp, (int, float)) and not isinstance(cp, bool) and cp >= 250:
+            out.append(flag)
+        elif isinstance(wp, (int, float)) and not isinstance(wp, bool) and wp >= 0.15:
+            out.append(flag)
+    return out
+
+
 def generate_structured_report(data: dict, *, input_chars: int = 0) -> tuple[str, dict]:
     """Deterministic report built directly from structured facts, never from prompt regexes.
 
@@ -326,6 +355,19 @@ def generate_structured_report(data: dict, *, input_chars: int = 0) -> tuple[str
         "## Summary",
         f"Hra {result}, {opening}, ACPL {acpl_text}.",
     ]
+    if player_quality and int(player_quality.get("total") or 0) > 0:
+        q_total_all = int(player_quality.get("total") or 0)
+        q_good_all = int(player_quality.get("best") or 0) + int(player_quality.get("good") or 0)
+        q_share_all = _fmt_share_pct(player_quality.get("quality_share"))
+        q_errors = (
+            int(player_quality.get("inaccuracy") or 0)
+            + int(player_quality.get("mistake") or 0)
+            + int(player_quality.get("blunder") or 0)
+        )
+        lines.append(
+            f"Kvalitní tahy hráče: {q_good_all} z {q_total_all} ({q_share_all}); "
+            f"chybové tahy: {q_errors}."
+        )
     if termination and termination != "normal":
         lines.append(
             f"Ukončení: {termination} — {_TERMINATION_TEXT.get(termination, 'konec partie')}."
@@ -342,10 +384,26 @@ def generate_structured_report(data: dict, *, input_chars: int = 0) -> tuple[str
                 capped_bits.append(f"raw ACPL {float(raw_acpl):.1f}")
             lines.append("ACPL s capem ±1000: " + "; ".join(capped_bits) + ".")
     lines += ["", "## Priority Issues (z dat)"]
+    decisive_flags = _report_decisive_flags(flags)
     if blunders:
         for flag in moments:
             lines.append(f"- Kritický moment: {_moment_text(flag)}")
         lines.append(f"- Blunderů celkem: {blunder_count}.")
+    elif flags and decisive_flags:
+        top_decisive = max(decisive_flags, key=lambda f: float(f.get("cp_loss") or 0))
+        n_dec = len(decisive_flags)
+        dec_word = (
+            "rozhodující chyba"
+            if n_dec == 1
+            else ("rozhodující chyby" if n_dec <= 4 else "rozhodujících chyb")
+        )
+        n_inc = sum(1 for f in flags if f.get("classification") == "inaccuracy")
+        n_mis = sum(1 for f in flags if f.get("classification") == "mistake")
+        lines.append(f"- Rozhodující chyba: {_moment_text(top_decisive)}.")
+        lines.append(
+            f"- Bez cp-blunderu (cp_loss < 300), ale {n_dec} {dec_word}; "
+            f"celkem {len(flags)} chyb ({n_inc} nepřesností, {n_mis} chyb)."
+        )
     elif flags:
         lines.append("- Žádný blunder — chyby jsou nepřesnosti/mistakes, viz ACPL per fáze.")
     else:
@@ -412,7 +470,7 @@ def generate_structured_report(data: dict, *, input_chars: int = 0) -> tuple[str
     strengths: list[str] = []
     if clean:
         strengths.append(f"- Čisté fáze: {', '.join(clean)} (0 chyb v datech).")
-    if blunder_count == 0:
+    if blunder_count == 0 and not decisive_flags:
         if flags:
             strengths.append(
                 "- Bez blunderů v naměřených datech; zbylé chyby jsou nepřesnosti/mistakes."
@@ -512,7 +570,7 @@ def generate_ide_report(prompt: str, system_prompt: str = "") -> tuple[str, dict
         lines.append(f"- Časová data: {clock_m.group(1).strip()}")
     if acc_warning and acc_warning.lower() != "none":
         explanation = {
-            "contains_mate_level_outlier": "lineární accuracy může skrývat matový výkyv",
+            "contains_mate_level_outlier": "ACPL může skrývat matový výkyv (přesnost používá clamp ±1000 cp)",
             "contains_blunder": "skóre zahrnuje blunder, nečti jej jako celkovou kvalitu",
             "contains_mistake": "skóre zahrnuje mistake, nečti jej jako čistou přesnost",
         }.get(acc_warning.lower(), "výstraha z dat; výklad neodvozuj")

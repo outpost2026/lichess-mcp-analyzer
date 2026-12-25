@@ -79,6 +79,24 @@
     return list.filter(([, value]) => Number.isFinite(Number(value[0])));
   }
 
+  function accuracyTitle(card) {
+    if (card.acc_method === "lichess_winprob_exp") {
+      return (
+        "Kalibrovaná přesnost podle Lichess win-probability formule " +
+        "(clamp ±1000 cp, exp křivka, vážený + harmonický průměr). " +
+        "Není to hodnocení celkové hry; to shrnují kvalita tahů a chyby."
+      );
+    }
+    return "Staré interní lineární skóre z centipěšcových ztrát; nesrovnatelné s Lichess accuracy.";
+  }
+
+  function qualityValue(card) {
+    const raw = card.quality_share;
+    if (raw === null || raw === undefined) return null;
+    const value = Number(raw);
+    return Number.isFinite(value) ? value : null;
+  }
+
   function build(card) {
     const [label, kind] = verdict(card.result, card.color);
     const sideLabel = SIDE_LABEL[card.color] || "";
@@ -87,8 +105,9 @@
     wrap.className = "lcb-card" + (kind ? " lcb-card--" + kind : "");
     if (SIDE_LABEL[card.color]) wrap.dataset.side = card.color;
 
-    // Snapshot first: result, ACPL and accuracy. Method and engine details live
-    // in tooltips instead of cluttering the quick post-game card.
+    // Snapshot first: result, ACPL and move quality (share of best/good moves).
+    // Calibrated accuracy sits in the meta row so no single per-move score
+    // dominates the card; method and engine details live in tooltips.
     const top = document.createElement("div");
     top.className = "lcb-card-top";
 
@@ -114,8 +133,7 @@
 
     const acc = document.createElement("span");
     acc.className = "lcb-metric";
-    acc.title =
-      "Interní lineární skóre z centipěšcových ztrát. Není to Lichess accuracy a nelze je srovnávat.";
+    acc.title = accuracyTitle(card);
     const accKey = document.createElement("span");
     accKey.className = "lcb-k";
     accKey.textContent = "přesnost";
@@ -124,7 +142,24 @@
     accVal.textContent = num(card.accuracy) + " %";
     acc.append(accKey, accVal);
 
-    top.append(verdictEl, acplTile, acc);
+    const qShare = qualityValue(card);
+    let primaryMetric = acc;
+    if (qShare !== null) {
+      const qualityTile = document.createElement("span");
+      qualityTile.className = "lcb-metric";
+      qualityTile.title =
+        "Podíl nejlepších a dobrých tahů z měřených tahů (best+good)/total.";
+      const qualityKey = document.createElement("span");
+      qualityKey.className = "lcb-k";
+      qualityKey.textContent = "kvalita tahů";
+      const qualityVal = document.createElement("b");
+      qualityVal.className = "lcb-v";
+      qualityVal.textContent = num(qShare * 100, 1) + " %";
+      qualityTile.append(qualityKey, qualityVal);
+      primaryMetric = qualityTile;
+    }
+
+    top.append(verdictEl, acplTile, primaryMetric);
     wrap.append(top);
 
     const meta = document.createElement("div");
@@ -150,6 +185,20 @@
       opening.className = "lcb-opening";
       opening.textContent = card.opening;
       meta.append(opening);
+    }
+    if (qShare !== null) {
+      if (meta.childNodes.length) {
+        const sep = document.createElement("span");
+        sep.className = "lcb-sep";
+        sep.setAttribute("aria-hidden", "true");
+        sep.textContent = "·";
+        meta.append(sep);
+      }
+      const accNote = document.createElement("span");
+      accNote.className = "lcb-acc";
+      accNote.textContent = `přesnost ${num(card.accuracy)} %`;
+      accNote.title = accuracyTitle(card);
+      meta.append(accNote);
     }
     if (meta.childNodes.length) {
       meta.title = [
@@ -281,6 +330,7 @@
         sideLabel,
         label,
         acpl.clean ? `ACPL bez matu ${num(acpl.value)}` : `ACPL ${num(acpl.value)}`,
+        ...(qShare !== null ? [`kvalita tahů ${num(qShare * 100, 1)} %`] : []),
         `přesnost ${num(card.accuracy)} %`,
       ]
         .filter(Boolean)
@@ -314,8 +364,10 @@
       const card = source[key];
       const acpl = acplDisplay(card);
       const label = key === "white" ? "Bílý" : "Černý";
+      const qShare = qualityValue(card);
       return (
         `${label} ACPL ${num(acpl.value)}${acpl.clean ? " (bez matu)" : ""}` +
+        (qShare !== null ? ` · kvalita ${num(qShare * 100, 1)} %` : "") +
         ` · přesnost ${num(card.accuracy)} %`
       );
     });

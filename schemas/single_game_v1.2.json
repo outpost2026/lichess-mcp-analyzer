@@ -143,11 +143,15 @@
       "properties": {
         "acpl": { "type": ["number", "null"], "minimum": 0 },
         "accuracy": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
-        "accuracy_method": { "type": "string" },
+        "accuracy_method": {
+          "type": "string",
+          "enum": ["internal_cp_linear", "lichess_winprob_exp"],
+          "description": "D64: lichess_winprob_exp (calibrated Lichess Win% accuracy) or legacy internal_cp_linear."
+        },
         "accuracy_warning": {
           "type": ["string", "null"],
           "enum": ["contains_mate_level_outlier", "contains_blunder", "contains_mistake", null],
-          "description": "D33/P1-1: the strongest error class hidden by the linear accuracy score. null = no mistake above 150 cp."
+          "description": "D33/P1-1: strongest error class present; warning for raw ACPL/linear score context. null = no mistake above 150 cp."
         },
         "run_id": {
           "type": "string",
@@ -225,7 +229,7 @@
           "type": "number",
           "minimum": 0,
           "maximum": 100,
-          "description": "Additive (ISSUE-3): internal_cp_linear accuracy over capped cp losses."
+          "description": "Additive (ISSUE-3, D64): calibrated Lichess win-percentage accuracy over capped before/after evals."
         },
         "phases_capped": {
           "type": "object",

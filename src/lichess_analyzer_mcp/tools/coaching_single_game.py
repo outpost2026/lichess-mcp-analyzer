@@ -80,6 +80,10 @@ from lichess_analyzer_mcp.services.deep_facts import (
     build_deep_facts,
 )
 from lichess_analyzer_mcp.services.comeback import comeback_turning_points
+from lichess_analyzer_mcp.services.accuracy import (
+    ACCURACY_METHOD_WINPROB,
+    accuracy_from_moves,
+)
 from lichess_analyzer_mcp.services.board_facts import board_phase
 from lichess_analyzer_mcp.services.logger import get_logger
 from lichess_analyzer_mcp.services.pipeline_status import pipeline_block
@@ -481,10 +485,8 @@ def _phase_summary(analysis: GameAnalysis, exclude_plies: set[int] | None = None
     return result
 
 
-def _metric_acpl_accuracy(
-    moves: list[dict], exclude_plies: set[int] | None = None
-) -> tuple[float | None, float | None]:
-    """ACPL and internal linear accuracy over measured moves, minus excluded plies."""
+def _metric_acpl(moves: list[dict], exclude_plies: set[int] | None = None) -> float | None:
+    """Mean centipawn loss over measured moves, skipping excluded book plies."""
     losses: list[float] = []
     for move in moves:
         if not move.get("analyzed", True):
@@ -496,10 +498,8 @@ def _metric_acpl_accuracy(
             continue
         losses.append(float(loss))
     if not losses:
-        return None, None
-    acpl = sum(losses) / len(losses)
-    accuracy = sum(max(0.0, 100.0 - loss * 0.15) for loss in losses) / len(losses)
-    return acpl, round(max(0.0, min(100.0, accuracy)), 1)
+        return None
+    return sum(losses) / len(losses)
 
 
 def _phase_breakdown(phase_stats: dict) -> str:
@@ -891,23 +891,25 @@ async def build_response(
     acpl_value = analysis.get("total_acpl")
     accuracy_value = analysis.get("accuracy")
     internal_accuracy_value = analysis.get("internal_accuracy_score")
+    accuracy_method_value = analysis.get("accuracy_method") or ACCURACY_METHOD_WINPROB
     if exclude_plies:
-        metric_acpl, metric_accuracy = _metric_acpl_accuracy(metric_moves, exclude_plies)
+        metric_acpl = _metric_acpl(metric_moves, exclude_plies)
         if metric_acpl is not None:
             acpl_value = metric_acpl
-        if metric_accuracy is not None:
-            accuracy_value = metric_accuracy
-            internal_accuracy_value = metric_accuracy
-        from lichess_analyzer_mcp.models.game import phase_stats_by
+    # D64: publish calibrated Lichess win-percentage accuracy from measured
+    # eval_before/eval_after pairs (works for old caches too; no engine call).
+    metric_accuracy = accuracy_from_moves(metric_moves)
+    if metric_accuracy is not None:
+        accuracy_value = metric_accuracy
+        internal_accuracy_value = metric_accuracy
+        accuracy_method_value = ACCURACY_METHOD_WINPROB
+    from lichess_analyzer_mcp.models.game import phase_stats_by
 
-        filtered_obj_moves = [m for m in analysis_obj.moves if m.ply not in exclude_plies]
-        segment_stats = phase_stats_by(filtered_obj_moves, lambda m: m.segment)
-        chess_phase_stats = phase_stats_by(
-            filtered_obj_moves, lambda m: (m.chess_phase or "").strip()
-        )
-    else:
-        segment_stats = analysis_obj.segment_stats
-        chess_phase_stats = analysis_obj.chess_phase_stats
+    filtered_obj_moves = [
+        m for m in analysis_obj.moves if not (exclude_plies and m.ply in exclude_plies)
+    ]
+    segment_stats = phase_stats_by(filtered_obj_moves, lambda m: m.segment)
+    chess_phase_stats = phase_stats_by(filtered_obj_moves, lambda m: (m.chess_phase or "").strip())
 
     # ISSUE-4: one canonical deterministic quality profile for both sides.
     # Player counts use engine classifications already in analysis.moves;
@@ -1178,6 +1180,8 @@ async def build_response(
             else None
         ),
         "accuracy_warning": _accuracy_warning(flagged) or "none",
+        "accuracy": accuracy_value,
+        "accuracy_method": accuracy_method_value,
         "phase_stats": phase_stats,
         "flags": flagged,
         "quality": quality,
@@ -1416,7 +1420,7 @@ async def build_response(
     analysis_block = {
         "acpl": round(acpl_value, 1) if isinstance(acpl_value, (int, float)) else None,
         "accuracy": accuracy_value,
-        "accuracy_method": analysis.get("accuracy_method"),
+        "accuracy_method": accuracy_method_value,
         # D33: explicit warning when a mate-level outlier is present; null
         # means the score describes every flagged move.
         "accuracy_warning": _accuracy_warning(flagged),
@@ -1457,12 +1461,10 @@ async def build_response(
         if not measured:
             continue
         acpl_capped_phase = sum(float(m["centipawn_loss"]) for m in measured) / len(measured)
-        accuracy_phase = sum(
-            max(0.0, 100.0 - 0.15 * float(m["centipawn_loss"])) for m in measured
-        ) / len(measured)
+        accuracy_phase = accuracy_from_moves(phase_moves)
         board_phase_stats[phase_name] = {
             "acpl": round(acpl_capped_phase, 1),
-            "accuracy": round(accuracy_phase, 1),
+            "accuracy": round(accuracy_phase, 1) if accuracy_phase is not None else 0.0,
             "move_count": len(phase_moves),
             "errors": sum(
                 1

@@ -290,7 +290,8 @@ def test_offline_deterministic_report_is_structured_and_has_no_format_valid(monk
     assert "Hra 1-0, Test Opening, ACPL 40.0." in report
     headline = next(line for line in report.splitlines() if line.startswith("Hra "))
     assert "60.0" not in headline
-    assert "- Žádný blunder" in report  # only an inaccuracy exists
+    assert "- Rozhodující chyba:" in report
+    assert "Žádný blunder" not in report  # decisive inaccuracy must not sound harmless
     assert "Konkrétní drill nelze odvodit" not in report
     assert "Fázově nejslabší: opening: ACPL 60.0, 1 chyb" in report
 

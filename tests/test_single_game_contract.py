@@ -57,13 +57,19 @@ def test_aggregates_ignore_unanalyzed_moves():
         _move(2, "Qh4", 0.0, analyzed=False),
     ]
     game.auto_annotate()
-    # 10 cp only from the measured move, not (10 + 0) / 2
-    assert game.accuracy == round(100 - 10.0 * 0.15, 1)
-    # P1: the internal score is the same number and its method is declared.
+    # D64: calibrated Lichess win-percentage accuracy over measured moves only;
+    # the unanalyzed move is excluded.
+    from lichess_analyzer_mcp.services.accuracy import accuracy_from_moves
+
+    expected = accuracy_from_moves(game.moves)
+    assert expected is not None
+    assert game.accuracy == expected
+    assert accuracy_from_moves([game.moves[0]]) == expected
+    # P1/D64: the alias mirrors the calibrated number and its method is declared.
     assert game.internal_accuracy_score == game.accuracy
-    assert game.accuracy_method == "internal_cp_linear"
+    assert game.accuracy_method == "lichess_winprob_exp"
     payload = game.to_dict()
-    assert payload["accuracy_method"] == "internal_cp_linear"
+    assert payload["accuracy_method"] == "lichess_winprob_exp"
     assert payload["internal_accuracy_score"] == game.accuracy
 
 

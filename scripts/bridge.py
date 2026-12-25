@@ -68,7 +68,7 @@ COACH = os.path.join(ROOT, "scripts", "coach_single.py")
 COACH_FULL = os.path.join(ROOT, "scripts", "coach.py")
 POSITION_SCRIPT = os.path.join(ROOT, "scripts", "analyze_position.py")
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 NARRATIVE_TIMEOUT_S = 28.0  # MV3 fetch ceiling is 30 s
 NARRATIVE_DEEP_TIMEOUT_S = 120.0  # deep is run as an async /jobs task
 POSITION_TIMEOUT_S = 240.0  # single-position MultiPV deep-dive (d20-d24)
@@ -948,6 +948,10 @@ def _card_from_compact(
     phases = summary.get("phases") or {}
     phase_stats = analysis.get("phase_stats") or {}
     flags = compact.get("flags") or []
+    quality_block = compact.get("quality") if isinstance(compact.get("quality"), dict) else {}
+    player_quality = (
+        quality_block.get("player") if isinstance(quality_block.get("player"), dict) else {}
+    )
     counts = dict.fromkeys(CLASS_KEYS, 0)
     for flag in flags:
         name = str(flag.get("class") or "")
@@ -1029,6 +1033,7 @@ def _card_from_compact(
         "acpl_clean_excluded": acpl_clean_excluded,
         "acpl_clean_moves": acpl_clean_moves,
         "accuracy": summary.get("acc"),
+        "quality_share": player_quality.get("quality_share"),
         "warning": summary.get("acc_warning"),
         "mate_flags": mate_flags,
         "mate_plies": mate_plies,

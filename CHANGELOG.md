@@ -8,6 +8,20 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [ACCURACY-CAL] - 2026-12-25
+
+Bridge/extension **0.8.0**: D64 – kalibrovaná přesnost podle Lichess win-probability formule nahrazuje `internal_cp_linear` jako publishovanou `acc`/`accuracy`; UI přestává stavět přesnost jako dominantní metriku.
+
+- Motivace (audit `mzIxzQ0q`): staré lineární skóre `mean(max(0,100-0.15*cp_loss))` dalo **94,5 %** za prohranou 0-1 partii se 7 chybovými tahy (6 inaccuracy + 1 mistake, 1 decisive, middlegame ACPL 49,5); low-SNR metrika byla dominantní v kartě/Toastu a odporovala herní realitě.
+- `services/accuracy.py` (D64): `lichess_winprob_exp` – Lichess Win% `100/(1+exp(-0.00368208*clamp(cp,±1000)))`, per-move `winDiff = max(0, wp_before - wp_after)`, `103.1668100711649*exp(-0.04354415386753951*winDiff) - 3.166924740191411 + 1` clamp 0–100; game accuracy = `(volatility-weighted mean + harmonic mean)/2` (lila `AccuracyPercent.scala` recept, zdroj ověřen 2026-12-25). `mzIxzQ0q`: **94,5 % → 87,5 %** (věrný vektor v `tests/test_accuracy.py`).
+- `models/game.py`: `accuracy`/`internal_accuracy_score` nově kalibrovaná hodnota, `accuracy_method="lichess_winprob_exp"`; `phase_stats[].accuracy` a `auto_annotate()` používají novou formuli; `from_dict()` u legacy cache s `internal_cp_linear` přepočítá přesnost z uložených evalů bez engine callu (cache soubor beze změny); `internal_linear_accuracy` zůstává jen diagnosticky v `services/accuracy.py`.
+- `eval_metrics.capped_metrics`: `accuracy_capped` nově kalibrovaná (±1000 clamp) místo lineární; `acpl_capped`/`phases_capped` beze změny.
+- `tools/coaching_single_game.py`: `analysis.accuracy`/`accuracy_method`/`internal_accuracy_score` = kalibrované (i pro staré cache), `segment_stats`/`chess_phase_stats`/`board_phase_stats` přepočtené s novou accuracy; bez dopadu na ACPL/klasifikace/patterns.
+- Deterministický report: Summary nově přidá „Kvalitní tahy hráče: 17 z 24 (70.8 %); chybové tahy: 7.“; bez cp-blunderu s `decisive` flagem už netvrdí „Žádný blunder“/„Bez blunderů“ jako strengths, místo toho „Rozhodující chyba: ply 25 Ne2 75cp [equal_to_losing]…“.
+- Insight Cards: `global_accuracy` label „Accuracy (Lichess-style)“ (legacy „Accuracy (legacy linear)“).
+- Bridge/extension 0.8.0: `_card_from_compact` nese `quality_share`; background ho merguje; `card.js` dělá primární dlaždici **kvalita tahů** `(best+good)/total` (70,8 %), přesnost přesouvá do meta řádku s tooltipem podle `acc_method` (Lichess-style vs staré lineární skóre); toast/popup řádek: `ACPL · kvalita · přesnost`; `card.css` `.lcb-acc`.
+- Testy: `tests/test_accuracy.py` (formule, clamp, mz vektor 87.5 vs legacy 94.5, monotonicita, fáze, legacy cache refresh), aktualizované `test_eval_metrics`, `test_single_game_contract`, `test_structured_report`, `test_bridge`, `test_extension_background`, `test_compact_tool`; **911 passed / 18 deselected**; ruff/mypy PASS (87 souborů)/docs/bridge-version/node PASS.
+
 ## [GAMBIT-COMEBACK] - 2026-12-25
 
 Handoff v3 audit (D60-D63): aditivní opravy v rámci compact 3.0 – gambit repertoire KB, comeback_turning_points, board_phase threshold a deep-only pv_played probe. Zamítnuté breaking části v3.1 se neimplementují.

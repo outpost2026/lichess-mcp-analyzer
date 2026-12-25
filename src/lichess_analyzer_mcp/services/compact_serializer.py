@@ -755,8 +755,8 @@ def to_compact_v2(
         "moves_analyzed": moves_analyzed,
         "phases": {phase: _phase(stats, phase) for phase in _PHASES},
     }
-    # P1: `acc` je interní skóre; metoda musí být viditelná, aby ho LLM
-    # nevydával za Lichess accuracy.
+    # D64: calibrated Lichess win-percentage accuracy; the method must stay
+    # visible in the payload so legacy internal_cp_linear rows are not mixed up.
     acc_method = analysis.get("accuracy_method")
     if isinstance(acc_method, str) and acc_method:
         summary["acc_method"] = acc_method
@@ -1004,7 +1004,7 @@ _REQUIRED_PIPELINE = {"analysis", "coaching", "llm_requested"}
 _PIPELINE_ANALYSIS = ("complete", "partial", "failed")
 _PIPELINE_COACHING = ("llm", "deterministic_fallback", "data_only", "failed")
 _PHASE_METHODS = ("ply_segment", "material", "mixed")
-_ACCURACY_METHODS = ("internal_cp_linear",)
+_ACCURACY_METHODS = ("internal_cp_linear", "lichess_winprob_exp")
 
 
 _COMEBACK_KEYS = {

@@ -112,13 +112,14 @@
           ],
           "minimum": 0,
           "maximum": 100,
-          "description": "Internal accuracy score 0-100 (see acc_method). Null when no move was measured."
+          "description": "Calibrated accuracy 0-100 (D64). New rows: lichess_winprob_exp (Lichess Win% logistic + exponential accuracy, volatility-weighted mean + harmonic mean); legacy internal_cp_linear rows remain readable. Null when no move was measured."
         },
         "acc_method": {
           "enum": [
-            "internal_cp_linear"
+            "internal_cp_linear",
+            "lichess_winprob_exp"
           ],
-          "description": "P1: how acc was computed. internal_cp_linear = mean(max(0, 100 - 0.15*cp_loss)); NOT Lichess accuracy."
+          "description": "D64: how acc was computed. lichess_winprob_exp = calibrated Lichess Win% (logistic 0.00368208, cp clamp +/-1000) + exp accuracy formula + (volatility-weighted mean + harmonic mean)/2. internal_cp_linear = legacy mean(max(0, 100 - 0.15*cp_loss)), limited comparability."
         },
         "acc_warning": {
           "enum": [
@@ -165,7 +166,7 @@
           "type": "number",
           "minimum": 0,
           "maximum": 100,
-          "description": "3.0 additive (ISSUE-3): internal_cp_linear accuracy over capped cp losses; omitted when no move could be capped."
+          "description": "3.0 additive (ISSUE-3, D64): calibrated Lichess win-probability accuracy over capped before/after evals (same formula as acc); omitted when no move could be measured."
         },
         "phases_capped": {
           "type": "object",

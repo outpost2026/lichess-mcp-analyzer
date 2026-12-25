@@ -12,6 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BACKGROUND = (ROOT / "extension" / "background.js").read_text(encoding="utf-8")
+CARD = (ROOT / "extension" / "card.js").read_text(encoding="utf-8")
 REPORT = (ROOT / "extension" / "report.js").read_text(encoding="utf-8")
 REPORT_HTML = (ROOT / "extension" / "report.html").read_text(encoding="utf-8")
 
@@ -64,6 +65,20 @@ def test_deep_recommendation_handler_and_history_toggle_are_wired():
     # The hint never changes the user's selected depth automatically.
     load_body = _function_body(REPORT, "loadDeepRecommendation")[1]
     assert "narrative-depth" not in load_body
+
+
+def test_card_demotes_linear_accuracy_and_shows_quality_share():
+    assert "quality_share: only ? only.quality_share" in BACKGROUND
+    assert "acc_method" in BACKGROUND
+    assert "function accuracyTitle(card)" in CARD
+    assert "lichess_winprob_exp" in CARD
+    assert '"kvalita tahů"' in CARD
+    assert "Podíl nejlepších a dobrých tahů" in CARD
+    assert "Staré interní lineární skóre" in CARD
+    # The third top tile prefers quality_share; accuracy moves to the meta row.
+    assert "primaryMetric = qualityTile" in CARD
+    assert 'accNote.className = "lcb-acc"' in CARD
+    assert "kvalita ${num(qShare * 100, 1)} %" in CARD
 
 
 def test_all_message_handlers_receive_message_in_background():

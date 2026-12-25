@@ -580,6 +580,28 @@ def test_card_mate_flags_and_provenance():
     assert card["acpl_clean_moves"] == 19
 
 
+def test_card_exposes_quality_share_and_calibrated_accuracy_method():
+    block = _block("abcd1234", "white", False)
+    block["compact"]["summary"]["acc"] = 87.5
+    block["compact"]["summary"]["acc_method"] = "lichess_winprob_exp"
+    block["compact"]["quality"] = {
+        "player": {
+            "total": 24,
+            "best": 14,
+            "good": 3,
+            "inaccuracy": 6,
+            "mistake": 1,
+            "blunder": 0,
+            "quality_share": 0.7083,
+        }
+    }
+    card = _card_from_compact(block["compact"], block["detailed"])
+    assert card["accuracy"] == 87.5
+    assert card["acc_method"] == "lichess_winprob_exp"
+    assert card["quality_share"] == 0.7083
+    assert card["flags"]["total"] == 2  # unchanged fixture flags
+
+
 def test_card_clean_phases_remove_mate_outlier():
     block = _block("abcd1234", "black", False)
     block["compact"]["summary"]["acpl"] = 500.0

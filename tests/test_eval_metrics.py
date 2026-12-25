@@ -51,9 +51,10 @@ def test_capped_metrics_overall_and_phases_skip_unanalyzed():
         },
     ]
     got = capped_metrics(moves)
-    # capped losses: 10 and 150 -> ACPL 80.0; accuracy mean(98.5, 77.5)=88.0
+    # capped losses: 10 and 150 -> ACPL 80.0; accuracy_capped is calibrated
+    # Lichess-style accuracy (D64), not the old linear cp-loss average.
     assert got["acpl_capped"] == 80.0
-    assert got["accuracy_capped"] == 88.0
+    assert got["accuracy_capped"] == 95.0
     assert got["phases_capped"] == {"opening": 10.0, "middlegame": 150.0, "endgame": None}
     assert capped_metrics([{"classification": "unanalyzed", "analyzed": False}]) == {}
 

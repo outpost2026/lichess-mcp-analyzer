@@ -107,6 +107,7 @@ async function recordGame(file, cards, side) {
     result: results.length === 1 ? results[0] : existing?.result || null,
     acpl: only ? only.acpl : existing?.acpl ?? null,
     accuracy: only ? only.accuracy : existing?.accuracy ?? null,
+    quality_share: only ? only.quality_share : existing?.quality_share ?? null,
     warning: only ? only.warning || null : existing?.warning || null,
     opening: entries[0][1].opening || existing?.opening || null,
     tc: entries[0][1].tc || existing?.tc || null,

@@ -17,9 +17,9 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from lichess_analyzer_mcp.models.game import PHASE_METHOD_DEFAULT, PHASES, effective_phase_of
+from lichess_analyzer_mcp.services.accuracy import accuracy_from_eval_pairs
 
 CAP_CP = 1000.0
-_ACC_CP_FACTOR = 0.15
 
 
 def _num(value: Any) -> float | None:
@@ -66,18 +66,33 @@ def move_phase(move: Mapping[str, Any]) -> str:
     return phase if phase in PHASES else ""
 
 
-def _aggregate(losses: list[float]) -> tuple[float, float] | None:
+def _aggregate(losses: list[float]) -> float | None:
     if not losses:
         return None
-    acpl = sum(losses) / len(losses)
-    accuracy = sum(max(0.0, 100.0 - _ACC_CP_FACTOR * loss) for loss in losses) / len(losses)
-    return round(acpl, 1), round(accuracy, 1)
+    return round(sum(losses) / len(losses), 1)
+
+
+def _move_eval_pair(move: Mapping[str, Any]) -> tuple[float | None, float | None]:
+    before = _num(move.get("eval_before"))
+    if before is None:
+        before = _num(move.get("eval_before_mover_cp"))
+    if before is None:
+        before = _num(move.get("best_eval"))
+    after = _num(move.get("eval_after"))
+    if after is None:
+        after = _num(move.get("eval_after_mover_cp"))
+    return before, after
 
 
 def capped_metrics(moves: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
-    """Return additive `{acpl_capped, accuracy_capped, phases_capped}` if measured."""
+    """Return additive `{acpl_capped, accuracy_capped, phases_capped}` if measured.
+
+    `acpl_capped` uses capped cp losses; `accuracy_capped` uses the calibrated
+    Lichess win-percentage formula (D64) over capped before/after evals.
+    """
     all_losses: list[float] = []
     phase_losses: dict[str, list[float]] = {phase: [] for phase in PHASES}
+    eval_pairs: list[tuple[float | None, float | None]] = []
     for move in moves or ():
         if not isinstance(move, Mapping):
             continue
@@ -90,18 +105,21 @@ def capped_metrics(moves: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
         phase = move_phase(move)
         if phase:
             phase_losses[phase].append(loss)
+        eval_pairs.append(_move_eval_pair(move))
     overall = _aggregate(all_losses)
     if overall is None:
         return {}
+    accuracy_capped = accuracy_from_eval_pairs(eval_pairs)
     out: dict[str, Any] = {
-        "acpl_capped": overall[0],
-        "accuracy_capped": overall[1],
+        "acpl_capped": overall,
     }
+    if accuracy_capped is not None:
+        out["accuracy_capped"] = accuracy_capped
     if any(phase_losses.values()):
         phases_out: dict[str, float | None] = {}
         for phase in PHASES:
             phase_agg = _aggregate(phase_losses[phase])
-            phases_out[phase] = phase_agg[0] if phase_agg is not None else None
+            phases_out[phase] = phase_agg
         out["phases_capped"] = phases_out
     return out
 

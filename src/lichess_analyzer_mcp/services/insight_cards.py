@@ -133,10 +133,16 @@ def build_insight_cards(
     flag_n = len(flags)
     cards: list[dict[str, Any]] = []
 
+    acc_method = summary.get("acc_method")
+    acc_label = (
+        "Accuracy (Lichess-style)"
+        if acc_method == "lichess_winprob_exp"
+        else "Accuracy (legacy linear)"
+    )
     # Global cards: honest denominator or none. Direction stays "info" - a
     # single game has no cohort baseline, so a grade would be fabricated (D42).
     for card_id, label, value in (
-        ("global_accuracy", "Accuracy", _as_number(summary.get("acc"))),
+        ("global_accuracy", acc_label, _as_number(summary.get("acc"))),
         ("global_acpl", "Average centipawn loss", game_acpl),
     ):
         sufficient = moves_n is not None and moves_n >= MIN_MOVES

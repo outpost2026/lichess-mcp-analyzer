@@ -3,6 +3,11 @@ import re
 from typing import Optional
 
 from lichess_analyzer_mcp.models.analysis import BlunderFactSheet
+from lichess_analyzer_mcp.services.accuracy import (
+    ACCURACY_METHOD_INTERNAL_LINEAR,
+    ACCURACY_METHOD_WINPROB,
+    accuracy_from_moves,
+)
 
 # P0-3 (D1): ktera faze je autoritativni pro detektory.
 # "ply_segment" = historicky stav (phase = segment podle ply, vychozi);
@@ -42,9 +47,9 @@ def normalize_termination(raw: object) -> str:
     return slug or ""
 
 
-# P1: `accuracy` je interní lineární skóre, ne kalibrovaná "Lichess accuracy".
-# Metoda je součástí payloadu, aby report nikdy netvrdil standardní metriku.
-ACCURACY_METHOD_INTERNAL = "internal_cp_linear"
+# Legacy linear score id kept readable for old payloads/caches. New analyses
+# publish calibrated Lichess win-percentage accuracy (`lichess_winprob_exp`).
+ACCURACY_METHOD_INTERNAL = ACCURACY_METHOD_INTERNAL_LINEAR
 
 
 @dataclass
@@ -193,7 +198,8 @@ def phase_stats_by(moves: list[MoveAnalysis], phase_of) -> dict:
         if not phase_moves:
             continue
         acpl = sum(m.centipawn_loss for m in phase_moves) / len(phase_moves)
-        acc = sum(max(0, 100 - m.centipawn_loss * 0.15) for m in phase_moves) / len(phase_moves)
+        accuracy = accuracy_from_moves(phase_moves)
+        acc = accuracy if accuracy is not None else 0.0
         flagged = sum(1 for m in phase_moves if m.classification in FLAGGED_CLASSES)
         stats[phase] = {
             "acpl": round(acpl, 1),
@@ -212,8 +218,9 @@ class GameAnalysis:
     moves: list[MoveAnalysis] = field(default_factory=list)
     total_acpl: float = 0.0
     accuracy: float = 0.0
-    # P1: `accuracy` je alias `internal_accuracy_score`; metoda je explicitní.
-    accuracy_method: str = ACCURACY_METHOD_INTERNAL
+    # alias `accuracy`; method is explicit so an old linear row cannot pretend
+    # to be the calibrated win-probability accuracy.
+    accuracy_method: str = ACCURACY_METHOD_WINPROB
     internal_accuracy_score: float = 0.0
     blunders: list[MoveAnalysis] = field(default_factory=list)
     mistakes: list[MoveAnalysis] = field(default_factory=list)
@@ -301,9 +308,8 @@ class GameAnalysis:
                 ),
                 2800,
             )
+        self.accuracy_method = ACCURACY_METHOD_WINPROB
         self.internal_accuracy_score = self._compute_accuracy()
-        # `accuracy` zůstává jako kompatibilní alias (1.2 kontrakt); nový
-        # payload publikuje i metodu, aby skóre nešlo zaměnit za Lichess %.
         self.accuracy = self.internal_accuracy_score
         # P1: phase_stats je autoritativní řez (effective_phase), takže souhrn
         # a detektory mluví o stejné fázi. Oba alternativní řezy se publikují
@@ -313,17 +319,14 @@ class GameAnalysis:
         self.chess_phase_stats = self._compute_chess_phase_stats()
 
     def _compute_accuracy(self) -> float:
-        """Interní lineární skóre: `mean(max(0, 100 - 0.15 * cp_loss))`.
+        """Calibrated accuracy: Lichess win-percentage formula (0-100).
 
-        Není to kalibrovaná pravděpodobnost ani Lichess accuracy; je to
-        deterministický souhrn cp_loss pro srovnání her mezi sebou. Metoda se
-        publikuje jako `accuracy_method = internal_cp_linear`.
+        Deterministic from measured eval_before/eval_after pairs; replaces the
+        legacy `internal_cp_linear` score (kept only for diagnostics), see
+        services/accuracy.py and decision D64.
         """
-        measured = [m for m in self.moves if m.analyzed]
-        if not measured:
-            return 0.0
-        total = sum(max(0, 100 - m.centipawn_loss * 0.15) for m in measured)
-        return round(max(0, min(100, total / len(measured))), 1)
+        value = accuracy_from_moves(self.moves)
+        return float(value) if value is not None else 0.0
 
     def _compute_phase_stats(self) -> dict:
         """Souhrn podle `effective_phase` — stejná fáze, jakou vidí detektory."""
@@ -369,6 +372,15 @@ class GameAnalysis:
             deadline_hit=d.get("deadline_hit", False),
             mode=d.get("mode", "fast"),
         )
+        if analysis.accuracy_method != ACCURACY_METHOD_WINPROB:
+            # Old cache row carried the uncalibrated linear score. Recompute
+            # the calibrated metric from the cached move evals (no engine run);
+            # the original cache file stays untouched until a refresh.
+            refreshed = accuracy_from_moves(analysis.moves)
+            if refreshed is not None:
+                analysis.accuracy_method = ACCURACY_METHOD_WINPROB
+                analysis.accuracy = refreshed
+                analysis.internal_accuracy_score = refreshed
         # Legacy cache nemá alternativní řezy; dopočítají se z tahů (determinismus).
         # `phase_stats` z cache se nepřepisuje — starší payload mohl vzniknout
         # jinou fázovou metodou a jeho hodnota je součástí identity cache.

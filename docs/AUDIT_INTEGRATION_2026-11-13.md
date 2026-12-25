@@ -532,3 +532,20 @@ dokumentované pole pro `cp > 100`; `summary.phases` odlišný od
 | **D61** | Gambit Repertoire KB 1.0 (`config/gambit_repertoire.json`, `services/gambit_matcher.py`): přesná UCI prefix shoda na straně hráče + konzervativní ECO fallback do 6 půltahů. Matched `gambit_ply` je book: vyřadí se z aktivních flagů, ACPL/accuracy/quality/patterns a dostane `game.repertoire_match` (compact lean) / `repertoire_match` + `repertoire_book_moves` (detailed audit). LLM fact pack nese strategickou myšlenku, klíčová pole a past jako kontext. | Additivní v compact 3.0 (schema+validator); bez KB (PGN chybí) beze změny. `5yLwkQat`: 2. f4 inaccuracy pryč, opening ACPL 19.3 → 9.7, celkové ACPL 21.0, accuracy 96.8 %. |
 | **D62** | `comeback_turning_points` (aditivní compact 3.0 + detailed + narrative vector): jen když primární blunder (`classification=blunder`, wp_before >= 0.60, wp_after <= 0.40) otočí stav a výsledek (win/draw) odporuje post-blunder stavu (wp_after <= 0.40); top 1-2 kladné skoky hráčovy win probability po blunderu (vlastní tah nebo derived opponent error), práh >= 10 p.b. | `services/comeback.py`; `iSxFtWzS`: 36... Ng6 (+34.8 p.b., 62.5 → 97.3 %) a 34... Ne5 (+15.6, 45.7 → 61.3 %) po 25. Bxd6. Bez dalšího engine callu. |
 | **D63** | Deep-only `pv_played` probe: při `narrative_depth=deep` + LLM + recover (a v2) se pro mistake/blunder s `played_rank` mimo top-3 MultiPV udělá až 3 Stockfish sondy pozice po zahrání (8 s timeout, max 5 půltahů PV); výsledek je v paměti (`pv_played_basis=after_move_probe`), nepersistuje se do cache ani do compactu; bez sondy zůstává `rank_not_in_engine_lines`. | `services/pv_recovery.py::recover_missing_played_pv`, `deep_facts.pv_horizon(..., basis)`, vektor/renderer značí „zdroj: sonda pozice po tahu“. Compact beze změny. |
+
+## 16.8 Rozhodnutí D64 (2026-12-25) — kalibrovaná přesnost místo lineárního skóre
+
+Audit `mzIxzQ0q` (0-1, 7 chybových tahů, 1 decisive, middlegame ACPL 49,5) ukázal, že
+`internal_cp_linear` dával 94,5 % a byl přitom dominantní metrikou v kartě/Toastu.
+D64: publishovaná `accuracy`/`acc` je **`lichess_winprob_exp`** – Lichess Win%
+logistic `100/(1+exp(-0.00368208*clamp(cp,±1000)))`, per-move
+`103.1668100711649*exp(-0.04354415386753951*winDiff) - 3.166924740191411 + 1`
+(clamp 0–100), game `(volatility-weighted mean + harmonic mean)/2`
+(`services/accuracy.py`, `lila AccuracyPercent.scala` 2026-12-25). `mzIxzQ0q`: 94,5 → **87,5 %**;
+staré `internal_cp_linear` hodnoty jsou legacy (čitelné, ale mimo nové výstupy; `from_dict` je
+přepočítá z cached evalů bez engine callu). Protože i kalibrovaná přesnost zůstává
+průměrem přes tahy a nesmí být jediným verdiktem: UI karta staví jako primární **kvalitu tahů**
+`(best+good)/total` (zde 70,8 %) a přesnost dává do meta řádku s tooltipem metody;
+deterministický report přidá „Kvalitní tahy hráče“ a při `decisive` flagu bez cp-blunderu
+nehlásí „Žádný blunder“/„Bez blunderů“ jako strengths, ale uvede rozhodující chybu.
+Bridge/extension 0.8.0.
