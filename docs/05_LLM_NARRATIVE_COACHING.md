@@ -21,6 +21,7 @@ Historický audit z 2026-12-21 (E01–E16, měření tří her, rešerše a star
 - **Výchozí narace:** krátký `compact` (jeden LLM call, limit 1 600 znaků, soft 1 480), `temperature=0.0`, `max_tokens=5000`.
 - **Výchozí prompt:** produkční `base-v2` (`services/narrative_v2.py`). Prompt `gold-v3` (`services/narrative_gold.py`, facts v0.2) je experimentální kandidát; `gold-v1` a `gold-v2` zůstávají verzované pro reprodukci.
 - **Validace:** `validate_narrative_format` + `validate_specificity` + `validate_outcome_claim`; tvrdá porušení blokuje bridge, soft porušení (`too_long`, `ungrounded_number:*`, `generic:*`) propouští s warningem. Claim-level audit `services/narrative_claims.py` je samostatná deterministická vrstva.
+- **Fáze:** kanonický `phase_method` / `summary.phases` / detektory zůstávají `ply_segment` (cache a ACPL beze změny). Druhý čitelný pohled je `flags[].board_phase` (materiál + dámy + prvních 10 tahů) a v detailed `analysis.board_phase_stats`; report upozorní, když se `board_phase` liší od řezu `ply_segment`.
 - **Bezpečnost:** klíče providerů nejsou v prohlížeči, promptech, reportech ani logech. Extension posílá klíč jednou lokálnímu bridge; bridge jej ukládá do lokálního ignored souboru v `data/` (práva 0600, API jej nikdy nevrací) a subprocessu je předává jen přes env. Klíče v `.env` jsou čteny pouze v Python procesu a mají přednost.
 
 ---

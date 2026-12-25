@@ -401,6 +401,25 @@ def build_narrative_vector_v2(
             status="derived",
         )
         cls_raw = m.get("classification")
+        board_phase_raw = m.get("board_phase")
+        if isinstance(board_phase_raw, str) and board_phase_raw in PHASE_CS:
+            _add(
+                facts,
+                entity,
+                "board_phase",
+                board_phase_raw,
+                kind="turning_point",
+                source=f"flagged_moves[ply={ply}].board_phase",
+            )
+            _add(
+                facts,
+                entity,
+                "board_phase_label",
+                PHASE_CS[board_phase_raw],
+                kind="turning_point",
+                source="derived:PHASE_CS(flagged_moves.board_phase)",
+                status="derived",
+            )
         if cls_raw in CLASS_CS:
             _add(
                 facts,
@@ -1047,7 +1066,12 @@ def render_fact_pack_v2(vector: Mapping[str, Any]) -> str:
         after = item.get("win_prob_after_pct")
         if before is not None and after is not None:
             parts.append(f"šance na výhru {before} % → {after} %")
-        parts.append(str(item.get("phase_label", "?")))
+        phase_label = str(item.get("phase_label", "?"))
+        board_phase_label = item.get("board_phase_label")
+        if board_phase_label and board_phase_label != phase_label:
+            parts.append(f"{board_phase_label} (deska; řez {phase_label})")
+        else:
+            parts.append(str(board_phase_label or phase_label))
         if item.get("classification_label"):
             parts.append(str(item["classification_label"]))
         if item.get("best_move_san"):

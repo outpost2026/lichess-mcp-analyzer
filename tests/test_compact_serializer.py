@@ -414,7 +414,7 @@ def _downgrade_3_0_to_2_9(payload: dict) -> dict:
             flag.setdefault("rank", None)
             flag.setdefault("mate_after", None)
             # 3.0 additive ISSUE-6/ISSUE-3 fields are not in frozen 2.x schemas.
-            for key in ("prev_move", "time_spent_s", "clock_remaining_s", "wp_loss"):
+            for key in ("prev_move", "time_spent_s", "clock_remaining_s", "wp_loss", "board_phase"):
                 flag.pop(key, None)
     return probe
 

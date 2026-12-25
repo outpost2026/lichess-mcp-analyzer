@@ -105,6 +105,16 @@ def test_structured_report_trims_trailing_dots_from_result_and_opening():
     assert ".." not in report
 
 
+def test_structured_report_warns_when_board_phase_differs_from_slice_phase():
+    flag = _flag(phase="endgame")
+    flag["board_phase"] = "middlegame"
+    report, _ = generate_structured_report(_data(flags=[flag]))
+    assert (
+        "- Pozn.: fázové ACPL/flagged používají ply_segment; desková fáze se liší "
+        "u 1 z 1 flagů (flags[].board_phase)." in report
+    )
+
+
 def test_structured_report_renders_capped_acpl_only_when_it_differs():
     report, _ = generate_structured_report(_data(acpl_capped=33.6, accuracy_capped=95.0))
     assert "ACPL s capem ±1000: 33.6; accuracy 95.0 %; raw ACPL 437.3." in report

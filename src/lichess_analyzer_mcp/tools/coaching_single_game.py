@@ -66,6 +66,7 @@ from lichess_analyzer_mcp.services.narrative_vector import (
 )
 from lichess_analyzer_mcp.services.move_quality import build_move_quality
 from lichess_analyzer_mcp.services.eval_metrics import capped_metrics, win_prob_loss
+from lichess_analyzer_mcp.services.board_facts import board_phase
 from lichess_analyzer_mcp.services.logger import get_logger
 from lichess_analyzer_mcp.services.pipeline_status import pipeline_block
 from lichess_analyzer_mcp.services.pattern_detector import (
@@ -228,6 +229,7 @@ def _flagged_moves(
                     str(m.get("phase_method") or PHASE_METHOD_DEFAULT),
                     str(m.get("chess_phase") or ""),
                 ),
+                **({"board_phase": _board_phase_of_move(m)} if _board_phase_of_move(m) else {}),
                 # LLM needs the position to narrate the move; the FEN is
                 # already measured in the cache, so this costs no engine call.
                 "fen_before": m.get("fen") or "",
@@ -414,6 +416,18 @@ def _unclassified_items(flagged: list[dict]) -> list[dict]:
         for item in flagged
         if item.get("pattern_status") == PATTERN_STATUS_UNCLASSIFIED
     ]
+
+
+def _board_phase_of_move(move: dict) -> str:
+    """ISSUE-2 second view: readable board phase, never replaces phase_method."""
+    raw = move.get("board_phase")
+    if isinstance(raw, str) and raw in ("opening", "middlegame", "endgame"):
+        return raw
+    fen = move.get("fen") or move.get("fen_before") or ""
+    ply = move.get("ply")
+    if not fen or not isinstance(ply, int) or isinstance(ply, bool):
+        return ""
+    return board_phase(str(fen), ply=ply)
 
 
 def _phase_summary(analysis: GameAnalysis) -> dict:
@@ -1157,6 +1171,30 @@ async def build_response(
     if quality is not None:
         analysis_block["quality"] = quality
     analysis_block.update(capped)
+    board_phase_stats: dict[str, dict] = {}
+    for phase_name in ("opening", "middlegame", "endgame"):
+        phase_moves = [
+            m for m in moves if m.get("analyzed", True) and _board_phase_of_move(m) == phase_name
+        ]
+        measured = [m for m in phase_moves if isinstance(m.get("centipawn_loss"), (int, float))]
+        if not measured:
+            continue
+        acpl_capped_phase = sum(float(m["centipawn_loss"]) for m in measured) / len(measured)
+        accuracy_phase = sum(
+            max(0.0, 100.0 - 0.15 * float(m["centipawn_loss"])) for m in measured
+        ) / len(measured)
+        board_phase_stats[phase_name] = {
+            "acpl": round(acpl_capped_phase, 1),
+            "accuracy": round(accuracy_phase, 1),
+            "move_count": len(phase_moves),
+            "errors": sum(
+                1
+                for m in phase_moves
+                if m.get("classification") in ("blunder", "mistake", "inaccuracy")
+            ),
+        }
+    if board_phase_stats:
+        analysis_block["board_phase_stats"] = board_phase_stats
 
     cache = {
         "hit": cache_hit,

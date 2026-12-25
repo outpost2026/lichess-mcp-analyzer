@@ -475,6 +475,15 @@
             "minimum": 0,
             "maximum": 1,
             "description": "3.0 additive (ISSUE-3): player-POV win-probability loss max(0, win_prob_before - win_prob_after) as a 0-1 probability; omitted when win_prob was not measured. Unlike raw cp_loss it is not dominated by mate sentinels."
+          },
+          "board_phase": {
+            "type": "string",
+            "enum": [
+              "opening",
+              "middlegame",
+              "endgame"
+            ],
+            "description": "3.0 additive (ISSUE-2 second view): readable board phase from material/queen state + ply (opening <= 20 plies; endgame when queens are gone or non-pawn material <= 6/24; middlegame otherwise). Does NOT replace phase_method / summary.phases (which stay ply_segment for detectors/ACPL); use this for narrative phase wording. Omitted for legacy payloads."
           }
         },
         "allOf": [

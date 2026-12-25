@@ -230,6 +230,10 @@
         "phases_capped": {
           "type": "object",
           "description": "Additive (ISSUE-3): capped ACPL per effective phase; keys opening/middlegame/endgame, number or null."
+        },
+        "board_phase_stats": {
+          "type": "object",
+          "description": "Additive (ISSUE-2): second-view ACPL/accuracy/move_count/errors grouped by board_phase; does not change phase_stats/chess_phase_stats."
         }
       }
     },
@@ -304,6 +308,11 @@
           "win_prob_before": { "type": ["number", "null"] },
           "win_prob_after": { "type": ["number", "null"] },
           "phase": { "type": "string" },
+          "board_phase": {
+            "type": "string",
+            "enum": ["opening", "middlegame", "endgame"],
+            "description": "ISSUE-2 additive second view: readable board phase; does not replace phase/phase_method."
+          },
           "wp_loss": {
             "type": "number",
             "minimum": 0,

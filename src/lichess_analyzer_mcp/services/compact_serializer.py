@@ -308,6 +308,9 @@ def _flag(
     if isinstance(wp_loss, (int, float)) and not isinstance(wp_loss, bool):
         if 0.0 <= float(wp_loss) <= 1.0:
             out["wp_loss"] = round(float(wp_loss), 4)
+    board_phase_value = flag.get("board_phase")
+    if board_phase_value in ("opening", "middlegame", "endgame"):
+        out["board_phase"] = board_phase_value
     # FIX-016: null means "not measured", never zero and never a guess.
     # 3.0 R8: omit the key when not measured; 2.x keep mandatory null.
     if SCHEMA_V != "3.0" or rank is not None:
@@ -1180,6 +1183,7 @@ def validate_compact(data: dict) -> None:
                 "time_spent_s",
                 "clock_remaining_s",
                 "wp_loss",
+                "board_phase",
             },
             path,
         )
@@ -1228,6 +1232,8 @@ def validate_compact(data: dict) -> None:
                 or not 0 <= float(wp_loss_value) <= 1
             ):
                 _fail(f"{path}.wp_loss", "must be a number in [0, 1]")
+        if "board_phase" in flag and flag["board_phase"] not in _PHASES:
+            _fail(f"{path}.board_phase", f"must be one of {_PHASES}")
         if "alts" in flag:
             alts = flag["alts"]
             if not isinstance(alts, list) or len(alts) != 1:

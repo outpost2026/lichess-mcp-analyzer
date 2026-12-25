@@ -370,6 +370,18 @@ def generate_structured_report(data: dict, *, input_chars: int = 0) -> tuple[str
         lines.append(f"- Fázově nejslabší: {phase_line}")
     elif clean:
         lines.append("- Žádná slabá fáze — všechny fáze bez chyb.")
+    phase_mismatch = [
+        f
+        for f in flags
+        if isinstance(f.get("board_phase"), str)
+        and f.get("board_phase")
+        and f.get("board_phase") != f.get("phase")
+    ]
+    if phase_mismatch:
+        lines.append(
+            f"- Pozn.: fázové ACPL/flagged používají ply_segment; desková fáze se liší "
+            f"u {len(phase_mismatch)} z {len(flags)} flagů (flags[].board_phase)."
+        )
 
     lines += ["", "## Training Recommendations (deterministické)"]
     training: list[str] = []

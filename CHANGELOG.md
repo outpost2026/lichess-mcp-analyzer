@@ -8,6 +8,28 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [BOARD-PHASE] - 2026-12-25
+
+ISSUE-2: druhý čitelný pohled na fázi (deska/materiál) bez přepočtu kanonických detektorů a ACPL.
+
+- `board_facts.board_phase(fen, ply)`: `endgame` když zmizely obě dámy nebo je non-pawn
+  materiál <= 6/24 (~15 standardních bodů); `opening` pro prvních 10 tahů (ply <= 20), pokud
+  už není endgame; jinak `middlegame`. Kanonický `chess_phase`/`phase_method` (`ply_segment`)
+  zůstávají beze změny, cache zůstává platná.
+- `coaching_single_game._board_phase_of_move` + `_flagged_moves`: `board_phase` u flagů
+  (detailed `flagged_moves[].board_phase` i `compact.flags[].board_phase`); detailed
+  `analysis.board_phase_stats` (ACPL/accuracy/move_count/errors podle deskové fáze);
+  schema/validator + legacy downgrade.
+- Deterministický report: poznámka `Pozn.: fázové ACPL/flagged používají ply_segment;
+  desková fáze se liší u X z Y flagů (flags[].board_phase).`, když nastane rozdíl.
+- V2 fact pack: `turning.<ply>.board_phase/board_phase_label` a render fáze podle desky
+  (s poznámkou `(deska; řez …)` při rozdílu); `NARRATIVE_FACT_PACK_VERSION` 2.8 → 2.9.
+- Testy: `tests/test_board_phase.py` (+2) + structured report test (+1) -> **835 passed /
+  18 deselected**; live cache re-run `3E7f9UcC` ply 52/56/58 `endgame`→`middlegame`
+  (board stats opening 10 / middlegame 19) a `x7MknHBz` ply 60/62 `endgame`→`middlegame`
+  (board stats opening 10 / middlegame 23 / endgame 9 místo starých 29/4/9).
+- Docs: `COMPACT_JSON_FOR_LLM.md`, `05_LLM_NARRATIVE_COACHING.md`.
+
 ## [MATE-METRICS] - 2026-12-25
 
 ISSUE-3: dvě pravdy vedle sebe — kanonický `cp_loss` zůstává pro detektory, přibývá mate-aware ACPL a `wp_loss`.
