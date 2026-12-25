@@ -133,6 +133,46 @@ def test_highlights_are_balanced_and_deduplicated():
         assert all(c["n"] is not None and c["n"] >= 1 for c in side)
 
 
+def test_quality_card_uses_compact_quality_profile():
+    payload = _compact()
+    payload["quality"] = {
+        "player": {
+            "total": 10,
+            "best": 6,
+            "good": 2,
+            "inaccuracy": 1,
+            "mistake": 1,
+            "blunder": 0,
+            "quality_share": 0.8,
+            "source": "analysis.moves[].classification",
+        }
+    }
+    insights = build_insight_cards(payload, moves_analyzed=37)
+    card = next(c for c in insights["cards"] if c["id"] == "move_quality")
+    assert card["value"] == 80.0
+    assert card["unit"] == "%"
+    assert card["n"] == 10
+    assert card["n_basis"] == "measured moves (classification)"
+    assert card["sufficient"] is True
+    assert card["direction"] == "info"
+    assert card["note"] == "6 best, 2 good"
+    assert card["example"]["ply"] is None
+    payload["quality"]["player"].update(
+        {
+            "total": 2,
+            "best": 1,
+            "good": 1,
+            "inaccuracy": 0,
+            "mistake": 0,
+            "blunder": 0,
+            "quality_share": 1.0,
+        }
+    )
+    insights_small = build_insight_cards(payload, moves_analyzed=2)
+    small = next(c for c in insights_small["cards"] if c["id"] == "move_quality")
+    assert small["sufficient"] is False
+
+
 def test_low_n_is_not_graded():
     payload = _compact()
     payload["flags"] = payload["flags"][:2]

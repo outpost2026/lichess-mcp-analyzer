@@ -62,9 +62,9 @@ from lichess_analyzer_mcp.services.narrative_pipeline import (
 )
 from lichess_analyzer_mcp.services.narrative_vector import (
     build_narrative_vector_v2,
-    build_positive_profile,
     render_fact_pack_v2,
 )
+from lichess_analyzer_mcp.services.move_quality import build_move_quality
 from lichess_analyzer_mcp.services.logger import get_logger
 from lichess_analyzer_mcp.services.pipeline_status import pipeline_block
 from lichess_analyzer_mcp.services.pattern_detector import (
@@ -686,6 +686,13 @@ async def build_response(
     game_info = analysis.get("game", {})
     phase_stats = _phase_summary(analysis_obj)
 
+    # ISSUE-4: one canonical deterministic quality profile for both sides.
+    # Player counts use engine classifications already in analysis.moves;
+    # opponent buckets are derived from N2 opponent_moves without new engine calls.
+    raw_opponent_moves = getattr(analysis_obj, "opponent_moves", None)
+    opponent_moves = raw_opponent_moves if isinstance(raw_opponent_moves, list) else []
+    quality = build_move_quality(analysis.get("moves", []), opponent_moves)
+
     clock_data = analysis.get("clock_data")
     if not isinstance(clock_data, dict) or clock_data.get("status") != "ok":
         # A cached analysis has no PGN comments; fall back to the clock-aware
@@ -810,7 +817,6 @@ async def build_response(
         }
         # v2 (docs/AUDIT_NARRATIVE_V2.md): grounded move references + if-then habit.
         # `flagged` holds the player's moves only; opponent errors need a follow-up.
-        opponent_moves = getattr(analysis_obj, "opponent_moves", None)
         narrative_vector = build_narrative_vector_v2(
             {
                 "result": game_info.get("result", "?"),
@@ -832,10 +838,10 @@ async def build_response(
                 "clock_note": clock_text if clock_text != "clock_data_unavailable" else "",
                 "piece_reads": piece_signal,
                 "pattern_coverage": pattern_coverage,
-                "positive_profile": build_positive_profile(analysis.get("moves", [])),
+                **({"quality": quality} if quality else {}),
             },
             flagged,
-            opponent_moves if isinstance(opponent_moves, list) else (),
+            opponent_moves,
             include_pv=fact_variant == "rich",
         )
         v2_pack = render_fact_pack_v2(narrative_vector)
@@ -870,6 +876,7 @@ async def build_response(
         "accuracy_warning": _accuracy_warning(flagged) or "none",
         "phase_stats": phase_stats,
         "flags": flagged,
+        "quality": quality,
         "clock_text": "" if clock_text == "clock_data_unavailable" else clock_text,
     }
 
@@ -1099,6 +1106,8 @@ async def build_response(
         # ordinal detector weight as a probability.
         "confidence_dimensions": dimensions_block(len(patterns)),
     }
+    if quality is not None:
+        analysis_block["quality"] = quality
 
     cache = {
         "hit": cache_hit,

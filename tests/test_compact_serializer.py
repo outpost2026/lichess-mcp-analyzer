@@ -271,6 +271,54 @@ def test_output_validates_against_manual_validator():
     validate_compact(_compact())
 
 
+def test_quality_block_mirrors_detailed_and_validates():
+    jsonschema = pytest.importorskip("jsonschema")
+    schema = json.load(
+        open(os.path.join(ROOT, "schemas/single_game_v2_compact_3.0.json"), encoding="utf-8")
+    )
+    quality = {
+        "player": {
+            "total": 10,
+            "best": 6,
+            "good": 2,
+            "inaccuracy": 1,
+            "mistake": 1,
+            "blunder": 0,
+            "quality_share": 0.8,
+            "source": "analysis.moves[].classification",
+        },
+        "opponent": {
+            "total": 8,
+            "good": 6,
+            "inaccuracy": 1,
+            "mistake": 1,
+            "blunder": 0,
+            "quality_share": 0.75,
+            "source": "derived_adjacent_player_evals",
+        },
+    }
+    full = json.loads(json.dumps(FULL))
+    full["analysis"]["quality"] = quality
+    out = to_compact_v2(full, game_meta=GAME_META)
+    validate_compact(out)
+    jsonschema.validate(out, schema)
+    assert out["quality"] == quality
+    bad = json.loads(json.dumps(out))
+    bad["quality"]["player"]["quality_share"] = 0.1
+    with pytest.raises(ValueError):
+        validate_compact(bad)
+    bad_shape = json.loads(json.dumps(out))
+    bad_shape["quality"]["player"].pop("best")
+    with pytest.raises(ValueError):
+        validate_compact(bad_shape)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(bad_shape, schema)
+    # Legacy 2.9 has no quality key; the downgrade helper strips it.
+    legacy = _downgrade_3_0_to_2_9(out)
+    assert "quality" not in legacy
+    validate_compact(legacy)
+
+
 def test_output_validates_against_json_schema_file():
     jsonschema = pytest.importorskip("jsonschema")
     schema = json.load(
@@ -299,6 +347,7 @@ def test_validator_3_0_requires_pattern_short_fields_like_schema():
 def _downgrade_3_0_to_2_9(payload: dict) -> dict:
     probe = copy.deepcopy(payload)
     probe["v"] = "2.9"
+    probe.pop("quality", None)  # 3.0 additive (ISSUE-4); 2.x schema has no quality
     probe["summary"].pop("moves_analyzed", None)
     for phase in ("opening", "middlegame", "endgame"):
         probe["summary"]["phases"][phase] = probe["summary"]["phases"][phase][:2]

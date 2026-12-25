@@ -11,7 +11,12 @@ Measured size on the 160 perspective rows from the 157-file corpus (2026-12-24,
 current 3.0 serializer replayed over the stored detailed payloads): average
 **3,534 chars**, median 3,274, p95 7,067, max 10,112; 41/160 rows exceed 4,500
 chars and 16/160 exceed 6,000. The detailed payload averages 16,111 chars
-(4.56x compact). The historical 1.2-4.5 kB figure is a target for the primary
+(4.56x compact). **3.0 additive `quality` (ISSUE-4, 2026-12-25):** the live outputs above gained
+~285 chars (3E7f9UcC compact 4,789 -> 5,093; x7MknHBz 5,698 -> 6,003). The
+3,534-char corpus replay excludes `quality` because the stored detailed payloads
+predate `analysis.quality`; treat it as the pre-quality baseline.
+
+The historical 1.2-4.5 kB figure is a target for the primary
 regression, not a runtime ceiling enforced by the serializer (the 2,750-char
 unit test only uses a small synthetic fixture). Size trimming continues as a
 separate follow-up; treat the published JSON as the source of truth.
@@ -44,6 +49,7 @@ artifact.
 | `summary.acc_warning` | `contains_mate_level_outlier` when at least one flag is mate-level (a missed mate or a forced mate after the move). The score itself is unchanged; never quote `acc` without this qualifier when it is present (D33) |
 | `summary.moves_analyzed` | 3.0: measured moves behind `summary.acpl`/`acc` (integer or null). Lets compact alone build N-aware insight cards |
 | `summary.phases` | 3.0: `[acpl, flagged_count, move_count]` for opening / middlegame / endgame, grouped by `effective_phase` — the same phase the detectors used (`phase_method`), not the raw ply segment (P1). 2.9 carried only `[acpl, flagged_count]` |
+| `quality` | 3.0 additive (ISSUE-4): deterministic move-quality profile, mirrored 1:1 in detailed `analysis.quality`. `player` = engine classifications from `analysis.moves[]` (`total`, `best`, `good`, `inaccuracy`, `mistake`, `blunder`, `quality_share`, `source=analysis.moves[].classification`; `unanalyzed` excluded). `opponent` = derived buckets from existing adjacent win-prob swings in `opponent_moves[]` (`total`, `good`, `inaccuracy`, `mistake`, `blunder`, `quality_share`, `source=derived_adjacent_player_evals`; no opponent engine call, `best` is not measured/claimed). `quality_share=(best+good)/total` (opponent: `good/total`), 0-1. Omitted for legacy/unmeasured payloads |
 | `flags[]` | one entry per blunder/mistake/inaccuracy, ordered by ply |
 | `flags[].ply` | half-move number (1 = White's 1st move) |
 | `flags[].move` / `best` | SAN played vs SAN the engine preferred |

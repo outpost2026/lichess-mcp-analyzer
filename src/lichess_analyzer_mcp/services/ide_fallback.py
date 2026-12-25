@@ -7,6 +7,7 @@ must always be labelled as deterministic — never as an LLM output (P0.3).
 
 import os
 import re
+from typing import Any
 
 
 def _strip_instructions(prompt: str) -> str:
@@ -182,6 +183,37 @@ def _fmt_acpl(value) -> str:
     return f"{float(value):.1f}"
 
 
+def _fmt_share_pct(share: Any) -> str:
+    if isinstance(share, bool) or not isinstance(share, (int, float)):
+        return "?"
+    return f"{float(share) * 100:.1f} %"
+
+
+def _quality_text(profile: dict, *, include_best: bool) -> str:
+    total = int(profile.get("total") or 0)
+    best = int(profile.get("best") or 0)
+    good = int(profile.get("good") or 0)
+    inaccuracy = int(profile.get("inaccuracy") or 0)
+    mistake = int(profile.get("mistake") or 0)
+    blunder = int(profile.get("blunder") or 0)
+    quality_count = (best + good) if include_best else good
+    classes = []
+    if include_best:
+        classes.append(f"nejlepších {best}")
+    classes.extend(
+        [
+            f"dobrých {good}",
+            f"nepřesností {inaccuracy}",
+            f"chyb {mistake}",
+            f"hrubých chyb {blunder}",
+        ]
+    )
+    return (
+        f"kvalitních {quality_count} z {total} ({_fmt_share_pct(profile.get('quality_share'))})"
+        " — " + ", ".join(classes)
+    )
+
+
 def _moment_text(flag: dict) -> str:
     notes = []
     impact = flag.get("game_impact")
@@ -256,8 +288,9 @@ def generate_structured_report(data: dict, *, input_chars: int = 0) -> tuple[str
 
     `data` keys: result, color, opening, time_control, acpl, accuracy_warning,
     phase_stats (effective_phase: acpl/move_count/flagged), flags (full flagged
-    move dicts from `_flagged_moves`), clock_text. Every sentence is derived
-    from those fields, so the report can never contradict the JSON payload.
+    move dicts from `_flagged_moves`), quality (deterministic move-quality
+    distribution for player/opponent, ISSUE-4), clock_text. Every sentence is
+    derived from those fields, so the report can never contradict the JSON.
     """
     result = _trim_dot(data.get("result")) or "?"
     opening = _trim_dot(data.get("opening")) or "?"
@@ -270,6 +303,12 @@ def generate_structured_report(data: dict, *, input_chars: int = 0) -> tuple[str
     phase_stats: dict = raw_phase_stats if isinstance(raw_phase_stats, dict) else {}
     weak, clean = _phase_rows(phase_stats)
     moments = _ranked_moments(blunders, limit=2)
+    raw_quality = data.get("quality")
+    quality: dict = raw_quality if isinstance(raw_quality, dict) else {}
+    player_quality = quality.get("player") if isinstance(quality.get("player"), dict) else None
+    opponent_quality = (
+        quality.get("opponent") if isinstance(quality.get("opponent"), dict) else None
+    )
 
     lines = [
         "# Coaching Report (deterministický souhrn)",
@@ -324,6 +363,17 @@ def generate_structured_report(data: dict, *, input_chars: int = 0) -> tuple[str
         training.append("- Konkrétní drill nelze odvodit: žádné flagované tahy.")
     lines += training
 
+    if player_quality or opponent_quality:
+        lines += ["", "## Kvalita tahů (distribuce klasifikací)"]
+        if player_quality and player_quality.get("total"):
+            lines.append("- Hráč: " + _quality_text(player_quality, include_best=True) + ".")
+        if opponent_quality and opponent_quality.get("total"):
+            lines.append(
+                "- Soupeř (odvozeno z okolních šancí, bez engine klasifikace): "
+                + _quality_text(opponent_quality, include_best=False)
+                + "."
+            )
+
     lines += ["", "## Strengths"]
     strengths: list[str] = []
     if clean:
@@ -335,6 +385,17 @@ def generate_structured_report(data: dict, *, input_chars: int = 0) -> tuple[str
             )
         else:
             strengths.append("- Bez blunderů v naměřených datech.")
+    if player_quality and player_quality.get("total"):
+        q_total = int(player_quality.get("total") or 0)
+        q_best = int(player_quality.get("best") or 0)
+        q_good = int(player_quality.get("good") or 0)
+        q_count = q_best + q_good
+        if q_total > 0 and q_count > 0:
+            strengths.append(
+                f"- Kvalitní tahy hráče: {q_count} z {q_total} "
+                f"({_fmt_share_pct(player_quality.get('quality_share'))}; "
+                f"nejlepších {q_best}, dobrých {q_good})."
+            )
     if not strengths:
         strengths.append(
             "- Z těchto dat nelze prokázat konkrétní sílu hráče; neuvádíme nepodložené hodnocení."

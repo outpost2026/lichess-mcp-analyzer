@@ -109,6 +109,12 @@ def build_insight_cards(
     momentum = [f for f in momentum_raw if isinstance(f, dict)]
     piece_value = compact.get("piece_reads")
     piece_reads: dict[Any, Any] = piece_value if isinstance(piece_value, dict) else {}
+    quality_value = compact.get("quality")
+    quality: dict[str, Any] = quality_value if isinstance(quality_value, dict) else {}
+    player_quality_value = quality.get("player")
+    player_quality: dict[str, Any] = (
+        player_quality_value if isinstance(player_quality_value, dict) else {}
+    )
 
     game_acpl = _as_number(summary.get("acpl"))
     moves_n = _as_int(moves_analyzed)
@@ -232,6 +238,36 @@ def build_insight_cards(
                 "note": f"vs game ACPL {game_acpl}" if game_acpl is not None else None,
             }
         )
+
+    # Quality moves (ISSUE-4): aggregate share of best/good moves from the
+    # deterministic quality block. Direction stays info: no cohort baseline.
+    if player_quality.get("total"):
+        q_total = _as_int(player_quality.get("total")) or 0
+        q_share = _as_number(player_quality.get("quality_share"))
+        q_best = _as_int(player_quality.get("best")) or 0
+        q_good = _as_int(player_quality.get("good")) or 0
+        if q_total > 0 and q_share is not None:
+            cards.append(
+                {
+                    "id": "move_quality",
+                    "label": "Quality moves",
+                    "dimension": "quality",
+                    "value": round(q_share * 100.0, 1),
+                    "unit": "%",
+                    "n": q_total,
+                    "n_basis": "measured moves (classification)",
+                    "direction": "info",
+                    "grade": 0.0,
+                    "sufficient": q_total >= MIN_MOVES,
+                    "example": {
+                        "ply": None,
+                        "move": None,
+                        "cp": None,
+                        "scope": "quality aggregate (no per-ply quality in compact)",
+                    },
+                    "note": f"{q_best} best, {q_good} good",
+                }
+            )
 
     # Piece focus: only reported when PV-derived reads exist in compact.
     if piece_reads:

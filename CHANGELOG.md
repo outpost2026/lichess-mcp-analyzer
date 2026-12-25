@@ -8,6 +8,31 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [QUALITY-PROFILE] - 2026-12-25
+
+ISSUE-4: deterministická kvalita hry z distribuce klasifikací tahů (hráč přesně, soupeř odvozeně bez nových engine callů).
+
+- Nový `services/move_quality.py`: `player` = počty `best/good/inaccuracy/mistake/blunder`
+  z `analysis.moves[]` (bez `unanalyzed`/neznámých); `opponent` = buckety z existujících
+  N2 `opponent_moves[].swing_pp` (žádný engine call; `best` se netvrdí; hranice
+  7.15/20.34/34.90 pp odpovídají 50/150/300 cp na rovné pozici). `quality_share` =
+  (best+good)/total u hráče, good/total u soupeře; `source` nese původ.
+- `compact.quality` (3.0 additive) = `detailed.analysis.quality` (1.2) 1:1; JSON
+  schema + `validate_compact`; 2.x quality nemá; `audit_single_game_output.py`
+  hlídá `quality_mirror`.
+- Deterministický report: nová sekce `## Kvalita tahů (distribuce klasifikací)`
+  (hráč přesně, soupeř odvozeně) a `Strengths` místo falešného „nelze prokázat
+  konkrétní sílu“ uvádí `Kvalitní tahy hráče: X z N (share %; best/good)`.
+- V2 fact pack: `positive.quality_share`, `opponent_quality.*`, render
+  `Tvoje tahy ... (kvalitních X %)` a `Soupeřovy tahy (odvozeno z okolních šancí): ...`;
+  `NARRATIVE_FACT_PACK_VERSION` 2.4 -> 2.5; `build_narrative_vector_from_report`
+  čte quality z detailed/compact.
+- Insight card `move_quality` ("Quality moves", % + n).
+- Testy: `test_move_quality.py` (+3) + rozšířené serializer/tool/cards/narrative/report
+  testy -> **815 passed / 18 deselected**; live cached re-run `3E7f9UcC` a `x7MknHBz`
+  (compact 4,789 -> 5,093 / 5,698 -> 6,003 znaků; quality blok ~285 znaků).
+- Docs: `COMPACT_JSON_FOR_LLM.md`, `05_LLM_NARRATIVE_COACHING.md`, `README.md`.
+
 ## [COMPACT-CALIBRATION-3] - 2026-12-24
 
 3.0 R8 no null noise: `flags[].rank` a `flags[].mate_after` se vynechají, když nejsou měřené / není matový přechod.

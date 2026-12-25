@@ -14,7 +14,8 @@ Historický audit z 2026-12-21 (E01–E16, měření tří her, rešerše a star
 - **Fact pack** je verzovaná derived projekce `narrative_fact_vector` **v0.2** (`src/lichess_analyzer_mcp/services/narrative_vector.py`):
   - výsledek hráče, zahájení, tempo, ACPL / varování k ACPL;
   - profil fází (ACPL, tahy, chyby) a fáze bez zaznamenané chyby;
-  - `Tvoje tahy` (počty nejlepších/dobrých/nepřesností/chyb/hrubých chyb z `analysis.moves`);
+  - `Tvoje tahy` (počty nejlepších/dobrých/nepřesností/chyb/hrubých chyb z `analysis.moves`) s `quality_share` z deterministického `quality` profilu;
+  - `Soupeřovy tahy (odvozeno z okolních šancí)` — odvozený win-prob profil soupeře z `opponent_moves[]` (bez engine klasifikace soupeře; `best` se netvrdí);
   - zlomové tahy (win-prob před→po, fáze, klasifikace, best move, rank, motiv, PV), rozhodující tahy, případné piece reads, pattern hypotézy.
 - `build_fact_pack_v2()` je jediný renderer faktů; LLM nikdy nedostává raw compact/detailed JSON. Produkční default fact packu je `base` (`NARRATIVE_FACT_VARIANT=rich` přidává PV; gold sada referenční vektory počítá s `include_pv=True`).
 - **Výchozí narace:** krátký `compact` (jeden LLM call, limit 1 600 znaků, soft 1 480), `temperature=0.0`, `max_tokens=5000`.

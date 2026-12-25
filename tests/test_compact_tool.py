@@ -189,6 +189,66 @@ def test_both_returns_compact_and_detailed(monkeypatch):
     assert result["detailed"]["schema_version"] == "1.2"
 
 
+def test_quality_profile_reaches_compact_detailed_report_and_cards(monkeypatch):
+    analysis = _analysis()
+    analysis.opponent_moves = [
+        {
+            "ply": 2,
+            "san": "e5",
+            "win_prob_before": 0.4,
+            "win_prob_after": 0.25,
+            "swing_pp": 15.0,
+            "source": "derived_adjacent_player_evals",
+        }
+    ]
+    data = {
+        "analysis": analysis.to_dict(),
+        "analysis_obj": analysis,
+        "color": "white",
+        "timings": {"io_s": 0.0},
+    }
+    monkeypatch.setattr(cs, "collect_single_game", lambda *a, **k: data)
+    monkeypatch.setattr(cs, "scan_single_game", lambda obj: ([], {}))
+    result = asyncio.run(
+        cs.lichess_coaching_single_game(
+            "testgame", color="white", depth=14, output_format="both", use_llm=False
+        )
+    )
+    player = {
+        "total": 2,
+        "best": 0,
+        "good": 1,
+        "inaccuracy": 1,
+        "mistake": 0,
+        "blunder": 0,
+        "quality_share": 0.5,
+        "source": "analysis.moves[].classification",
+    }
+    opponent = {
+        "total": 1,
+        "good": 0,
+        "inaccuracy": 1,
+        "mistake": 0,
+        "blunder": 0,
+        "quality_share": 0.0,
+        "source": "derived_adjacent_player_evals",
+    }
+    assert result["detailed"]["analysis"]["quality"] == {"player": player, "opponent": opponent}
+    assert result["compact"]["quality"] == {"player": player, "opponent": opponent}
+    report = result["detailed"]["report"]
+    assert "## Kvalita tahů (distribuce klasifikací)" in report
+    assert (
+        "- Hráč: kvalitních 1 z 2 (50.0 %) — nejlepších 0, dobrých 1, "
+        "nepřesností 1, chyb 0, hrubých chyb 0." in report
+    )
+    assert (
+        "- Soupeř (odvozeno z okolních šancí, bez engine klasifikace): "
+        "kvalitních 0 z 1 (0.0 %) — dobrých 0, nepřesností 1, chyb 0, hrubých chyb 0." in report
+    )
+    assert "- Kvalitní tahy hráče: 1 z 2 (50.0 %; nejlepších 0, dobrých 1)." in report
+    assert "| Quality moves | 50 % | 2 | measured moves (classification)" in report
+
+
 def test_invalid_output_format_returns_error(monkeypatch):
     _install(monkeypatch)
     result = asyncio.run(

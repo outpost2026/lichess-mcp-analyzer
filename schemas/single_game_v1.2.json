@@ -211,7 +211,11 @@
         "evaluation_errors": { "type": "integer", "minimum": 0 },
         "phase_stats": { "type": "object" },
         "segment_stats": { "type": "object" },
-        "chess_phase_stats": { "type": "object" }
+        "chess_phase_stats": { "type": "object" },
+        "quality": {
+          "type": "object",
+          "description": "Additive (ISSUE-4): deterministic quality profile; mirrors compact.quality and schemas/single_game_v2_compact_3.0.json#/properties/quality. Omitted for legacy/unmeasured payloads."
+        }
       }
     },
     "flagged_moves": {

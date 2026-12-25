@@ -176,6 +176,82 @@ def test_positive_profile_lists_move_quality_and_clean_phases():
     assert "Tvoje tahy: celkem 5, nejlepších 2, dobrých 1, nepřesností 1, hrubých chyb 1." in pack
 
 
+def test_quality_meta_renders_player_and_derived_opponent_quality():
+    meta = dict(
+        META,
+        quality={
+            "player": {
+                "total": 5,
+                "best": 2,
+                "good": 1,
+                "inaccuracy": 1,
+                "mistake": 0,
+                "blunder": 1,
+                "quality_share": 0.6,
+                "source": "analysis.moves[].classification",
+            },
+            "opponent": {
+                "total": 4,
+                "good": 3,
+                "inaccuracy": 1,
+                "mistake": 0,
+                "blunder": 0,
+                "quality_share": 0.75,
+                "source": "derived_adjacent_player_evals",
+            },
+        },
+    )
+    vector = build_narrative_vector_v2(meta, MOVES)
+    facts = _by_id(vector)
+    assert facts["positive.quality_share"]["value"] == 0.6
+    assert facts["opponent_quality.total"]["value"] == 4
+    assert facts["opponent_quality.quality_share"]["value"] == 0.75
+    pack = render_fact_pack_v2(vector)
+    assert (
+        "Tvoje tahy: celkem 5, nejlepších 2, dobrých 1, nepřesností 1, hrubých chyb 1 "
+        "(kvalitních 60.0 %)." in pack
+    )
+    assert (
+        "Soupeřovy tahy (odvozeno z okolních šancí): celkem 4, dobrých 3, "
+        "nepřesností 1 (kvalitních 75.0 %)." in pack
+    )
+
+
+def test_report_adapter_passes_quality_into_fact_pack():
+    report = {
+        "compact": {
+            "v": "3.0",
+            "game": {"id": "q1", "color": "white", "result": "1-0"},
+            "quality": {
+                "player": {
+                    "total": 2,
+                    "best": 1,
+                    "good": 1,
+                    "inaccuracy": 0,
+                    "mistake": 0,
+                    "blunder": 0,
+                    "quality_share": 1.0,
+                    "source": "analysis.moves[].classification",
+                }
+            },
+        },
+        "detailed": {
+            "game": {"opening": "Test", "time_control": "300+3", "result": "1-0"},
+            "color": "white",
+            "analysis": {"acpl": 20.0, "phase_stats": {}},
+            "patterns": [],
+            "flagged_moves": [],
+        },
+    }
+    vector = build_narrative_vector_from_report(report)
+    facts = _by_id(vector)
+    assert facts["positive.quality_share"]["value"] == 1.0
+    assert (
+        "Tvoje tahy: celkem 2, nejlepších 1, dobrých 1 (kvalitních 100.0 %)."
+        in render_fact_pack_v2(vector)
+    )
+
+
 def test_patterns_are_hypotheses_and_coverage_is_measured():
     meta = dict(
         META,

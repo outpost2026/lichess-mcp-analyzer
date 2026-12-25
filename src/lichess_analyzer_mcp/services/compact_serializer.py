@@ -573,6 +573,18 @@ def _phase_method(moves: list[dict] | None) -> str:
     return "mixed"
 
 
+def _compact_quality(quality: Any) -> dict[str, Any] | None:
+    """3.0 additive quality profile from detailed `analysis.quality`."""
+    if not isinstance(quality, dict):
+        return None
+    out: dict[str, Any] = {}
+    for side in ("player", "opponent"):
+        side_block = quality.get(side)
+        if isinstance(side_block, dict):
+            out[side] = dict(side_block)
+    return out or None
+
+
 def _patterns_meta(full: dict, coverage: dict) -> dict:
     """P0-8: patterns_meta is mandatory, so an empty `patterns` list has a reason."""
     src = full.get("patterns_meta") or {}
@@ -790,6 +802,13 @@ def to_compact_v2(
         ),
     }
 
+    # 3.0 additive: deterministic move-quality distribution (ISSUE-4). The
+    # detailed analysis block carries the canonical object; compact mirrors it
+    # without duplicating per-move data.
+    quality_block = _compact_quality((full.get("analysis") or {}).get("quality"))
+    if quality_block:
+        compact["quality"] = quality_block
+
     # 3.0 drops the constant `precision` placeholder (all-null until
     # calibration exists); 2.8/2.9 keep it in their frozen schema.
     if SCHEMA_V in _V28_PLUS:
@@ -912,6 +931,50 @@ def _check_keys(obj: dict, required: set[str], allowed: set[str], path: str) -> 
         _fail(path, f"unexpected keys {sorted(extra)}")
 
 
+def _validate_quality(block: Any) -> None:
+    """Validate the 3.0 additive quality profile (ISSUE-4)."""
+    if not isinstance(block, dict) or not block:
+        _fail("$.quality", "must be a non-empty object")
+    _check_keys(block, {"player"}, {"player", "opponent"}, "$.quality")
+    for side in ("player", "opponent"):
+        if side not in block:
+            continue
+        path = f"$.quality.{side}"
+        side_block = block[side]
+        if not isinstance(side_block, dict):
+            _fail(path, "must be an object")
+        required = {"total", "good", "inaccuracy", "mistake", "blunder", "quality_share", "source"}
+        if side == "player":
+            required.add("best")
+        _check_keys(side_block, required, required, path)
+        for key in ("total", "best", "good", "inaccuracy", "mistake", "blunder"):
+            if key in side_block:
+                value = side_block[key]
+                if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                    _fail(f"{path}.{key}", "must be an integer >= 0")
+        total = side_block["total"]
+        if total <= 0:
+            _fail(f"{path}.total", "must be >= 1")
+        class_sum = sum(
+            side_block.get(key, 0) for key in ("best", "good", "inaccuracy", "mistake", "blunder")
+        )
+        if total != class_sum:
+            _fail(f"{path}.total", "must equal the sum of class counts")
+        share = side_block["quality_share"]
+        if (
+            isinstance(share, bool)
+            or not isinstance(share, (int, float))
+            or not 0 <= float(share) <= 1
+        ):
+            _fail(f"{path}.quality_share", "must be a number in [0, 1]")
+        quality_count = side_block.get("best", 0) + side_block["good"]
+        expected_share = round(quality_count / total, 4)
+        if abs(float(share) - expected_share) > 0.0001:
+            _fail(f"{path}.quality_share", f"must equal {expected_share}")
+        if not isinstance(side_block["source"], str) or not side_block["source"]:
+            _fail(f"{path}.source", "must be a non-empty string")
+
+
 def validate_compact(data: dict) -> None:
     """Structural validation mirroring `schemas/single_game_v2_compact_3.0.json`.
 
@@ -934,6 +997,8 @@ def validate_compact(data: dict) -> None:
     }
     if data["v"] != "3.0":
         optional_top.add("unclassified")
+    else:
+        optional_top.add("quality")
     if data["v"] in ("2.8", "2.9"):
         optional_top.add("precision")
     if data["v"] in _V28_PLUS:
@@ -955,6 +1020,8 @@ def validate_compact(data: dict) -> None:
     legacy_aliases = data["v"] == "2.5"
     if data["phase_method"] not in _PHASE_METHODS:
         _fail("$.phase_method", f"must be one of {_PHASE_METHODS}")
+    if "quality" in data:
+        _validate_quality(data["quality"])
 
     game = data["game"]
     _check_keys(game, _REQUIRED_GAME, _REQUIRED_GAME | {"username", "tc", "date"}, "$.game")

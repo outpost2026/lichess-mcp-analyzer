@@ -109,6 +109,11 @@ def audit(path: str, schemas: dict) -> dict:
     result["checks"]["pipeline_mirror"] = (
         "PASS" if compact["pipeline"] == detailed["pipeline"] else "FAIL"
     )
+    result["checks"]["quality_mirror"] = (
+        "PASS"
+        if compact.get("quality") == (detailed.get("analysis") or {}).get("quality")
+        else "FAIL"
+    )
     result["checks"]["offline_not_failed"] = (
         "PASS"
         if compact["pipeline"]["llm_requested"]

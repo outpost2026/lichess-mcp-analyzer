@@ -105,6 +105,42 @@ def test_structured_report_trims_trailing_dots_from_result_and_opening():
     assert ".." not in report
 
 
+def test_structured_report_renders_quality_profile_and_positive_strength():
+    quality = {
+        "player": {
+            "total": 10,
+            "best": 6,
+            "good": 2,
+            "inaccuracy": 1,
+            "mistake": 1,
+            "blunder": 0,
+            "quality_share": 0.8,
+            "source": "analysis.moves[].classification",
+        },
+        "opponent": {
+            "total": 8,
+            "good": 6,
+            "inaccuracy": 1,
+            "mistake": 1,
+            "blunder": 0,
+            "quality_share": 0.75,
+            "source": "derived_adjacent_player_evals",
+        },
+    }
+    report, _ = generate_structured_report(_data(quality=quality))
+    assert "## Kvalita tahů (distribuce klasifikací)" in report
+    assert (
+        "- Hráč: kvalitních 8 z 10 (80.0 %) — nejlepších 6, dobrých 2, "
+        "nepřesností 1, chyb 1, hrubých chyb 0." in report
+    )
+    assert (
+        "- Soupeř (odvozeno z okolních šancí, bez engine klasifikace): "
+        "kvalitních 6 z 8 (75.0 %) — dobrých 6, nepřesností 1, chyb 1, hrubých chyb 0." in report
+    )
+    assert "- Kvalitní tahy hráče: 8 z 10 (80.0 %; nejlepších 6, dobrých 2)." in report
+    assert "Z těchto dat nelze prokázat konkrétní sílu hráče" not in report
+
+
 def test_structured_report_token_log_is_deterministic_fallback():
     report, log = generate_structured_report(_data(), input_chars=400)
     assert log["provider"] == "Deterministic report"

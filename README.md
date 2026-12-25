@@ -231,9 +231,12 @@ zlomový tah se nevymýšlí.
 Od 2026-12-22 je zdrojem textového fact packu interní deterministický
 `narrative_fact_vector` (v0.2): atomické fakty s `id`, `source`, `status`
 (`measured`/`derived`/`hypothesis`) a odděleným `hash` obsahu faktů. V0.2
-přidává pozitivní profil hráče (`Tvoje tahy` z klasifikací `analysis.moves`)
-a řádek `Fáze bez zaznamenané chyby`; produkční vektor i gold reference vector
-je počítají ze stejného deterministického zdroje.
+přidává pozitivní profil hráče (`Tvoje tahy` z klasifikací `analysis.moves`),
+řádek `Fáze bez zaznamenané chyby` a od 2026-12-25 (`fact_pack_version 2.5`)
+také `Soupeřovy tahy (odvozeno z okolních šancí)` z `opponent_moves[]` (win-prob
+proxy bez nových engine callů; `best` soupeře se netvrdí). Stejný `quality`
+blok je v compact 3.0 i detailed 1.2 `analysis.quality`; produkční vektor i gold
+reference vector je počítají ze stejného deterministického zdroje.
 `build_fact_pack_v2()` je jeho renderer; report JSON nese v `llm.narrative_vector`
 jen metadata (schema/version/hash/počty), nikoli nový veřejný kontrakt.
 `scripts/prepare_gold_narratives.py` podporuje varianty `gold-v1`, `gold-v2`,

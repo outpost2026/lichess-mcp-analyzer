@@ -144,6 +144,118 @@
         }
       }
     },
+    "quality": {
+      "type": "object",
+      "description": "3.0 additive (ISSUE-4): deterministic game-quality profile from move classification distributions. `player` counts engine classifications from analysis.moves[] (best/good/inaccuracy/mistake/blunder). `opponent` buckets are derived from adjacent win-probability swings in opponent_moves[] without opponent engine search (source=derived_adjacent_player_evals; `best` is not measured and is omitted). `quality_share` is (best+good)/total, 0-1. Omitted for legacy payloads without measured classifications.",
+      "additionalProperties": false,
+      "required": [
+        "player"
+      ],
+      "properties": {
+        "player": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "total",
+            "best",
+            "good",
+            "inaccuracy",
+            "mistake",
+            "blunder",
+            "quality_share",
+            "source"
+          ],
+          "properties": {
+            "total": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "best": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Engine classification best (<20 cp loss)."
+            },
+            "good": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Engine classification good (20-49 cp loss)."
+            },
+            "inaccuracy": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Engine classification inaccuracy (50-149 cp loss)."
+            },
+            "mistake": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Engine classification mistake (150-299 cp loss)."
+            },
+            "blunder": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Engine classification blunder (>=300 cp loss)."
+            },
+            "quality_share": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "source": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "opponent": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "total",
+            "good",
+            "inaccuracy",
+            "mistake",
+            "blunder",
+            "quality_share",
+            "source"
+          ],
+          "properties": {
+            "total": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "good": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "No meaningful win-prob loss (or improvement)."
+            },
+            "inaccuracy": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Win-prob loss >= 7.15 pp (cp_loss 50 equivalent)."
+            },
+            "mistake": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Win-prob loss >= 20.34 pp (cp_loss 150 equivalent)."
+            },
+            "blunder": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Win-prob loss >= 34.90 pp (cp_loss 300 equivalent)."
+            },
+            "quality_share": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "source": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
     "phase_method": {
       "enum": [
         "ply_segment",

@@ -36,6 +36,9 @@ from lichess_analyzer_mcp.services.narrative_v2 import (
     player_outcome,
 )
 from lichess_analyzer_mcp.models.game import PHASE_METHOD_DEFAULT, effective_phase_of
+from lichess_analyzer_mcp.services.move_quality import (  # noqa: F401
+    build_positive_profile,  # re-export: existing tests/import path
+)
 
 NARRATIVE_VECTOR_SCHEMA = "narrative_fact_vector"
 NARRATIVE_VECTOR_VERSION = "0.2"
@@ -50,29 +53,6 @@ def _flagged_phase(move: Mapping[str, Any]) -> str:
         str(move.get("phase_method") or PHASE_METHOD_DEFAULT),
         str(move.get("chess_phase") or ""),
     )
-
-
-def build_positive_profile(moves: Iterable[Mapping[str, Any]]) -> dict[str, int] | None:
-    """Count the player's analysed move classifications for positive coaching facts.
-
-    Input is the deterministic `analysis.moves` list (player's own moves only).
-    Returns None when no move carries a classification, so the fact pack stays
-    silent instead of printing zeros for an unanalysed game.
-    """
-    counts: Counter[str] = Counter()
-    for move in moves:
-        if not isinstance(move, Mapping):
-            continue
-        classification = move.get("classification")
-        if classification:
-            counts[str(classification)] += 1
-    total = sum(counts.values())
-    if not total:
-        return None
-    profile = {"total": total}
-    for key in _POSITIVE_PROFILE_KEYS:
-        profile[key] = counts.get(key, 0)
-    return profile
 
 
 def _add(
@@ -246,8 +226,15 @@ def build_narrative_vector_v2(
                     status="derived",
                 )
 
-    profile = meta.get("positive_profile")
-    if isinstance(profile, dict) and profile.get("total"):
+    quality_meta = meta.get("quality")
+    quality_meta = quality_meta if isinstance(quality_meta, Mapping) else {}
+    player_quality = quality_meta.get("player")
+    profile = (
+        player_quality
+        if isinstance(player_quality, Mapping) and player_quality.get("total")
+        else meta.get("positive_profile")
+    )
+    if isinstance(profile, Mapping) and profile.get("total"):
         _add(
             facts,
             "positive",
@@ -268,6 +255,42 @@ def build_narrative_vector_v2(
                     source=f"analysis.moves[].classification={key}",
                     status="derived",
                 )
+        share = profile.get("quality_share")
+        if isinstance(share, (int, float)) and not isinstance(share, bool):
+            _add(
+                facts,
+                "positive",
+                "quality_share",
+                round(float(share), 4),
+                kind="move_profile",
+                source="quality.player.quality_share",
+                status="derived",
+            )
+    opponent_quality = quality_meta.get("opponent")
+    if isinstance(opponent_quality, Mapping) and opponent_quality.get("total"):
+        for key in ("total", "good", "inaccuracy", "mistake", "blunder"):
+            value = opponent_quality.get(key)
+            if isinstance(value, int) and not isinstance(value, bool):
+                _add(
+                    facts,
+                    "opponent_quality",
+                    key,
+                    value,
+                    kind="move_quality",
+                    source=f"quality.opponent.{key}",
+                    status="derived",
+                )
+        share = opponent_quality.get("quality_share")
+        if isinstance(share, (int, float)) and not isinstance(share, bool):
+            _add(
+                facts,
+                "opponent_quality",
+                "quality_share",
+                round(float(share), 4),
+                kind="move_quality",
+                source="quality.opponent.quality_share",
+                status="derived",
+            )
 
     if move_list:
         _add(
@@ -831,6 +854,11 @@ def build_narrative_vector_from_report(
     }
     if positive_profile:
         meta["positive_profile"] = positive_profile
+    quality = analysis.get("quality")
+    if not isinstance(quality, dict):
+        quality = compact.get("quality")
+    if isinstance(quality, dict) and quality:
+        meta["quality"] = quality
     piece_reads = compact.get("piece_reads")
     if isinstance(piece_reads, dict):
         meta["piece_reads"] = piece_reads
@@ -922,7 +950,29 @@ def render_fact_pack_v2(vector: Mapping[str, Any]) -> str:
         ):
             if move_profile.get(key):
                 profile_bits.append(f"{label} {move_profile[key]}")
-        out.append("Tvoje tahy: " + ", ".join(profile_bits) + ".")
+        profile_line = "Tvoje tahy: " + ", ".join(profile_bits)
+        share = move_profile.get("quality_share")
+        if isinstance(share, (int, float)) and not isinstance(share, bool):
+            profile_line += f" (kvalitních {round(float(share) * 100, 1):.1f} %)"
+        out.append(profile_line + ".")
+
+    opp_profile = groups.get("opponent_quality", {})
+    if opp_profile.get("total"):
+        opp_bits = [f"celkem {opp_profile['total']}"]
+        for key, label in (
+            ("best", "nejlepších"),
+            ("good", "dobrých"),
+            ("inaccuracy", "nepřesností"),
+            ("mistake", "chyb"),
+            ("blunder", "hrubých chyb"),
+        ):
+            if opp_profile.get(key):
+                opp_bits.append(f"{label} {opp_profile[key]}")
+        opp_line = "Soupeřovy tahy (odvozeno z okolních šancí): " + ", ".join(opp_bits)
+        share = opp_profile.get("quality_share")
+        if isinstance(share, (int, float)) and not isinstance(share, bool):
+            opp_line += f" (kvalitních {round(float(share) * 100, 1):.1f} %)"
+        out.append(opp_line + ".")
 
     if groups.get("flags", {}).get("count") is not None:
         out.append(f"Flagované tahy celkem: {groups['flags']['count']}.")
