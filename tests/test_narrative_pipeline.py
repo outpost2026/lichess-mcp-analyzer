@@ -201,6 +201,45 @@ def test_compact_pipeline_never_audits_claims():
     assert result["claim_audit"] is None
 
 
+def test_deep_pipeline_uses_custom_editor_prompt_and_margin():
+    calls = []
+    draft = "## Hlavní diagnóza\nText."
+    edited = "## Hlavní diagnóza\nUpraveno."
+    result = run_narrative_pipeline(
+        "prompt",
+        "system",
+        "FACTS",
+        3200,
+        depth="deep",
+        call_stage=_fake_stage(
+            calls,
+            [
+                (draft, [{"provider": "D"}], False, "D"),
+                (edited, [{"provider": "E"}], False, "E"),
+            ],
+        ),
+        timeout_s=30.0,
+        editor_system_prompt="DEEP EDITOR SYSTEM",
+        editor_char_margin=200,
+    )
+    assert calls[1][0] == "DEEP EDITOR SYSTEM"
+    assert "LIMIT: nejvýše 3000 znaků." in calls[1][1]
+    assert result["report"] == edited
+
+
+def test_deep_editor_prompt_keeps_blueprint_and_caveats():
+    from lichess_analyzer_mcp.services.narrative_pipeline import (
+        NARRATIVE_DEEP_EDITOR_SYSTEM_PROMPT,
+    )
+    from lichess_analyzer_mcp.services.narrative_v2 import DEEP_HEADINGS
+
+    for heading in DEEP_HEADINGS:
+        assert heading in NARRATIVE_DEEP_EDITOR_SYSTEM_PROMPT
+    assert "PV větve" in NARRATIVE_DEEP_EDITOR_SYSTEM_PROMPT
+    assert "hypotézu" in NARRATIVE_DEEP_EDITOR_SYSTEM_PROMPT
+    assert "Cvičení (10 minut)" in NARRATIVE_DEEP_EDITOR_SYSTEM_PROMPT
+
+
 def test_deep_depth_falls_back_to_draft_when_editor_fails():
     calls = []
     draft = "## Co se stalo\nText."

@@ -319,3 +319,77 @@ def test_outcome_inversion_outside_co_se_stalo_is_caught():
         "## Do další hry\nKdyž ..., tak ...."
     )
     assert validate_outcome_claim(text, "1-0", "white") == ["outcome_mismatch:expected_win"]
+
+
+def test_deep_prompt_builder_asks_for_3200_with_soft_margin_and_blueprint_rules():
+    from lichess_analyzer_mcp.services.narrative_v2 import (
+        DEEP_HEADINGS,
+        NARRATIVE_DEEP_CHAR_LIMIT,
+        NARRATIVE_DEEP_SYSTEM_PROMPT,
+        build_prompt_deep,
+    )
+
+    assert NARRATIVE_DEEP_CHAR_LIMIT == 3200
+    prompt = build_prompt_deep("FAKTA", 3200)
+    assert "LIMIT: nejvýše 3000 znaků." in prompt
+    assert "FAKTA" in prompt
+    assert prompt.startswith("Napiš hlubší trenérský rozbor")
+    for heading in DEEP_HEADINGS:
+        assert heading in NARRATIVE_DEEP_SYSTEM_PROMPT
+    assert "PV větve jsou hypotézy" in NARRATIVE_DEEP_SYSTEM_PROMPT
+    assert "Historie hráče" in NARRATIVE_DEEP_SYSTEM_PROMPT
+    assert "tykej mu" in NARRATIVE_DEEP_SYSTEM_PROMPT
+    assert "Cvičení (10 minut)" in NARRATIVE_DEEP_SYSTEM_PROMPT
+
+
+def test_deep_headings_and_habit_validators():
+    from lichess_analyzer_mcp.services.narrative_v2 import DEEP_HEADINGS
+    from lichess_analyzer_mcp.services.narrative_validator import validate_narrative_format
+
+    pack = (
+        "Výsledek pro hráče: PROHRA (bílý partii prohrál). "
+        "23. Qxb7, správně bylo 23. Qd2. 31. Nd5, správně bylo 31. Bg5."
+    )
+    deep_text = (
+        "## Hlavní diagnóza\nProhráls jako bílý.\n\n"
+        "## Kritické momenty\n23. Qxb7, správně bylo 23. Qd2. "
+        "31. Nd5, správně bylo 31. Bg5.\n\n"
+        "## Mechanismus a historie\nFakta neuvádějí příčinu.\n\n"
+        "## Co fungovalo\nNic.\n\n"
+        "## Plán na další hry\nKdyž přijde šance, tak zkontroluj taktiku."
+    )
+    assert validate_narrative_format(deep_text, 3200, headings=DEEP_HEADINGS) == []
+    assert any(v.startswith("missing:") for v in validate_narrative_format(deep_text, 3200))
+    assert any(
+        "too_long" in v for v in validate_narrative_format(deep_text, 50, headings=DEEP_HEADINGS)
+    )
+    assert (
+        validate_specificity(
+            deep_text,
+            pack,
+            headings=DEEP_HEADINGS,
+            habit_heading="## Plán na další hry",
+            min_move_refs=3,
+        )
+        == []
+    )
+    no_habit = deep_text.replace(
+        "Když přijde šance, tak zkontroluj taktiku.", "Zkontroluj taktiku."
+    )
+    assert "no_if_then_habit" in validate_specificity(
+        no_habit,
+        pack,
+        headings=DEEP_HEADINGS,
+        habit_heading="## Plán na další hry",
+        min_move_refs=3,
+    )
+
+
+def test_contract_identity_changes_when_pipeline_source_hash_changes(monkeypatch):
+    from lichess_analyzer_mcp.services import narrative_v2 as nv2
+
+    base = nv2.narrative_contract_identity(use_v2=True, variant="base")
+    monkeypatch.setattr(nv2, "_contract_source_hash", lambda: "0" * 16)
+    changed = nv2.narrative_contract_identity(use_v2=True, variant="base")
+    assert base["fact_pack_hash"] != changed["fact_pack_hash"]
+    assert base["validator_version"] == changed["validator_version"]

@@ -94,6 +94,38 @@ aby obstál před hráčem i před kontrolou vůči faktům:
 5. Vrať pouze finální text rozboru, žádný komentář, vysvětlení ani markdown blok.
 """
 
+DEEP_EDITOR_CHAR_MARGIN = 200
+NARRATIVE_DEEP_EDITOR_SYSTEM_PROMPT = """Jsi přísný faktický redaktor českého
+šachového trenérského rozboru (deep dossier). Dostaneš OVĚŘENÁ FAKTA a NÁVRH
+HLUBŠÍHO ROZBORU. Uprav NÁVRH tak, aby obstál před hráčem i před kontrolou vůči
+faktům:
+
+1. Zachovej přesně těchto pět nadpisů v tomto pořadí:
+   ## Hlavní diagnóza, ## Kritické momenty, ## Mechanismus a historie,
+   ## Co fungovalo, ## Plán na další hry – český jazyk, tykání (nikdy nevykej)
+   a limit znaků ze zadání.
+2. Každý konkrétní tah, číslo, procento, fáze, motiv, materiál, figura a tvrzení
+   o příčině musí být přímo ve faktech. Co ve faktech není (obecná šachová
+   pravda, psychologie, úmysl, domnělý mechanismus, „co hráč přehlédl“), smaž
+   nebo nahraď jednou větou, že to fakta neuvádějí. Nevymýšlej nové tahy ani
+   čísla.
+3. PV větve, „Motorová varianta z pozice před …“ a „Po zahrání“ jsou hypotetické
+   větve, ne odehraná hra; zachovej jejich označení a lokalizované tvrzení o
+   konci větve (mat/šach/bez matu). Materiál na horizontu je hodnota na konci
+   větve, ne výsledek partie.
+4. Historii hráče a vzorce podávej jen jako pozorování/hypotézu, nikdy jako
+   diagnózu, pravděpodobnost nebo vlastnost osobnosti; pokud fakta historii
+   neuvádějí, nesmíš tvrdit opakování.
+5. Zachovej užitečný koučovský obsah návrhu, pokud se opírá o fakta: hlavní
+   diagnózu, výběr kritických momentů s PV větví, pozitivní fakta, pojmenování
+   mechanismu a tréninkový plán. Obecné rady bez opory ve faktech odstraň.
+6. V sekci ## Plán na další hry musí být věta začínající „Když “ obsahující
+   „, tak “, cvičení ve tvaru „Cvičení (10 minut): …“ proveditelné bez motoru
+   a bez odkazování na data, která hráč během hry nemá, a kontrolní bod
+   „Kontrola: …“. Pokud v návrhu chybí, doplň je jen z faktů.
+7. Vrať pouze finální text rozboru, žádný komentář, vysvětlení ani markdown blok.
+"""
+
 
 def _norm_provider_name(value: str) -> str:
     return re.sub(r"[\s_-]+", "", str(value or "").strip().lower())
@@ -206,8 +238,14 @@ def narrative_profile_options() -> list[dict[str, Any]]:
     return result
 
 
-def build_editor_prompt(fact_pack: str, draft: str, char_limit: int = 1600) -> str:
-    soft_limit = max(400, int(char_limit) - 120)
+def build_editor_prompt(
+    fact_pack: str,
+    draft: str,
+    char_limit: int = 1600,
+    *,
+    margin: int = 120,
+) -> str:
+    soft_limit = max(400, int(char_limit) - int(margin))
     return (
         "OVĚŘENÁ FAKTA:\n"
         f"{fact_pack}\n\n"
@@ -289,6 +327,8 @@ def run_narrative_pipeline(
     editor_selection: Mapping[str, str] | None = None,
     timeout_s: float | None = None,
     vector: Mapping[str, Any] | None = None,
+    editor_system_prompt: str = NARRATIVE_EDITOR_SYSTEM_PROMPT,
+    editor_char_margin: int = 120,
 ) -> dict[str, Any]:
     """Run the compact single call or the deep draft + factual-editor pipeline.
 
@@ -343,10 +383,12 @@ def run_narrative_pipeline(
         and _usable(draft, draft_provider)
         and float(timeout_s if timeout_s is not None else 60.0) > (time.monotonic() - started + 1.0)
     ):
-        editor_prompt = build_editor_prompt(fact_pack, str(draft), char_limit)
+        editor_prompt = build_editor_prompt(
+            fact_pack, str(draft), char_limit, margin=editor_char_margin
+        )
         editor_timeout = _remaining_timeout(started, timeout_s, 1)
         edited, editor_log, editor_exhausted, editor_provider = call_stage(
-            NARRATIVE_EDITOR_SYSTEM_PROMPT,
+            editor_system_prompt,
             editor_prompt,
             editor_selection or draft_selection,
             editor_timeout,

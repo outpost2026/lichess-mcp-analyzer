@@ -569,18 +569,28 @@ def test_offline_etl_never_rewrites_existing_cache_without_change(monkeypatch, t
     assert calls == ["recover"]  # recovery ran, but nothing recovered -> no cache refresh
 
 
+def _deep_report(*, bad: bool = False) -> str:
+    number = " a padlo 777" if bad else ""
+    return (
+        f"## Hlavní diagnóza\nVyhráls jako bílý v Test Opening{number}. "
+        "Jediná nepřesnost přišla v zahájení.\n\n"
+        "## Kritické momenty\n2. Qh5 byla nepřesnost, správně bylo 2. Nf3. "
+        "PV větev ukazuje 2... Nc6 a 3. Bb5.\n\n"
+        "## Mechanismus a historie\nMotivem byl šach; hlubší fakta neuvádějí, "
+        "proč jsi zvolil 2. Qh5.\n\n"
+        "## Co fungovalo\nZahájení zůstalo bez dalších chyb a kvalita tahů byla 50.0 %.\n\n"
+        "## Plán na další hry\nKdyž přijde šach po 2. Qh5, tak zkontroluj 2. Nf3. "
+        "Cvičení (10 minut): přehraj variantu 2... Nc6 3. Bb5. "
+        "Kontrola: ověř, že nejdřív zkontroluješ šach."
+    )
+
+
 def test_deep_build_response_retries_on_critical_claim_violation(monkeypatch):
     _install(monkeypatch)
     monkeypatch.setenv("NARRATIVE_V2", "1")
     analysis = _analysis()
-    bad = (
-        "## Co se stalo\nVyhráls jako bílý v Test Opening a padlo 777.\n\n"
-        "## Klíčový moment\n2. Qh5 byla nepřesnost, správně bylo 2. Nf3.\n\n"
-        "## Co se povedlo\nZahájení bylo klidné.\n\n"
-        "## Do další hry\nKdyž přijde tichý tah, tak zkontroluj hrozby. "
-        "Cvičení (10 minut): přehraj si prvních pět tahů."
-    )
-    good = bad.replace(" a padlo 777", "")
+    bad = _deep_report(bad=True)
+    good = _deep_report()
     calls = []
 
     def fake_safe_llm_call(user_prompt, game_id, **kwargs):
@@ -608,9 +618,12 @@ def test_deep_build_response_retries_on_critical_claim_violation(monkeypatch):
     )
     pipeline = result["llm"]["narrative_pipeline"]
     assert len(calls) == 4  # draft + editor, then retry draft + editor
+    assert calls[0] == cs.NARRATIVE_DEEP_SYSTEM_PROMPT
+    assert calls[1] == cs.NARRATIVE_DEEP_EDITOR_SYSTEM_PROMPT
     assert result["report"] == good
     assert result["llm"]["format_valid"] is True
     assert result["llm"]["format_violations"] == []
+    assert pipeline["blueprint_version"] == "1.0"
     assert pipeline["claim_audit"]["final"]["violations"] == []
     assert pipeline["claim_audit"]["draft"]["violations"] == []
     assert len(pipeline["claim_audit_attempts"]) == 2
@@ -623,13 +636,7 @@ def test_deep_build_response_reports_unfixed_claim_violation_as_invalid(monkeypa
     _install(monkeypatch)
     monkeypatch.setenv("NARRATIVE_V2", "1")
     analysis = _analysis()
-    bad = (
-        "## Co se stalo\nVyhráls jako bílý v Test Opening a padlo 777.\n\n"
-        "## Klíčový moment\n2. Qh5 byla nepřesnost, správně bylo 2. Nf3.\n\n"
-        "## Co se povedlo\nZahájení bylo klidné.\n\n"
-        "## Do další hry\nKdyž přijde tichý tah, tak zkontroluj hrozby. "
-        "Cvičení (10 minut): přehraj si prvních pět tahů."
-    )
+    bad = _deep_report(bad=True)
 
     def fake_safe_llm_call(user_prompt, game_id, **kwargs):
         return bad, [{"provider": "FakeProvider", "model": "fake-model"}], False, "FakeProvider"
@@ -660,3 +667,47 @@ def test_deep_build_response_reports_unfixed_claim_violation_as_invalid(monkeypa
     assert all(
         "claim_number:777" in attempt["violations"] for attempt in pipeline["claim_audit_attempts"]
     )
+
+
+def test_deep_build_response_enforces_deep_blueprint_not_compact(monkeypatch):
+    _install(monkeypatch)
+    monkeypatch.setenv("NARRATIVE_V2", "1")
+    analysis = _analysis()
+    compact_like = (
+        "## Co se stalo\nVyhráls jako bílý.\n\n"
+        "## Klíčový moment\n2. Qh5 byla nepřesnost, správně bylo 2. Nf3.\n\n"
+        "## Co se povedlo\nZahájení bylo klidné.\n\n"
+        "## Do další hry\nKdyž přijde šach, tak skontroluj 2. Nf3. "
+        "Cvičení (10 minut): přehraj variantu."
+    )
+
+    def fake_safe_llm_call(user_prompt, game_id, **kwargs):
+        return (
+            compact_like,
+            [{"provider": "FakeProvider", "model": "fake-model"}],
+            False,
+            "FakeProvider",
+        )
+
+    monkeypatch.setattr(cs, "safe_llm_call", fake_safe_llm_call)
+    result = asyncio.run(
+        cs.build_response(
+            game_id="testgame",
+            username="",
+            detected_color="white",
+            depth=14,
+            mode="fast",
+            deadline_s=60.0,
+            call_started=__import__("time").perf_counter(),
+            analysis_obj=analysis,
+            io_s=0.0,
+            use_llm=True,
+            ctx=None,
+            output_format="detailed",
+            narrative_depth="deep",
+        )
+    )
+    violations = result["llm"]["format_violations"]
+    assert "missing:## Hlavní diagnóza" in violations
+    assert "missing:## Plán na další hry" in violations
+    assert result["llm"]["format_valid"] is False

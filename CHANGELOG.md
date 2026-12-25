@@ -8,6 +8,17 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [DEEP-BLUEPRINT] - 2026-12-25
+
+P4b: skutečný druhý deep stupeň – pětisekční dossier (max 3200 znaků), vlastní draft i editor prompt a deep validátory; cache identita zahrnuje pipeline zdroje.
+
+- `services/narrative_v2.py`: `DEEP_HEADINGS` (Hlavní diagnóza / Kritické momenty / Mechanismus a historie / Co fungovalo / Plán na další hry), `NARRATIVE_DEEP_CHAR_LIMIT=3200` (soft prompt limit 3000), `NARRATIVE_DEEP_VERSION="1.0"`, `NARRATIVE_DEEP_SYSTEM_PROMPT` (tykání, PV větve jako hypotéza, lokalizovaný terminální stav, české názvy motivů, historie jen jako hypotéza, zákaz prázdných frází, jeden „Když…tak…“ návyk + „Cvičení (10 minut)“ + „Kontrola:“), `DEEP_PROMPT_V2`/`build_prompt_deep`; `validate_specificity` bere `headings`, `habit_heading`, `min_move_refs`.
+- `services/narrative_v2.py` cache identita: `_contract_source_hash` nově hashuje `narrative_v2.py` + `narrative_pipeline.py` + `narrative_validator.py` (změna promptu/editoru/validátoru zneplatní staré řádky) a `prompt_hash` zahrnuje i deep prompty.
+- `services/narrative_pipeline.py`: `NARRATIVE_DEEP_EDITOR_SYSTEM_PROMPT` (5 sekcí, PV/historie jen hypotéza, tykání, plán s návykem/cvičením/kontrolou), `DEEP_EDITOR_CHAR_MARGIN=200`, `run_narrative_pipeline(..., editor_system_prompt=..., editor_char_margin=...)`.
+- `services/narrative_validator.py`: `validate_narrative_format(..., headings=...)` (default compact 4 nadpisy beze změny).
+- `tools/coaching_single_game.py`: deep + v2 používá 3200 limit (env `NARRATIVE_DEEP_CHAR_LIMIT`, fallback `NARRATIVE_CHAR_LIMIT`), `NARRATIVE_DEEP_SYSTEM_PROMPT`, `build_prompt_deep`, deep editor prompt, validaci 5 sekcí a `min_move_refs=3`; `llm.narrative_pipeline.blueprint_version="1.0"`. Compact 3.0 cesta beze změny.
+- Live `27MInwwc` deep GLM→GLM: draft 3176 / editor 2998 znaků, 5 sekcí, 63 supported claims / 0 unsupported, jen soft `generic:celkově`, celkem ~27,5 s, cena ~$0.00266; výstup cituje PV větve, materiál na horizontu, snapshot i historii jako hypotézu. Testy +6 → **879 passed / 18 deselected**; ruff/mypy PASS.
+
 ## [CLAIM-AUDIT] - 2026-12-25
 
 P4a: deterministický claim audit v deep pipeline + oprava falešného poplachu u zobrazených procent (`quality_share`).

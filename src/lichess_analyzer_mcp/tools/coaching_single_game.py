@@ -44,7 +44,13 @@ from lichess_analyzer_mcp.services.llm_client import (
     get_llm_status,
 )
 from lichess_analyzer_mcp.services.narrative_v2 import (
+    DEEP_HEADINGS,
+    HEADINGS,
+    NARRATIVE_DEEP_CHAR_LIMIT,
+    NARRATIVE_DEEP_SYSTEM_PROMPT,
+    NARRATIVE_DEEP_VERSION,
     NARRATIVE_SYSTEM_PROMPT_V2,
+    build_prompt_deep,
     build_prompt_v2,
     fact_pack_variant,
     grounding_ready,
@@ -54,7 +60,10 @@ from lichess_analyzer_mcp.services.narrative_v2 import (
     validate_specificity,
 )
 from lichess_analyzer_mcp.services.narrative_pipeline import (
+    DEEP_EDITOR_CHAR_MARGIN,
     DEFAULT_NARRATIVE_DEPTH,
+    NARRATIVE_DEEP_EDITOR_SYSTEM_PROMPT,
+    NARRATIVE_EDITOR_SYSTEM_PROMPT,
     narrative_identity_signature,
     normalize_narrative_depth,
     resolve_narrative_selection,
@@ -634,7 +643,7 @@ def _contract_retry_note(violations: list[str], char_limit: int | None = None) -
         elif violation == "truncated":
             hint = "ukonči poslední větu tečkou"
         elif violation == "too_few_move_refs":
-            hint = "cituj alespoň dva tahy přesně podle faktů"
+            hint = "cituj alespoň 2–3 tahy přesně podle faktů"
         elif violation == "no_if_then_habit":
             hint = "napiš návyk ve tvaru 'Když ..., tak ...'"
         elif violation == "empty":
@@ -896,11 +905,20 @@ async def build_response(
     use_v2 = narrative_v2_enabled()
     fact_variant = fact_pack_variant()
     narrative_identity = narrative_contract_identity(use_v2=use_v2, variant=fact_variant)
+    deep_v2 = use_v2 and narrative_depth == "deep"
     # 1100 was only for the removed legacy Pollinations provider; 1600 fits
-    # all current models (four grounded sections plus an if-then habit).
-    char_limit_default = 1600
+    # compact's four grounded sections; deep has its own 5-section blueprint
+    # with a higher 3200-char hard ceiling (soft prompt limit 3000).
+    if narrative_depth == "deep":
+        char_limit_default = NARRATIVE_DEEP_CHAR_LIMIT
+        raw_limit = os.environ.get("NARRATIVE_DEEP_CHAR_LIMIT") or os.environ.get(
+            "NARRATIVE_CHAR_LIMIT", ""
+        )
+    else:
+        char_limit_default = 1600
+        raw_limit = os.environ.get("NARRATIVE_CHAR_LIMIT", "")
     try:
-        char_limit = int(os.environ.get("NARRATIVE_CHAR_LIMIT", char_limit_default))
+        char_limit = int(raw_limit) if str(raw_limit).strip() else char_limit_default
     except (TypeError, ValueError):
         char_limit = char_limit_default
     prompt_data = {
@@ -931,6 +949,8 @@ async def build_response(
 
     def _make_prompt(limit: int, note: str = "") -> str:
         if use_v2:
+            if deep_v2:
+                return build_prompt_deep(v2_pack, limit, note)
             return build_prompt_v2(v2_pack, limit, note)
         return build_prompt(1, {**prompt_data, "char_limit": limit, "retry_note": note})
 
@@ -1016,7 +1036,7 @@ async def build_response(
                 isinstance(deep_facts.get("history"), dict)
                 and deep_facts["history"].get("used") is True
             )
-        narrative_system = NARRATIVE_SYSTEM_PROMPT_V2
+        narrative_system = NARRATIVE_DEEP_SYSTEM_PROMPT if deep_v2 else NARRATIVE_SYSTEM_PROMPT_V2
     narrative_identity = {
         **narrative_identity,
         "input_facts_hash": input_facts_hash,
@@ -1092,6 +1112,10 @@ async def build_response(
             editor_selection=editor_selection,
             timeout_s=budget_s,
             vector=narrative_vector if use_v2 else None,
+            editor_system_prompt=(
+                NARRATIVE_DEEP_EDITOR_SYSTEM_PROMPT if deep_v2 else NARRATIVE_EDITOR_SYSTEM_PROMPT
+            ),
+            editor_char_margin=DEEP_EDITOR_CHAR_MARGIN if deep_v2 else 120,
         )
 
     pipeline_result: dict[str, Any] | None = None
@@ -1141,12 +1165,27 @@ async def build_response(
     if not isinstance(claim_audit, dict):
         claim_audit = None
     claim_audit_attempts: list[dict[str, Any]] = [claim_audit] if claim_audit else []
-    format_violations = validate_narrative_format(report or "", char_limit) if report_is_llm else []
-    if use_v2 and report and report_is_llm and grounding_ready(v2_pack):
-        format_violations += validate_specificity(report, v2_pack)
-        format_violations += validate_outcome_claim(
-            report or "", game_info.get("result", "?"), detected_color
+
+    def _contract_violations(text: str) -> list[str]:
+        violations = validate_narrative_format(
+            text or "",
+            char_limit,
+            headings=DEEP_HEADINGS if deep_v2 else None,
         )
+        if use_v2 and grounding_ready(v2_pack):
+            violations += validate_specificity(
+                text,
+                v2_pack,
+                headings=DEEP_HEADINGS if deep_v2 else HEADINGS,
+                habit_heading="## Plán na další hry" if deep_v2 else "## Do další hry",
+                min_move_refs=3 if deep_v2 else 2,
+            )
+            violations += validate_outcome_claim(
+                text or "", game_info.get("result", "?"), detected_color
+            )
+        return violations
+
+    format_violations = _contract_violations(report or "") if report_is_llm else []
     # P4: critical claim-audit failures (contradicted outcome/phase, unsupported
     # move/best-move/number) join the hard contract gate for deep runs.
     claim_violations: list[str] = []
@@ -1175,12 +1214,7 @@ async def build_response(
             cascade_log.extend(retry_result["cascade_log"])
             retry_source = retry_result["provider"]
             if retry_report and retry_source not in ("deterministic", "data_dump", "none", None):
-                retry_violations = validate_narrative_format(retry_report, char_limit)
-                if use_v2 and grounding_ready(v2_pack):
-                    retry_violations += validate_specificity(retry_report, v2_pack)
-                    retry_violations += validate_outcome_claim(
-                        retry_report, game_info.get("result", "?"), detected_color
-                    )
+                retry_violations = _contract_violations(retry_report)
                 retry_claim_audit = retry_result.get("claim_audit")
                 retry_claim_violations: list[str] = []
                 if isinstance(retry_claim_audit, dict):
@@ -1382,6 +1416,7 @@ async def build_response(
             "narrative_vector": narrative_vector_summary,
             "narrative_pipeline": {
                 "depth": narrative_depth,
+                **({"blueprint_version": NARRATIVE_DEEP_VERSION} if deep_v2 else {}),
                 "draft_profile": draft_selection.get("profile", ""),
                 "draft_provider": draft_selection.get("provider", ""),
                 "draft_model": draft_selection.get("model", ""),

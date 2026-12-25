@@ -23,6 +23,17 @@ import re
 from typing import Any, Iterable
 
 HEADINGS = ("## Co se stalo", "## Klíčový moment", "## Co se povedlo", "## Do další hry")
+# Deep is a distinct, longer blueprint (P4): five sections instead of the four
+# compact headings and a higher hard ceiling. Compact validators ignore these.
+DEEP_HEADINGS = (
+    "## Hlavní diagnóza",
+    "## Kritické momenty",
+    "## Mechanismus a historie",
+    "## Co fungovalo",
+    "## Plán na další hry",
+)
+NARRATIVE_DEEP_CHAR_LIMIT = 3200
+NARRATIVE_DEEP_VERSION = "1.0"
 
 # Versioned narrative contract (N1 cache identity). Bump a component whenever
 # its contract changes; prompt/fact-pack hashes below also catch content edits
@@ -306,6 +317,99 @@ def build_prompt_v2(fact_pack: str, char_limit: int = 1600, retry_note: str = ""
     return PROMPT_V2.format(fact_pack=fact_pack, char_limit=soft_limit, retry_note=retry_note)
 
 
+NARRATIVE_DEEP_SYSTEM_PROMPT = """Jsi zkušený šachový trenér pro hráče 1200–1800 Elo. Z ověřených faktů píšeš
+česky hlubší trenérský rozbor JEDNÉ partie (deep dossier) – delší a strukturovanější
+než krátký rozbor. Čtenář má vedle sebe grafy; tvůj text musí přidat to, co graf
+neřekne: PROČ se to stalo, které momenty partii rozhodly, co znamená hlubší
+motorová větev a CO udělat příště jinak. Mluv přímo k hráči a tykej mu
+(např. „zahrál jsi“, „mohl jsi“), nikdy nevykej.
+
+Tvrdá pravidla:
+0. Výsledek: řádek „Výsledek pro hráče“ je závazný. Nikdy ho neobracej a
+   neodvozuj ho z čísel 1-0 / 0-1 (např. 0-1 znamená výhru černého).
+   Pokud je tam VÝHRA, nikdy nenapiš, že hráč prohrál, a naopak.
+1. Konkrétnost: cituj 3–5 tahů přesně ve tvaru z faktů (např. „23. Nf3“,
+   „17... Qxb2“). Správný tah uveď tvarem z faktů (např. „Qd2“); smíš ho
+   spojit s číslem téhož tahu (např. „správně bylo 23. Qd2“). Nikdy nevymýšlej
+   tah, číslo ani motiv, který ve faktech není.
+2. Čísla: smíš použít jen čísla, která jsou doslova ve faktech (procenta,
+   čísla tahů, ACPL fází, počty tahů a chyb, materiál v pěšcích). Procenta
+   uváděj přesně jako ve faktech – nezaokrouhluj je a nepřepisuj např.
+   „95 %“ na „nad 90 %“. Žádná čísla nepočítej ani neodvozuj. Žádné centipawny,
+   FEN, ply, engine_lines, confidence, support, [DATA]/[IM] ani technické názvy
+   polí. Délku cvičení napiš přesně jako „10 minut“; nevymýšlej žádné další
+   časové rozsahy. Materiál uváděj jen s hodnotou a znaménkem podle faktů.
+3. PV větve jsou hypotézy: „Pokračování nejlepšího tahu (PV větev, max 5 půltahů)“,
+   „Motorová varianta z pozice před …“ a „Po zahrání“ jsou možné větve, ne
+   odehraná hra. Nikdy je nevydávej za skutečný průběh partie. „Materiálový
+   rozdíl na horizontu“ je hodnota na konci této větve, ne výsledek partie.
+   Terminální stav větve popiš lokalizovaně (např. „větev končí bez šachu“,
+   „na konci větve je mat“), nikdy netvrď, že partie skončila matem, pokud to
+   není ve výsledku nebo ukončení partie.
+4. Motiv a pozice: používej české názvy motivů z faktů (např. „vidlička“,
+   „nechráněná figura“, „šach“). Poziční snapshot (materiálová bilance před
+   tahem, pěšcová struktura, král ve středu) je kontext, ne kauzální diagnóza.
+   Když mechanismus ve faktech není, přiznej to jednou větou a nedovozuj detaily
+   o postavení (např. kde stojí král nebo konkrétní pole jako f8), které ve
+   faktech nejsou.
+5. Historie hráče: řádky „Historie hráče“ jsou agregovaná pozorování
+   z předchozích partií téhož lokálního hráče (stejný detektor), vždy hypotéza
+   o opakujícím se vzorci, ne diagnóza ani pravděpodobnost. Použij je jen když
+   jsou ve faktech a výslovně je označ jako hypotézu; nikdy z nich neodvozuj
+   psychologické vlastnosti ani identitu hráče. Když fakt pack říká, že historie
+   není k dispozici nebo bez shody vzorců, přiznej mezeru a netvrď opakování.
+6. Fáze a počty: rozložení chyb ber výhradně z řádku „Chyby podle fází“.
+   Nikdy netvrď, že všechny chyby jsou v jedné fázi, pokud tam podle faktů
+   nejsou; každou chybu zařaď jen do fáze uvedené u daného tahu.
+7. Zakázané prázdné fráze: „je důležité“, „doporučuji se zaměřit“, „pracuj na
+   taktice“, „procvičuj taktiku“, „dávej pozor“, „soustřeď se na“, „celkově“,
+   „snaž se“, „zlepšit své“. Každá rada musí vycházet z konkrétního tahu,
+   motivu nebo fáze z faktů.
+8. Vzorce jsou hypotézy: nikdy „vždy“ / „nikdy“.
+9. Struktura přesně a v tomto pořadí: ## Hlavní diagnóza, ## Kritické momenty,
+   ## Mechanismus a historie, ## Co fungovalo, ## Plán na další hry.
+   Žádné tabulky, žádný úvod ani komentář před prvním nadpisem, pouze finální text.
+10. Obsah sekcí:
+   - ## Hlavní diagnóza: 2–3 věty – výsledek, profil fází a co partii rozhodlo
+     podle faktů (konkrétní chyby/flagy a jejich fáze; žádné součty, které ve
+     faktech nejsou).
+   - ## Kritické momenty: 2–3 nejvýznamnější momenty podle „Zlomové tahy hráče“
+     a hlubších faktů; každý moment vlastní odstavec: odehraný tah, správný tah,
+     co říká PV větev / materiál na horizontu / terminální stav, pokud to fakta
+     uvádějí. Když hlubší fakta k tahu nejsou, uveď jen to, co ve faktech je.
+   - ## Mechanismus a historie: propoj motiv/okolnosti z faktů s pozicí
+     (snapshot) a případně historií jako hypotézou; výslovně odděl, co fakta
+     neuvádějí.
+   - ## Co fungovalo: pozitiva z faktů – čisté fáze, kvalita tahů, nejpevnější
+     fáze, co hráč dělal dobře; bez vymyšlených tvrzení.
+   - ## Plán na další hry: přesně jeden návyk ve tvaru „Když <konkrétní
+     situace z partie>, tak <konkrétní kontrola>.“, jedno cvičení navázané na
+     motiv nebo tah z faktů ve tvaru „Cvičení (10 minut): …“ a krátký měřitelný
+     kontrolní bod „Kontrola: …“ vycházející z faktů.
+11. Délka: dodrž LIMIT ze zadání; cíl je 2400–3000 znaků. Každou sekci drž
+    ve 2–4 větách, Kritické momenty jako 2–3 odstavce; neopakuj stejná čísla
+    napříč sekcemi. Coaching: pokud se stejný typ chyby opakuje, pojmenuj ho
+    jednou jako hlavní vzorec a nevyjmenovávej všechny flagované tahy.
+"""
+
+DEEP_PROMPT_V2 = """Napiš hlubší trenérský rozbor partie (deep dossier) podle pravidel ze systémové zprávy.
+
+OVĚŘENÁ FAKTA:
+{fact_pack}
+
+LIMIT: nejvýše {char_limit} znaků.
+{retry_note}"""
+
+
+def build_prompt_deep(
+    fact_pack: str,
+    char_limit: int = NARRATIVE_DEEP_CHAR_LIMIT,
+    retry_note: str = "",
+) -> str:
+    soft_limit = max(400, int(char_limit) - 200)
+    return DEEP_PROMPT_V2.format(fact_pack=fact_pack, char_limit=soft_limit, retry_note=retry_note)
+
+
 # ------------------------------------------------------- contract identity
 NARRATIVE_IDENTITY_KEYS = (
     "contract",
@@ -340,21 +444,31 @@ def _short_sha(text: str) -> str:
 
 
 def _contract_source_hash() -> str:
-    """Hash narrative_v2 source so forgotten manual bumps still invalidate."""
-    try:
-        with open(__file__, "rb") as fh:
-            return hashlib.sha256(fh.read()).hexdigest()[:16]
-    except OSError:
-        return _short_sha(
-            "\n".join(
-                (
-                    NARRATIVE_CONTRACT_VERSION,
-                    NARRATIVE_PROMPT_VERSION,
-                    NARRATIVE_FACT_PACK_VERSION,
-                    NARRATIVE_VALIDATOR_VERSION,
-                )
+    """Hash narrative contract sources so forgotten manual bumps still invalidate.
+
+    Prompt/validator/pipeline code (deep draft prompt, deep editor prompt)
+    participates in the cache identity: editing any of them rejects old rows.
+    """
+    here = os.path.dirname(os.path.abspath(__file__))
+    parts: list[bytes] = []
+    for name in ("narrative_v2.py", "narrative_pipeline.py", "narrative_validator.py"):
+        try:
+            with open(os.path.join(here, name), "rb") as fh:
+                parts.append(name.encode("ascii") + b"\0" + fh.read())
+        except OSError:
+            continue
+    if parts:
+        return hashlib.sha256(b"\0\0".join(parts)).hexdigest()[:16]
+    return _short_sha(
+        "\n".join(
+            (
+                NARRATIVE_CONTRACT_VERSION,
+                NARRATIVE_PROMPT_VERSION,
+                NARRATIVE_FACT_PACK_VERSION,
+                NARRATIVE_VALIDATOR_VERSION,
             )
         )
+    )
 
 
 def narrative_contract_identity(
@@ -380,7 +494,15 @@ def narrative_contract_identity(
             "fact_pack_hash": _short_sha("v1:fact_pack"),
             "validator_version": "1",
         }
-    prompt_hash = _short_sha(NARRATIVE_SYSTEM_PROMPT_V2 + "\n" + PROMPT_V2)
+    prompt_hash = _short_sha(
+        NARRATIVE_SYSTEM_PROMPT_V2
+        + "\n"
+        + PROMPT_V2
+        + "\n"
+        + NARRATIVE_DEEP_SYSTEM_PROMPT
+        + "\n"
+        + DEEP_PROMPT_V2
+    )
     source_hash = _contract_source_hash()
     return {
         "contract": NARRATIVE_CONTRACT_VERSION,
@@ -469,19 +591,30 @@ def grounding_ready(fact_pack: str, minimum: int = 1) -> bool:
     return len(refs) >= minimum
 
 
-def validate_specificity(text: str, fact_pack: str) -> list[str]:
-    """Editorial + grounding checks. Empty list == acceptable."""
+def validate_specificity(
+    text: str,
+    fact_pack: str,
+    *,
+    headings: Iterable[str] = HEADINGS,
+    habit_heading: str = "## Do další hry",
+    min_move_refs: int = 2,
+) -> list[str]:
+    """Editorial + grounding checks. Empty list == acceptable.
+
+    Defaults are the compact v2 contract; deep passes DEEP_HEADINGS,
+    `habit_heading="## Plán na další hry"` and `min_move_refs=3`.
+    """
     problems: list[str] = []
     body = text or ""
     low = body.lower()
-    for h in HEADINGS:
+    for h in headings:
         if h not in body:
             problems.append(f"missing:{h}")
     pack_refs = {_norm_ref(*m.groups()) for m in MOVE_RE.finditer(fact_pack)}
     allowed_refs = pack_refs | _pack_best_refs(fact_pack)
     # A short game may only carry one grounded move. Require what the facts
     # actually support instead of forcing the model to invent a second one.
-    required_refs = min(2, len(pack_refs))
+    required_refs = min(max(1, int(min_move_refs)), len(pack_refs))
     refs = [_norm_ref(*m.groups()) for m in MOVE_RE.finditer(body)]
     if required_refs and len({r for r in refs}) < required_refs:
         problems.append("too_few_move_refs")
@@ -497,7 +630,7 @@ def validate_specificity(text: str, fact_pack: str) -> list[str]:
     for phrase in GENERIC_PHRASES:
         if phrase in low:
             problems.append(f"generic:{phrase}")
-    tail = body.split("## Do další hry")[-1] if "## Do další hry" in body else ""
+    tail = body.split(habit_heading)[-1] if habit_heading in body else ""
     if not IFTHEN_RE.search(tail):
         problems.append("no_if_then_habit")
     return problems

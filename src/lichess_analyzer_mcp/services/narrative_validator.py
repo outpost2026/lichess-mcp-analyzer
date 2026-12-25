@@ -13,6 +13,7 @@ Usage:
 """
 
 import re
+from collections.abc import Sequence
 from typing import Optional
 
 from lichess_analyzer_mcp.models.analysis import BlunderFactSheet
@@ -220,8 +221,17 @@ FORMAT_FORBIDDEN = (
 )
 
 
-def validate_narrative_format(text: str, max_chars: int = 1200) -> list[str]:
-    """Check the editorial contract, not chess truth."""
+def validate_narrative_format(
+    text: str,
+    max_chars: int = 1200,
+    *,
+    headings: Sequence[str] | None = None,
+) -> list[str]:
+    """Check the editorial contract, not chess truth.
+
+    `headings=None` keeps the compact v2 four-heading contract; deep passes
+    its own five-heading blueprint.
+    """
     problems: list[str] = []
     body = (text or "").strip()
     if not body:
@@ -238,7 +248,11 @@ def validate_narrative_format(text: str, max_chars: int = 1200) -> list[str]:
         )
         if re.search(pattern, lowered):
             problems.append(f"forbidden:{token}")
-    required = ("## Co se stalo", "## Klíčový moment", "## Co se povedlo", "## Do další hry")
+    required = (
+        tuple(headings)
+        if headings is not None
+        else ("## Co se stalo", "## Klíčový moment", "## Co se povedlo", "## Do další hry")
+    )
     for heading in required:
         if heading not in body:
             problems.append(f"missing:{heading}")
