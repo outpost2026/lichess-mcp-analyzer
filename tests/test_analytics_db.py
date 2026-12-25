@@ -288,11 +288,20 @@ def test_narrative_identity_roundtrip_and_stale_matching(tmp_path):
     db = str(tmp_path / "analytics.db")
     identity = _narrative_identity()
     entry = put_narrative(
-        db, "abcd1234", "white", "## text", "OpenCode Go", "glm", identity=identity
+        db,
+        "abcd1234",
+        "white",
+        "## text",
+        "OpenCode Go",
+        "glm",
+        identity=identity,
+        cost_usd=0.0012345,
     )
     assert entry["cache_identity"] == narrative_identity_hash(identity)
+    assert entry["cost_usd"] == 0.001234
     cached = get_narrative(db, "abcd1234", "white")
     assert cached is not None
+    assert cached["cost_usd"] == 0.001234
     assert cached["prompt_version"] == "2.4"
     assert cached["fact_pack_variant"] == "base"
     assert cached["analysis_run_id"] == "134de57d58c889ad"

@@ -2379,11 +2379,16 @@ async function loadNarrative(id, mode = "cached") {
       return;
     }
     renderNarrative(box, data.report);
+    const costText =
+      typeof data.cost_usd === "number" && Number.isFinite(data.cost_usd)
+        ? ` · $${data.cost_usd.toFixed(6).replace(/0+$/, "").replace(/\.$/, "")}`
+        : "";
     const metaText =
       `${data.provider || "neznámý provider"}` +
       (data.model ? ` · ${data.model}` : "") +
       (data.narrative_depth ? ` · ${data.narrative_depth}` : "") +
       ` · ${data.chars || 0} znaků` +
+      costText +
       (data.status ? ` · ${data.status}` : "") +
       (data.source === "generated" ? " · nově vygenerováno" : "");
     $("narrative-meta").textContent = metaText;

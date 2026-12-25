@@ -502,16 +502,18 @@ def _llm_attempts(cascade_log: list[dict]) -> list[dict]:
         retryable = status in (429,) or (isinstance(status, int) and status >= 500)
         if status is None and "timed out" in error.lower():
             retryable = True
-        attempts.append(
-            {
-                "provider": entry.get("provider", "?"),
-                "model": entry.get("model"),
-                "http_status": status,
-                "skipped": bool(entry.get("skipped")),
-                "error": error or None,
-                "retryable": retryable,
-            }
-        )
+        attempt = {
+            "provider": entry.get("provider", "?"),
+            "model": entry.get("model"),
+            "http_status": status,
+            "skipped": bool(entry.get("skipped")),
+            "error": error or None,
+            "retryable": retryable,
+        }
+        cost = entry.get("cost_usd")
+        if isinstance(cost, (int, float)) and not isinstance(cost, bool):
+            attempt["cost_usd"] = round(float(cost), 6)
+        attempts.append(attempt)
     return attempts
 
 
@@ -522,6 +524,17 @@ def _token_totals(cascade_log: list[dict]) -> dict:
         inp += int(entry.get("prompt_tokens") or entry.get("estimated_input_tokens") or 0)
         out += int(entry.get("completion_tokens") or 0)
     return {"input": inp, "output": out}
+
+
+def _cost_total(cascade_log: list[dict]) -> float:
+    total = 0.0
+    for entry in cascade_log:
+        if not isinstance(entry, dict) or entry.get("skipped"):
+            continue
+        cost = entry.get("cost_usd")
+        if isinstance(cost, (int, float)) and not isinstance(cost, bool):
+            total += float(cost)
+    return round(total, 6)
 
 
 _SOFT_VIOLATION_PREFIXES = ("too_long", "ungrounded_number:", "generic:")
@@ -1264,6 +1277,7 @@ async def build_response(
             "configured_providers": llm_status.get("total_configured", 0),
             "timeout_s": round(llm_timeout, 3),
             "tokens": tokens,
+            "cost_usd": _cost_total(cascade_log),
             **(
                 {"format_valid": not format_violations, "format_violations": format_violations}
                 if llm_ok

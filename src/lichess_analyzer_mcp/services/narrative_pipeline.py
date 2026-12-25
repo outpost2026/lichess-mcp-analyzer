@@ -223,6 +223,18 @@ StageCall = Callable[
 ]
 
 
+def _log_cost_usd(log: object) -> float:
+    total = 0.0
+    if isinstance(log, list):
+        for entry in log:
+            if not isinstance(entry, dict) or entry.get("skipped"):
+                continue
+            value = entry.get("cost_usd")
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                total += float(value)
+    return round(total, 6)
+
+
 def _usable(text: str | None, provider: str | None) -> bool:
     return bool(text and str(text).strip()) and str(provider or "") not in (
         "",
@@ -276,6 +288,7 @@ def run_narrative_pipeline(
             "provider": draft_provider,
             "chars": len(str(draft or "")),
             "elapsed_s": round(time.monotonic() - started, 3),
+            "cost_usd": _log_cost_usd(draft_log),
         }
     ]
     report = draft
@@ -303,6 +316,7 @@ def run_narrative_pipeline(
                 "provider": editor_provider,
                 "chars": len(str(edited or "")),
                 "elapsed_s": round(time.monotonic() - started, 3),
+                "cost_usd": _log_cost_usd(editor_log),
             }
         )
         if _usable(edited, editor_provider):
@@ -318,4 +332,5 @@ def run_narrative_pipeline(
         "depth": resolved_depth,
         "stages": stages,
         "elapsed_s": round(time.monotonic() - started, 3),
+        "cost_usd": round(sum(float(stage.get("cost_usd") or 0) for stage in stages), 6),
     }

@@ -127,6 +127,7 @@ CREATE TABLE IF NOT EXISTS narratives (
     narrative_depth TEXT,
     narrative_profile TEXT,
     cache_identity TEXT,
+    cost_usd REAL,
     PRIMARY KEY (game_id, color)
 );
 """
@@ -188,6 +189,7 @@ def _connect(db_path: str) -> sqlite3.Connection:
             **{name: "TEXT" for name in NARRATIVE_IDENTITY_COLUMNS if name != "depth"},
             "depth": "INTEGER",
             "cache_identity": "TEXT",
+            "cost_usd": "REAL",
         },
     )
     return conn
@@ -650,7 +652,7 @@ def get_narrative(db_path: str, game_id: str, color: str) -> dict[str, Any] | No
         row = conn.execute(
             "SELECT game_id, color, report, provider, model, chars, ts, "
             + ", ".join(NARRATIVE_IDENTITY_COLUMNS)
-            + ", cache_identity FROM narratives WHERE game_id=? AND color=?",
+            + ", cache_identity, cost_usd FROM narratives WHERE game_id=? AND color=?",
             (game_id, color),
         ).fetchone()
         return dict(row) if row else None
@@ -665,6 +667,7 @@ def put_narrative(
     model: str | None = None,
     *,
     identity: Mapping[str, Any] | None = None,
+    cost_usd: float | None = None,
 ) -> dict[str, Any]:
     complete = bool(identity) and all(
         (identity or {}).get(name) not in (None, "") for name in NARRATIVE_IDENTITY_COLUMNS
@@ -688,6 +691,11 @@ def put_narrative(
         "ts": int(time.time() * 1000),
         **fields,
         "cache_identity": cache_identity,
+        "cost_usd": (
+            round(float(cost_usd), 6)
+            if isinstance(cost_usd, (int, float)) and not isinstance(cost_usd, bool)
+            else None
+        ),
     }
     columns = (
         "game_id",
@@ -699,6 +707,7 @@ def put_narrative(
         "ts",
         *NARRATIVE_IDENTITY_COLUMNS,
         "cache_identity",
+        "cost_usd",
     )
     updates = ", ".join(f"{column}=excluded.{column}" for column in columns[3:])
     placeholders = ",".join("?" for _ in columns)

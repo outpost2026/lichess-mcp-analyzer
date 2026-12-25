@@ -28,7 +28,7 @@ Historický audit z 2026-12-21 (E01–E16, měření tří her, rešerše a star
 
 ## 2. Architektura a tok dat (stav 2026-12-22)
 
-Bridge **0.6.0**, extension **0.6.0**.
+Bridge **0.6.1**, extension **0.6.1**.
 
 ```
 html report (extension/report.html + report.js)
@@ -118,7 +118,7 @@ services/coaching_base.safe_llm_call -> services/llm_client.py
 
 - **Historie = implicitní single-user historie.** Lichess anonymní režim nedává username; `analytics.db` je perspektiva jednoho lokálního hráče proti poolu soupeřů. Žádný username sloupec se nedoplňuje. `player_history()` v `scripts/analytics_db.py` je read-only: vyloučí aktuální hru, počítá `DISTINCT game_id`, filtruje stejnou `detector_version`, minimum N=3 předchozí hry a vylučuje legacy hry uložené ve dvou barvách (ambiguous perspective).
 - **`recommend_deep` je pouze poradní.** `services/deep_recommendation.py` kombinuje signály partie (`moves_analyzed >= 20`, numerický `max(wp_loss) >= 0.18`, `decisive`, `momentum` s `mate_missed > 0`) a historie (opakovaný pattern stejného detektoru v >= 3 předchozích hrách, aktuální `sev` high/critical; hypotéza, ne pravděpodobnost). Není součástí compact 3.0; bridge endpoint `GET /games/{id}/deep-recommendation` vrací `recommended`, `reasons`, `game_signals`, `history_signals`, `disclaimer`.
-- **UI volba:** extension 0.5.0 zobrazí badge s důvody, checkbox „Zohlednit historii hráče“ (výchozí zapnuto, lze vypnout) a ponechá `compact/deep` na uživateli. Doporučení nikdy nespustí LLM; deep generování je vždy explicitní akce. Od 0.6.0 se LLM rozbor **neukládá automaticky** do `mdDir`; stažení `.md` spustí až tlačítko „Uložit .md“.
+- **UI volba:** extension 0.5.0 zobrazí badge s důvody, checkbox „Zohlednit historii hráče“ (výchozí zapnuto, lze vypnout) a ponechá `compact/deep` na uživateli. Doporučení nikdy nespustí LLM; deep generování je vždy explicitní akce. Od 0.6.0 se LLM rozbor **neukládá automaticky** do `mdDir`; stažení `.md` spustí až tlačítko „Uložit .md“. Od 0.6.1 nese každý attempt/stage `cost_usd` a celkové `llm.cost_usd`; OpenRouter používá skutečný `usage.cost`, OpenCode Go `opencode.list_cost` (allowance zvlášť), cena se ukládá do `narratives.cost_usd` a zobrazí v meta řádku rozboru. Čerstvé CSV OpenRouter aktivity se sanitizuje přes `scripts/import_openrouter_costs.py` do `data/llm_cost_summary.json` (bez identit/geo/klíčů).
 - **Deep plán:** opt-in deep bude rozšířením interního `narrative_fact_vector` (PV horizont, poziční snapshot, historická fakta), ne novým veřejným JSON kontraktem; deep fact verze vstoupí do cache identity. Plný tactical motif tagger je samostatný gated research. Podrobnosti a fáze P3-P5: `03_ASPIRATIONAL_ROADMAP.md` §9 a `AUDIT_INTEGRATION_2026-11-13.md` §16.6 (D55-D59).
 
 ---

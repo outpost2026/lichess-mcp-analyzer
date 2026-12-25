@@ -68,7 +68,7 @@ COACH = os.path.join(ROOT, "scripts", "coach_single.py")
 COACH_FULL = os.path.join(ROOT, "scripts", "coach.py")
 POSITION_SCRIPT = os.path.join(ROOT, "scripts", "analyze_position.py")
 
-VERSION = "0.6.0"
+VERSION = "0.6.1"
 NARRATIVE_TIMEOUT_S = 28.0  # MV3 fetch ceiling is 30 s
 NARRATIVE_DEEP_TIMEOUT_S = 120.0  # deep is run as an async /jobs task
 POSITION_TIMEOUT_S = 240.0  # single-position MultiPV deep-dive (d20-d24)
@@ -404,6 +404,25 @@ def _llm_narrative_facts_hash(llm: Any) -> str | None:
     return digest if _NARRATIVE_HASH_RE.fullmatch(digest) else None
 
 
+def _doc_cost_usd(doc: dict[str, Any]) -> float | None:
+    """Actual/list API cost recorded for a generated narrative document."""
+    llm = doc.get("llm")
+    if isinstance(llm, dict):
+        direct = llm.get("cost_usd")
+        if isinstance(direct, (int, float)) and not isinstance(direct, bool):
+            return round(float(direct), 6)
+    total = 0.0
+    seen = False
+    for entry in doc.get("cascade_log") or []:
+        if not isinstance(entry, dict) or entry.get("skipped"):
+            continue
+        cost = entry.get("cost_usd")
+        if isinstance(cost, (int, float)) and not isinstance(cost, bool):
+            total += float(cost)
+            seen = True
+    return round(total, 6) if seen else None
+
+
 def _report_input_facts_hash(reports_dir: str, game_id: str, color: str, depth: int) -> str:
     """Fact-vector hash of the newest current report for this perspective."""
     if not os.path.isdir(reports_dir):
@@ -619,7 +638,7 @@ def find_narrative(
         candidate = _report_narrative_identity(doc, color, report_depth)
         if candidate is None or not _identity_matches_expected(candidate, expected):
             continue
-        return {
+        found = {
             "file": os.path.basename(path),
             "report": text,
             "chars": len(text),
@@ -628,6 +647,10 @@ def find_narrative(
             "source": "report",
             "cache_hit": True,
         }
+        cost_usd = _doc_cost_usd(doc)
+        if cost_usd is not None:
+            found["cost_usd"] = cost_usd
+        return found
     return None
 
 
@@ -834,7 +857,17 @@ def generate_narrative(
     )
     if not identity.get("input_facts_hash"):
         raise RuntimeError("narrative identity missing input_facts_hash")
-    entry = put_narrative(db_path, game_id, color, report, provider, model, identity=identity)
+    cost_usd = _doc_cost_usd(doc)
+    entry = put_narrative(
+        db_path,
+        game_id,
+        color,
+        report,
+        provider,
+        model,
+        identity=identity,
+        cost_usd=cost_usd,
+    )
     entry["source"] = "generated"
     entry["cache_hit"] = False
     return entry

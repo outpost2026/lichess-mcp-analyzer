@@ -195,6 +195,7 @@ def test_openrouter_request_headers_model_override_and_reported_cost(monkeypatch
     assert log["provider_route"] == "DeepInfra"
     assert log["reported_cost_usd"] == 0.00043
     assert log["cost_usd"] == 0.00043
+    assert log["cost_basis"] == "provider_reported"
     assert log["error"] is None
 
 
@@ -231,6 +232,10 @@ def test_opencode_go_headers_and_allowance(monkeypatch):
     assert captured["payload"]["reasoning_effort"] == "low"
     assert log["opencode"]["billing_source"] == "go"
     assert log["opencode"]["allowance"] == 0.00037
+    # Go draws from subscription; list_cost is the comparable API price.
+    assert log["cost_usd"] == 0.001
+    assert log["cost_basis"] == "opencode_list_cost"
+    assert log["allowance_usd"] == 0.00037
 
 
 def test_pinned_provider_is_exposed_and_limits_cascade(monkeypatch):

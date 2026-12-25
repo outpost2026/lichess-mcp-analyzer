@@ -293,6 +293,9 @@ def _call_llm(
 
         resp.raise_for_status()
         data = resp.json()
+        response_id = data.get("id")
+        if isinstance(response_id, str) and response_id.strip():
+            token_log["generation_id"] = response_id.strip()
 
         usage = data.get("usage", {})
         if usage:
@@ -348,15 +351,44 @@ def _call_llm(
                     token_log.get("estimated_input_tokens", 0) + token_log["completion_tokens"]
                 )
 
-        # Cost estimate (prefer provider-reported cost when present, e.g. OpenRouter)
+        # Cost estimate (prefer provider-reported cost when present, e.g. OpenRouter).
+        # OpenCode Go reports usage.cost=0 because calls draw from the subscription
+        # allowance, but returns opencode.list_cost (API list price) and allowance;
+        # use list_cost as the comparable API cost and keep allowance separately.
         pt = token_log.get("prompt_tokens", token_log.get("estimated_input_tokens", 0))
         ct = token_log.get("completion_tokens", 0)
         reported_cost = usage.get("cost") if isinstance(usage, dict) else None
-        if isinstance(reported_cost, (int, float)) and not isinstance(reported_cost, bool):
-            token_log["reported_cost_usd"] = round(float(reported_cost), 8)
-            token_log["cost_usd"] = round(float(reported_cost), 6)
+        reported_num = (
+            float(reported_cost)
+            if isinstance(reported_cost, (int, float)) and not isinstance(reported_cost, bool)
+            else None
+        )
+        opencode_usage = usage.get("opencode") if isinstance(usage, dict) else None
+        list_cost = opencode_usage.get("list_cost") if isinstance(opencode_usage, dict) else None
+        list_num = (
+            float(list_cost)
+            if isinstance(list_cost, (int, float)) and not isinstance(list_cost, bool)
+            else None
+        )
+        allowance = opencode_usage.get("allowance") if isinstance(opencode_usage, dict) else None
+        if isinstance(allowance, (int, float)) and not isinstance(allowance, bool):
+            token_log["allowance_usd"] = round(float(allowance), 8)
+        if list_num is not None:
+            token_log["list_cost_usd"] = round(list_num, 8)
+        if reported_num is not None and (reported_num > 0 or list_num is None):
+            token_log["reported_cost_usd"] = round(reported_num, 8)
+            token_log["cost_usd"] = round(reported_num, 6)
+            token_log["cost_basis"] = "provider_reported"
+        elif list_num is not None:
+            token_log["cost_usd"] = round(list_num, 6)
+            token_log["cost_basis"] = "opencode_list_cost"
+        elif reported_num is not None:
+            token_log["reported_cost_usd"] = round(reported_num, 8)
+            token_log["cost_usd"] = round(reported_num, 6)
+            token_log["cost_basis"] = "provider_reported"
         else:
             token_log["cost_usd"] = round(_estimate_cost(provider_name, pt, ct), 6)
+            token_log["cost_basis"] = "provider_estimate"
 
         return content, token_log
 

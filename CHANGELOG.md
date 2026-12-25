@@ -8,6 +8,18 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [LLM-COST] - 2026-12-25
+
+Bridge/extension **0.6.1**: reálné ceny API volání v metadatech, DB a UI + sanitizovaný import OpenRouter CSV.
+
+- `services/llm_client.py`: `generation_id` z odpovědi, `cost_basis` (`provider_reported` / `opencode_list_cost` / `provider_estimate`), `list_cost_usd`, `allowance_usd`. OpenCode Go už není `cost_usd=0`: používá `opencode.list_cost` jako srovnatelnou cenu API volání (allowance zůstává zvlášť); OpenRouter dál používá skutečný `usage.cost` (ověřeno proti CSV).
+- `services/narrative_pipeline.py`: každý stage nese `cost_usd`; pipeline vrací celkový `cost_usd`.
+- `tools/coaching_single_game.py`: `llm.attempts[].cost_usd` a celkové `llm.cost_usd`.
+- `scripts/analytics_db.py`: `narratives.cost_usd` (aditivní migrace), `put_narrative(cost_usd=...)`; `scripts/bridge.py` ukládá a vrací cenu v `/narrative` (cache hit i generated, i report fallback).
+- `extension/report.js`: meta řádek LLM rozboru zobrazí cenu (`$0.001187`) pokud je dostupná; žádné automatické ukládání MD beze změny.
+- `scripts/import_openrouter_costs.py`: čte čerstvé OpenRouter activity CSV, zahodí identitu/geo/klíč/session a uloží jen sanitizovaný souhrn do `data/llm_cost_summary.json`. Ověřeno na `openrouter_activity_2026-12-25.csv`: 22 volání, 13 modelů, celkem **$0.27809467**; např. Sonnet 5.6 $0.01975, MiMo $0.000671, Mistral Large 2512 $0.001674, GPT-6 Luna $0.001187, DeepSeek 1214 10 volání celkem $0.009088.
+- Testy: `tests/test_llm_pipeline_fix.py` (cost_basis/list_cost), `test_analytics_db.py` (cost_usd roundtrip), `test_extension_background.py` (cost display) -> **864 passed / 18 deselected**; ruff/mypy PASS.
+
 ## [MODEL-OPTIONS] - 2026-12-25
 
 Bridge/extension **0.6.0**: kandidátní LLM profily pro OpenRouter/OpenCode a uložení LLM narace jen na vyžádání.

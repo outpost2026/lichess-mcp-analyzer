@@ -4,8 +4,8 @@ status: CURRENT STATE / PŘEDÁVACÍ ARTIFACT
 repo: outpost2026/lichess-mcp-analyzer
 branch: main
 contracts: compact 3.0 | detailed 1.2 | cross-game 1.4 | game_full 1.0
-bridge_version: 0.6.0
-extension_version: 0.6.0
+bridge_version: 0.6.1
+extension_version: 0.6.1
 detector: DBCL-20261117-dev
 last_audited_head: 328bba2
 last_docs_audit: 2026-12-25
@@ -23,7 +23,7 @@ znovu ověřen na HEAD `9885148` dne
 
 > **2026-12-24 update (opravy po de novo auditu):** HEAD obsahuje fixy AUD-P1-1..P1-5 a AUD-P2-1..P2-7, včetně compact **3.0** (moves_analyzed + phase move_count; bez report/precision v compact buildu). Kanonický detail viz `CHANGELOG.md` [NARRATIVE] De novo audit fixes; tento handoff je historický snapshot 2026-12-23 (měření LLM narací z 2026-12-22).
 >
-> **2026-12-25 update:** všech 7 Gemini ISSUE-1..7 je hotových (termination, board_phase, capped metriky + wp_loss, prev_move/clocky, kvalita, decisive/momentum flagy, SNR cleanup), compact **3.0** zůstává aditivní. P1/P2 deep plánu: single-user historie (`scripts/analytics_db.py` `player_history()`, bez username) + deterministický `recommend_deep` (`services/deep_recommendation.py`) + bridge endpoint a UI badge/reasons + history toggle; P3a: `services/deep_facts.py` PV horizont + poziční snapshot v interním narrative vektoru, `deep_fact_version=1.0`. Bridge/extension **0.6.0**: kandidátní profily `deepseek` (OpenCode Go `deepseek-v4.1-flash`), `big_pickle` (OpenCode Zen `big-pickle`, shared OpenCode key), `sonnet`, `mimo`, `mistral` (OpenRouter); LLM narace se už neukládá automaticky, `.md` stahuje jen tlačítko „Uložit .md“. Testy **864 passed / 18 deselected**. Rozhodnutí D55-D59 a fáze P0-P5 viz `AUDIT_INTEGRATION_2026-11-13.md` §16.6 a `03_ASPIRATIONAL_ROADMAP.md` §9. N7 security cleanup, P3b historická fakta, P4 claims audit/editor bakeoff, P5 evaluace a browser E2E zůstávají otevřené.
+> **2026-12-25 update:** všech 7 Gemini ISSUE-1..7 je hotových (termination, board_phase, capped metriky + wp_loss, prev_move/clocky, kvalita, decisive/momentum flagy, SNR cleanup), compact **3.0** zůstává aditivní. P1/P2 deep plánu: single-user historie (`scripts/analytics_db.py` `player_history()`, bez username) + deterministický `recommend_deep` (`services/deep_recommendation.py`) + bridge endpoint a UI badge/reasons + history toggle; P3a: `services/deep_facts.py` PV horizont + poziční snapshot v interním narrative vektoru, `deep_fact_version=1.0`. Bridge/extension **0.6.1**: kandidátní profily `deepseek` (OpenCode Go `deepseek-v4.1-flash`), `big_pickle` (OpenCode Zen `big-pickle`, shared OpenCode key), `sonnet`, `mimo`, `mistral` (OpenRouter); LLM narace se už neukládá automaticky, `.md` stahuje jen tlačítko „Uložit .md“; skutečné ceny API volání (`llm.cost_usd`, `narratives.cost_usd`, meta řádek) + sanitizovaný import OpenRouter CSV (`scripts/import_openrouter_costs.py`). Testy **864 passed / 18 deselected**. Rozhodnutí D55-D59 a fáze P0-P5 viz `AUDIT_INTEGRATION_2026-11-13.md` §16.6 a `03_ASPIRATIONAL_ROADMAP.md` §9. N7 security cleanup, P3b historická fakta, P4 claims audit/editor bakeoff, P5 evaluace a browser E2E zůstávají otevřené.
 
 ## 0. Rychlý start
 
@@ -49,7 +49,7 @@ node --check extension\report.js; node --check extension\background.js; node --c
 |---|---|
 | Branch / remote | `main`, **ahead 23** oproti `origin/main` (`baec5e3`); push pouze na explicitní vyžádání |
 | Working tree | čistý |
-| Bridge / extension | **0.6.0 / 0.6.0** |
+| Bridge / extension | **0.6.1 / 0.6.1** |
 | Testy | **864 passed / 18 deselected** (fast gate; 18 real-engine testů je deselected, poslední plné ověření real-engine sady viz CHANGELOG) |
 | Ruff / mypy | PASS / PASS (84 souborů) |
 | Docs | 12 aktivních docs, budget < 322 kB (`scripts/verify_docs_trimming.py` PASS); `_ARCHIVE` není aktivní navigace |
