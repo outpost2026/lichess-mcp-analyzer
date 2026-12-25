@@ -669,6 +669,59 @@ def test_deep_build_response_reports_unfixed_claim_violation_as_invalid(monkeypa
     )
 
 
+def test_deep_only_played_pv_probe_runs_only_for_deep_llm(monkeypatch):
+    _install(monkeypatch)
+    monkeypatch.setenv("NARRATIVE_V2", "1")
+    analysis = _analysis()
+    import lichess_analyzer_mcp.services.pv_recovery as pv
+
+    calls = []
+    monkeypatch.setattr(
+        pv,
+        "recover_missing_played_pv",
+        lambda obj, depth=0, **kwargs: calls.append(depth) or {},
+    )
+    monkeypatch.setattr(
+        cs,
+        "safe_llm_call",
+        lambda *a, **k: (
+            _deep_report(),
+            [{"provider": "FakeProvider", "model": "m"}],
+            False,
+            "FakeProvider",
+        ),
+    )
+    common = dict(
+        game_id="testgame",
+        username="",
+        detected_color="white",
+        depth=14,
+        mode="fast",
+        deadline_s=60.0,
+        analysis_obj=analysis,
+        io_s=0.0,
+        use_llm=True,
+        ctx=None,
+        output_format="detailed",
+    )
+    asyncio.run(
+        cs.build_response(
+            **common,
+            call_started=__import__("time").perf_counter(),
+            narrative_depth="compact",
+        )
+    )
+    assert calls == []
+    asyncio.run(
+        cs.build_response(
+            **common,
+            call_started=__import__("time").perf_counter(),
+            narrative_depth="deep",
+        )
+    )
+    assert calls == [14]
+
+
 def test_deep_build_response_enforces_deep_blueprint_not_compact(monkeypatch):
     _install(monkeypatch)
     monkeypatch.setenv("NARRATIVE_V2", "1")

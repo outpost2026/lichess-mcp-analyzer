@@ -1,0 +1,139 @@
+{
+  "schema": "gambit_repertoire",
+  "version": "1.0",
+  "description": "Deterministic starter Gambit Repertoire KB: intentional opening gambits whose trigger move is book, not a mistake. Matching is exact UCI prefix on the player's side or a conservative ECO transposition fallback within the first 6 plies.",
+  "gambits": [
+    {
+      "id": "kings_gambit",
+      "eco_prefixes": ["C30", "C31", "C32", "C33", "C34", "C35", "C36", "C37", "C38", "C39"],
+      "name_cs": "Královský gambit",
+      "side": "white",
+      "trigger_moves_uci": ["e2e4", "e7e5", "f2f4"],
+      "gambit_ply": 3,
+      "strategic_idea_cs": "Rychlé otevření f-sloupce, boj o centrum a tlak na pole f7 výměnou za oslabení vlastního královského křídla.",
+      "key_squares": ["f7", "e5", "d4"],
+      "typical_motifs": ["open_f_file", "king_attack", "rapid_development"],
+      "common_pitfall_cs": "Předčasný postup pěšců na královském křídle bez dokončení vývinu (O-O a Jf3)."
+    },
+    {
+      "id": "evans_gambit",
+      "eco_prefixes": ["C51", "C52"],
+      "name_cs": "Evansův gambit",
+      "side": "white",
+      "trigger_moves_uci": ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5", "b2b4"],
+      "gambit_ply": 7,
+      "strategic_idea_cs": "Oběť b-pěšce za zisk tempa proti střelci c5, okamžité ovládnutí centra (c3-d4) a tlak na f7.",
+      "key_squares": ["d4", "f7", "a3"],
+      "typical_motifs": ["center_domination", "tempo_gain", "diagonal_pressure"],
+      "common_pitfall_cs": "Pomalá hra bez rychlého c3 a d4 umožňující černému konsolidaci."
+    },
+    {
+      "id": "queens_gambit",
+      "eco_prefixes": ["D06", "D07", "D10", "D20", "D30"],
+      "name_cs": "Dámský gambit",
+      "side": "white",
+      "trigger_moves_uci": ["d2d4", "d7d5", "c2c4"],
+      "gambit_ply": 3,
+      "strategic_idea_cs": "Nabídka křídelního pěšce c4 k odlákání černého centra d5 a zisku prostoru.",
+      "key_squares": ["d5", "c4", "e4"],
+      "typical_motifs": ["central_control", "minority_attack"],
+      "common_pitfall_cs": "Křečovité držení pěšce c4 za cenu ztráty vývinu."
+    },
+    {
+      "id": "vienna_gambit",
+      "eco_prefixes": ["C25", "C26", "C27", "C28", "C29"],
+      "name_cs": "Vídeňský gambit",
+      "side": "white",
+      "trigger_moves_uci": ["e2e4", "e7e5", "b1c3", "g8f6", "f2f4"],
+      "gambit_ply": 5,
+      "strategic_idea_cs": "Vylepšený Královský gambit se zamezením šachu Dh4+ díky jezdci na c3.",
+      "key_squares": ["f7", "e5", "d5"],
+      "typical_motifs": ["open_f_file", "central_advance"],
+      "common_pitfall_cs": "Ztráta kontroly nad polem d5 při předčasném postupu e5."
+    },
+    {
+      "id": "smith_morra_gambit",
+      "eco_prefixes": ["B21"],
+      "name_cs": "Smith-Morrův gambit",
+      "side": "white",
+      "trigger_moves_uci": ["e2e4", "c7c5", "d2d4", "c5d4", "c2c3"],
+      "gambit_ply": 5,
+      "strategic_idea_cs": "Oběť pěšce proti Sicilské za rychlý vývin obou jezdců, střelce na c4 a otevřené sloupce c a d.",
+      "key_squares": ["d5", "f7", "c4"],
+      "typical_motifs": ["open_c_d_files", "development_lead"],
+      "common_pitfall_cs": "Výměna lehkých figur bez konkrétního útoku, což nechá černému zdravého pěšce navíc."
+    },
+    {
+      "id": "danish_gambit",
+      "eco_prefixes": ["C21"],
+      "name_cs": "Severský (Dánský) gambit",
+      "side": "white",
+      "trigger_moves_uci": ["e2e4", "e7e5", "d2d4", "e5d4", "c2c3"],
+      "gambit_ply": 5,
+      "strategic_idea_cs": "Oběť jednoho až dvou pěšců za dvojici střelců mířících na královské křídlo (c4 + b2).",
+      "key_squares": ["f7", "g7", "d5"],
+      "typical_motifs": ["bishop_pair", "rapid_attack"],
+      "common_pitfall_cs": "Pasivní hra v koncovce po vrácení obětovaného materiálu."
+    },
+    {
+      "id": "benko_gambit",
+      "eco_prefixes": ["A57", "A58", "A59"],
+      "name_cs": "Volžský (Benkův) gambit",
+      "side": "black",
+      "trigger_moves_uci": ["d2d4", "g8f6", "c2c4", "c7c5", "d4d5", "b7b5"],
+      "gambit_ply": 6,
+      "strategic_idea_cs": "Dlouhodobý poziční gambit za otevřené sloupce a a b a tlak střelce g7 na dámské křídlo.",
+      "key_squares": ["a1", "b2", "c4"],
+      "typical_motifs": ["queenside_pressure", "long_diagonal"],
+      "common_pitfall_cs": "Zbytečná výměna černopolného střelce z g7."
+    },
+    {
+      "id": "albin_countergambit",
+      "eco_prefixes": ["D08", "D09"],
+      "name_cs": "Albinův protigambit",
+      "side": "black",
+      "trigger_moves_uci": ["d2d4", "d7d5", "c2c4", "e7e5"],
+      "gambit_ply": 4,
+      "strategic_idea_cs": "Vražení klínu d5–e5 proti Dámskému gambitu a aktivní hra figur proti centru.",
+      "key_squares": ["d4", "f2", "e4"],
+      "typical_motifs": ["central_wedge", "tactical_initiative"],
+      "common_pitfall_cs": "Neschopnost udržet pěšce d4/e5 pod tlakem bílých figur."
+    },
+    {
+      "id": "budapest_gambit",
+      "eco_prefixes": ["A51", "A52"],
+      "name_cs": "Budapešťský gambit",
+      "side": "black",
+      "trigger_moves_uci": ["d2d4", "g8f6", "c2c4", "e7e5"],
+      "gambit_ply": 4,
+      "strategic_idea_cs": "Aktivní hra lehkých figur a tlak na pěšce e5 nebo slabiny kolem bílého krále.",
+      "key_squares": ["e5", "c5", "f2"],
+      "typical_motifs": ["piece_activity", "smothered_mate_traps"],
+      "common_pitfall_cs": "Nedostatečné krytí pole e5 při snaze získat pěšce zpět."
+    },
+    {
+      "id": "stafford_gambit",
+      "eco_prefixes": ["C42"],
+      "name_cs": "Staffordův gambit",
+      "side": "black",
+      "trigger_moves_uci": ["e2e4", "e7e5", "g1f3", "g8f6", "f3e5", "b8c6"],
+      "gambit_ply": 6,
+      "strategic_idea_cs": "Rychlý vývin a taktické léčky v bleskovém šachu na úkor korektnosti.",
+      "key_squares": ["f2", "e4", "g4"],
+      "typical_motifs": ["tactical_traps", "pin_on_f3"],
+      "common_pitfall_cs": "Ztráta tempa proti klidnému d3 a c3 bílého."
+    },
+    {
+      "id": "englund_gambit",
+      "eco_prefixes": ["A40"],
+      "name_cs": "Englundův gambit",
+      "side": "black",
+      "trigger_moves_uci": ["d2d4", "e7e5"],
+      "gambit_ply": 2,
+      "strategic_idea_cs": "Agresivní oběť pěšce za okamžitý vývin a taktické hrozby v rychlém tempu.",
+      "key_squares": ["e5", "b2", "f2"],
+      "typical_motifs": ["tactical_traps", "queen_activity"],
+      "common_pitfall_cs": "Výměna dam vede do prohrané koncovky bez kompenzace."
+    }
+  ]
+}

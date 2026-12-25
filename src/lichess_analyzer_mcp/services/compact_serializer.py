@@ -731,6 +731,13 @@ def to_compact_v2(
         termination = full["game"].get("termination") or ""
     if isinstance(termination, str) and termination.strip():
         game["termination"] = termination.strip()
+    # v3 gambit KB: lean matched-entry context (the gambit_ply book move is
+    # excluded from active flags and scoring metrics; audit stays in detailed).
+    from lichess_analyzer_mcp.services.gambit_matcher import compact_repertoire_match
+
+    repertoire_match = compact_repertoire_match(full.get("repertoire_match"))
+    if repertoire_match:
+        game["repertoire_match"] = repertoire_match
 
     stats = analysis.get("phase_stats") or {}
     raw_moves_analyzed = analysis.get("moves_analyzed")
@@ -944,6 +951,11 @@ def to_compact_v2(
     }
     if fen_before:
         compact["fen_before"] = fen_before
+    comeback = full.get("comeback_turning_points")
+    if isinstance(comeback, list) and comeback:
+        compact["comeback_turning_points"] = [
+            dict(item) for item in comeback[:2] if isinstance(item, dict)
+        ]
     if include_report:
         report = _clip_report(full.get("report") or "")
         if report:
@@ -993,6 +1005,48 @@ _PIPELINE_ANALYSIS = ("complete", "partial", "failed")
 _PIPELINE_COACHING = ("llm", "deterministic_fallback", "data_only", "failed")
 _PHASE_METHODS = ("ply_segment", "material", "mixed")
 _ACCURACY_METHODS = ("internal_cp_linear",)
+
+
+_COMEBACK_KEYS = {
+    "ply",
+    "san",
+    "side",
+    "kind",
+    "swing_pp",
+    "win_prob_before",
+    "win_prob_after",
+    "primary_blunder_ply",
+    "primary_blunder_san",
+    "source",
+}
+
+
+def _validate_comeback_turning_points(value: Any) -> None:
+    if not isinstance(value, list) or not 1 <= len(value) <= 2:
+        _fail("$.comeback_turning_points", "must be a list of 1-2 points")
+    for index, item in enumerate(value):
+        path = f"$.comeback_turning_points[{index}]"
+        if not isinstance(item, dict):
+            _fail(path, "must be an object")
+        _check_keys(item, _COMEBACK_KEYS, _COMEBACK_KEYS, path)
+        for key in ("ply", "primary_blunder_ply"):
+            number = item[key]
+            if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+                _fail(f"{path}.{key}", "must be a positive integer")
+        for key in ("san", "primary_blunder_san", "source"):
+            if not isinstance(item[key], str) or not item[key]:
+                _fail(f"{path}.{key}", "must be a non-empty string")
+        if item["side"] not in ("player", "opponent"):
+            _fail(f"{path}.side", "must be player or opponent")
+        if item["kind"] not in ("player_move", "opponent_error"):
+            _fail(f"{path}.kind", "must be player_move or opponent_error")
+        swing = item["swing_pp"]
+        if isinstance(swing, bool) or not isinstance(swing, (int, float)) or swing < 0:
+            _fail(f"{path}.swing_pp", "must be a non-negative number")
+        for key in ("win_prob_before", "win_prob_after"):
+            prob = item[key]
+            if isinstance(prob, bool) or not isinstance(prob, (int, float)) or not 0 <= prob <= 1:
+                _fail(f"{path}.{key}", "must be a number in [0, 1]")
 
 
 def _fail(path: str, message: str) -> None:
@@ -1068,6 +1122,7 @@ def validate_compact(data: dict) -> None:
         "pv_played_unavailable",
         "clusters",
         "fen_before",
+        "comeback_turning_points",
         "piece_reads",
         "report",
         "llm",
@@ -1096,14 +1151,36 @@ def validate_compact(data: dict) -> None:
         _fail("$.phase_method", f"must be one of {_PHASE_METHODS}")
     if "quality" in data:
         _validate_quality(data["quality"])
+    if "comeback_turning_points" in data:
+        _validate_comeback_turning_points(data["comeback_turning_points"])
 
     game = data["game"]
     _check_keys(
         game,
         _REQUIRED_GAME,
-        _REQUIRED_GAME | {"username", "tc", "date", "termination"},
+        _REQUIRED_GAME | {"username", "tc", "date", "termination", "repertoire_match"},
         "$.game",
     )
+    if "repertoire_match" in game:
+        rep = game["repertoire_match"]
+        if not isinstance(rep, dict):
+            _fail("$.game.repertoire_match", "must be an object")
+        _check_keys(
+            rep,
+            {"id", "name_cs", "gambit_ply"},
+            {"id", "name_cs", "gambit_ply"},
+            "$.game.repertoire_match",
+        )
+        if not isinstance(rep["id"], str) or not rep["id"]:
+            _fail("$.game.repertoire_match.id", "must be a non-empty string")
+        if not isinstance(rep["name_cs"], str) or not rep["name_cs"]:
+            _fail("$.game.repertoire_match.name_cs", "must be a non-empty string")
+        if (
+            isinstance(rep["gambit_ply"], bool)
+            or not isinstance(rep["gambit_ply"], int)
+            or rep["gambit_ply"] < 1
+        ):
+            _fail("$.game.repertoire_match.gambit_ply", "must be a positive integer")
     if not isinstance(game["id"], str) or not game["id"]:
         _fail("$.game.id", "must be a non-empty string")
     if game["color"] not in ("white", "black"):

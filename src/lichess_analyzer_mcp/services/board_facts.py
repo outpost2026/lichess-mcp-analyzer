@@ -223,14 +223,17 @@ def chess_phase(fen: str) -> str:
 # ISSUE-2 second view: readable board phase that does NOT replace the detector
 # phase_method (`ply_segment`) or recompute canonical ACPL/patterns. It only
 # labels a position for humans/LLM:
-#   - endgame: queens are gone OR non-pawn material <= ~15 standard points
-#     (our 0..24 scale <= 6; 15/62*24 ~= 5.8)
+#   - endgame: non-pawn material <= ~15 standard points (our 0..24 scale <= 6)
+#     OR queens are gone AND non-pawn material <= ~26 standard points
+#     (scale <= 10; a queenless middlegame with rooks/minors left is not an
+#     endgame — v3 audit BUG-04 MnCDwxUK)
 #   - opening: first 10 moves (ply <= 20) unless already endgame
 #   - middlegame otherwise
 # This avoids the old contradiction where ply 52/60 with full queens, rooks and
 # minor pieces was called "endgame" only because ply > 50.
 BOARD_PHASE_OPENING_MAX_PLY = 20
 BOARD_PHASE_ENDGAME_MAX_MATERIAL = 6
+BOARD_PHASE_QUEENLESS_ENDGAME_MAX_MATERIAL = 10
 
 
 def board_phase(fen: str, ply: int | None = None) -> str:
@@ -244,7 +247,9 @@ def board_phase(fen: str, ply: int | None = None) -> str:
     queens = len(board.pieces(chess.QUEEN, chess.WHITE)) + len(
         board.pieces(chess.QUEEN, chess.BLACK)
     )
-    if queens == 0 or value <= BOARD_PHASE_ENDGAME_MAX_MATERIAL:
+    if value <= BOARD_PHASE_ENDGAME_MAX_MATERIAL or (
+        queens == 0 and value <= BOARD_PHASE_QUEENLESS_ENDGAME_MAX_MATERIAL
+    ):
         return "endgame"
     if isinstance(ply, int) and not isinstance(ply, bool) and ply > 0:
         return "opening" if ply <= BOARD_PHASE_OPENING_MAX_PLY else "middlegame"

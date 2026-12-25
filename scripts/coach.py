@@ -289,6 +289,7 @@ async def _single_pgn(
             deadline_s=deadline_s,
             call_started=started,
             analysis_obj=analysis,
+            pgn=pgn,
             io_s=0.0,
             use_llm=use_llm,
             ctx=None,

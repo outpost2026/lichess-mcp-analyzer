@@ -157,6 +157,7 @@ def collect_single_game(
         "analysis": analysis_dict,
         "depth": depth,
         "color": color,
+        "pgn": pgn,
         "timings": {"io_s": round(io_s, 3)},
         "mode": mode,
         "deadline_s": deadline_s,

@@ -241,6 +241,17 @@ def _add_deep_facts(
                     source=f"deep_facts.flags[{ply}].pv_horizon.{side}.{source_field}",
                     status="derived",
                 )
+            basis = line.get("basis")
+            if isinstance(basis, str) and basis:
+                _add(
+                    facts,
+                    entity,
+                    f"{prefix}_horizon_basis",
+                    basis,
+                    kind="deep_pv_horizon",
+                    source=f"deep_facts.flags[{ply}].pv_horizon.{side}.basis",
+                    status="derived",
+                )
             terminal = line.get("terminal")
             if isinstance(terminal, str) and terminal:
                 _add(
@@ -333,6 +344,191 @@ def _add_deep_facts(
                         )
 
 
+def _add_repertoire_facts(
+    facts: list[dict[str, Any]], repertoire_match: Mapping[str, Any] | None
+) -> None:
+    """Gambit KB context facts (v3 BUG-05); context, never an excuse for other errors."""
+    if not isinstance(repertoire_match, Mapping) or not repertoire_match.get("id"):
+        return
+    entry_id = str(repertoire_match.get("id") or "")
+    name = str(repertoire_match.get("name_cs") or entry_id)
+    _add(
+        facts,
+        "repertoire",
+        "id",
+        entry_id,
+        kind="repertoire_match",
+        source="repertoire_match.id",
+    )
+    _add(
+        facts,
+        "repertoire",
+        "name_cs",
+        name,
+        kind="repertoire_match",
+        source="repertoire_match.name_cs",
+    )
+    gambit_ply = repertoire_match.get("gambit_ply")
+    if isinstance(gambit_ply, int) and not isinstance(gambit_ply, bool) and gambit_ply > 0:
+        _add(
+            facts,
+            "repertoire",
+            "gambit_ply",
+            gambit_ply,
+            kind="repertoire_match",
+            source="repertoire_match.gambit_ply",
+        )
+    for key in ("strategic_idea_cs", "common_pitfall_cs", "matched_by"):
+        value = str(repertoire_match.get(key) or "").strip()
+        if value:
+            _add(
+                facts,
+                "repertoire",
+                key,
+                value,
+                kind="repertoire_match",
+                source=f"repertoire_match.{key}",
+            )
+    squares = [
+        str(square)
+        for square in (repertoire_match.get("key_squares") or [])
+        if isinstance(square, str) and square
+    ]
+    if squares:
+        _add(
+            facts,
+            "repertoire",
+            "key_squares_text",
+            ", ".join(squares),
+            kind="repertoire_match",
+            source="repertoire_match.key_squares",
+            status="derived",
+        )
+    motifs = [
+        str(motif)
+        for motif in (repertoire_match.get("typical_motifs") or [])
+        if isinstance(motif, str) and motif
+    ]
+    if motifs:
+        _add(
+            facts,
+            "repertoire",
+            "typical_motifs_text",
+            ", ".join(motifs),
+            kind="repertoire_match",
+            source="repertoire_match.typical_motifs",
+            status="derived",
+        )
+
+
+def _add_comeback_facts(
+    facts: list[dict[str, Any]], points: Iterable[Mapping[str, Any]] | None
+) -> None:
+    """Observed post-blunder comeback points (v3 BUG-02), max 2."""
+    rows = [point for point in (points or []) if isinstance(point, Mapping)][:2]
+    if not rows:
+        return
+    _add(
+        facts,
+        "comeback",
+        "count",
+        len(rows),
+        kind="comeback",
+        source="derived:comeback_turning_points",
+        status="derived",
+    )
+    primary_ply = rows[0].get("primary_blunder_ply")
+    primary_san = str(rows[0].get("primary_blunder_san") or "")
+    if (
+        isinstance(primary_ply, int)
+        and not isinstance(primary_ply, bool)
+        and primary_ply > 0
+        and primary_san
+    ):
+        _add(
+            facts,
+            "comeback",
+            "primary_blunder_label",
+            move_label(primary_ply, primary_san),
+            kind="comeback",
+            source="comeback_turning_points[0].primary_blunder_ply/san",
+            status="derived",
+        )
+    for index, point in enumerate(rows, 1):
+        ply = point.get("ply")
+        san = str(point.get("san") or "")
+        if isinstance(ply, bool) or not isinstance(ply, int) or ply <= 0 or not san:
+            continue
+        entity = f"comeback.{index}"
+        source_prefix = f"comeback_turning_points[{index - 1}]"
+        _add(
+            facts,
+            entity,
+            "move_label",
+            move_label(ply, san),
+            kind="comeback",
+            source=f"{source_prefix}.ply/san",
+            status="derived",
+        )
+        side = str(point.get("side") or "")
+        _add(
+            facts,
+            entity,
+            "side_label",
+            "hráč" if side == "player" else "soupeř",
+            kind="comeback",
+            source=f"{source_prefix}.side",
+            status="derived",
+        )
+        kind = str(point.get("kind") or "")
+        _add(
+            facts,
+            entity,
+            "kind_label",
+            "taktický tah hráče" if kind == "player_move" else "chyba soupeře",
+            kind="comeback",
+            source=f"{source_prefix}.kind",
+            status="derived",
+        )
+        swing = point.get("swing_pp")
+        if isinstance(swing, (int, float)) and not isinstance(swing, bool):
+            _add(
+                facts,
+                entity,
+                "swing_pp",
+                round(float(swing), 1),
+                kind="comeback",
+                source=f"{source_prefix}.swing_pp",
+                status="derived",
+            )
+        for key, claim in (
+            ("win_prob_before", "win_prob_before_pct"),
+            ("win_prob_after", "win_prob_after_pct"),
+        ):
+            pct = _pct(point.get(key))
+            if pct is not None:
+                _add(
+                    facts,
+                    entity,
+                    claim,
+                    pct,
+                    kind="comeback",
+                    source=f"derived:_pct({source_prefix}.{key})",
+                    status="derived",
+                )
+        source = str(point.get("source") or "").strip()
+        if source:
+            _add(
+                facts,
+                entity,
+                "source",
+                source,
+                kind="comeback",
+                source=f"{source_prefix}.source",
+                status="derived",
+            )
+
+
 def build_narrative_vector_v2(
     meta: dict[str, Any],
     moves: Iterable[dict[str, Any]],
@@ -342,6 +538,8 @@ def build_narrative_vector_v2(
     include_pv: bool = False,
     deep_facts: Mapping[str, Any] | None = None,
     deep_fact_version: str | None = None,
+    repertoire_match: Mapping[str, Any] | None = None,
+    comeback_turning_points: Iterable[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Build the versioned fact vector from the same fields as the v2 pack."""
     move_list = [m for m in moves if m.get("ply") is not None]
@@ -1064,6 +1262,8 @@ def build_narrative_vector_v2(
             status="derived",
         )
 
+    _add_repertoire_facts(facts, repertoire_match)
+    _add_comeback_facts(facts, comeback_turning_points)
     _add_deep_facts(facts, gaps, deep_facts)
     vector: dict[str, Any] = {
         "schema": NARRATIVE_VECTOR_SCHEMA,
@@ -1167,12 +1367,28 @@ def build_narrative_vector_from_report(
     piece_reads = compact.get("piece_reads")
     if isinstance(piece_reads, dict):
         meta["piece_reads"] = piece_reads
+    repertoire_match = detailed.get("repertoire_match")
+    if not isinstance(repertoire_match, Mapping):
+        static_repertoire = (
+            (detailed.get("game") or {}).get("repertoire_match")
+            if isinstance(detailed.get("game"), Mapping)
+            else None
+        )
+        if isinstance(static_repertoire, Mapping):
+            repertoire_match = static_repertoire
+        elif isinstance(compact_game.get("repertoire_match"), Mapping):
+            repertoire_match = compact_game.get("repertoire_match")
+    comeback_points = detailed.get("comeback_turning_points")
+    if not isinstance(comeback_points, list):
+        comeback_points = compact.get("comeback_turning_points")
     return build_narrative_vector_v2(
         meta,
         flagged,
         include_pv=include_pv,
         deep_facts=deep_facts,
         deep_fact_version=deep_fact_version,
+        repertoire_match=repertoire_match if isinstance(repertoire_match, Mapping) else None,
+        comeback_turning_points=comeback_points if isinstance(comeback_points, list) else None,
     )
 
 
@@ -1263,6 +1479,51 @@ def render_fact_pack_v2(vector: Mapping[str, Any]) -> str:
     ]
     if clean_phases:
         out.append("Fáze bez zaznamenané chyby: " + ", ".join(clean_phases) + ".")
+
+    repertoire = groups.get("repertoire", {})
+    if repertoire.get("name_cs"):
+        rep_line = (
+            "Repertoár (teorie zahájení z gambit KB; kontext, ne omluva jiných chyb): "
+            f"{repertoire['name_cs']}"
+        )
+        if repertoire.get("gambit_ply"):
+            rep_line += f" – gambitový tah na tahu {repertoire['gambit_ply']} je kniha, ne chyba"
+        if repertoire.get("matched_by"):
+            rep_line += f" (shoda: {repertoire['matched_by']})"
+        rep_line += "."
+        if repertoire.get("strategic_idea_cs"):
+            rep_line += f" Strategická myšlenka: {repertoire['strategic_idea_cs']}"
+        if repertoire.get("key_squares_text"):
+            rep_line += f" Klíčová pole: {repertoire['key_squares_text']}."
+        if repertoire.get("common_pitfall_cs"):
+            rep_line += f" Častá past: {repertoire['common_pitfall_cs']}"
+        out.append(rep_line)
+
+    comeback_root = groups.get("comeback", {})
+    comeback_entities = sorted(
+        entity for entity in groups if entity.startswith("comeback.") and entity != "comeback"
+    )
+    if comeback_root.get("count") and comeback_entities:
+        out.append("Cesta zpět po primárním blunderu (pozorovaná čísla, ne výmluva):")
+        for entity in comeback_entities:
+            item = groups[entity]
+            bits = [
+                str(item.get("move_label", "?")),
+                f"strana: {item.get('side_label', '?')}",
+                str(item.get("kind_label") or "změna"),
+            ]
+            if (
+                item.get("win_prob_before_pct") is not None
+                and item.get("win_prob_after_pct") is not None
+            ):
+                bits.append(
+                    f"šance na výhru {item['win_prob_before_pct']} % → {item['win_prob_after_pct']} %"
+                )
+            if item.get("swing_pp") is not None:
+                bits.append(f"+{item['swing_pp']} p.b.")
+            if comeback_root.get("primary_blunder_label"):
+                bits.append(f"po primárním blunderu {comeback_root['primary_blunder_label']}")
+            out.append("- " + ", ".join(bits) + ".")
 
     move_profile = groups.get("positive", {})
     if move_profile.get("total"):
@@ -1408,6 +1669,8 @@ def render_fact_pack_v2(vector: Mapping[str, Any]) -> str:
             if not isinstance(horizon_line, str) or not horizon_line:
                 continue
             bits = [f"{title}: {horizon_line}"]
+            if item.get(f"{prefix}_horizon_basis") == "after_move_probe":
+                bits.append("zdroj: sonda pozice po tahu (samostatný dotaz)")
             delta = item.get(f"{prefix}_material_delta_mover_pawns")
             if isinstance(delta, (int, float)) and not isinstance(delta, bool):
                 bits.append(f"materiálový rozdíl na horizontu (v pěšcích): {float(delta):.1f}")

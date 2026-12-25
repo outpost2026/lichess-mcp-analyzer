@@ -79,6 +79,7 @@ from lichess_analyzer_mcp.services.deep_facts import (
     NARRATIVE_DEEP_FACT_VERSION,
     build_deep_facts,
 )
+from lichess_analyzer_mcp.services.comeback import comeback_turning_points
 from lichess_analyzer_mcp.services.board_facts import board_phase
 from lichess_analyzer_mcp.services.logger import get_logger
 from lichess_analyzer_mcp.services.pipeline_status import pipeline_block
@@ -180,6 +181,7 @@ def _flagged_moves(
     nodes_cap: int = 0,
     cache_hit: bool = False,
     run_id: str | None = None,
+    probed_played_pv: Mapping[int, Any] | None = None,
 ) -> list[dict]:
     out = []
     for m in analysis.get("moves", []):
@@ -193,6 +195,15 @@ def _flagged_moves(
         # D32: the engine continuation after the played move. Unavailable is
         # an explicit reason, never a silently missing key.
         played_pv, played_pv_reason = _pv_played(m)
+        probed_basis = False
+        if not played_pv and probed_played_pv and played_pv_reason == "rank_not_in_engine_lines":
+            probed = probed_played_pv.get(int(m.get("ply") or 0))
+            if isinstance(probed, (list, tuple)):
+                cleaned = [str(san) for san in probed if isinstance(san, str) and san]
+                if cleaned:
+                    played_pv = cleaned
+                    played_pv_reason = None
+                    probed_basis = True
         out.append(
             {
                 "ply": m.get("ply"),
@@ -253,6 +264,7 @@ def _flagged_moves(
                 # the opponent's actual reply).
                 "pv_played": played_pv,
                 "pv_played_unavailable": played_pv_reason,
+                **({"pv_played_basis": "after_move_probe"} if probed_basis else {}),
                 "motif": m.get("motif_type"),
                 # `check` = the played move gives check (matches motif
                 # semantics). The pre-move state has its own field.
@@ -443,15 +455,16 @@ def _board_phase_of_move(move: dict) -> str:
     return board_phase(str(fen), ply=ply)
 
 
-def _phase_summary(analysis: GameAnalysis) -> dict:
-    """Souhrn po fázích — stejná fáze, jakou používají detektory (P1).
+def _phase_summary(analysis: GameAnalysis, exclude_plies: set[int] | None = None) -> dict:
+    """Souhrn po fázích - stejná fáze, jakou používají detektory (P1).
 
     Dřív se četl surový `phase` (ply segment), zatímco detektory rozhodují
     přes `effective_phase`; u `phase_method=material` se tím souhrn a detekce
     rozešly. `segment_stats` a `chess_phase_stats` zůstávají jako auditní řezy.
+    `exclude_plies` vynechá tahy potlačené jako gambitový repertoár (KB).
     """
     result = {}
-    moves = analysis.moves
+    moves = [move for move in analysis.moves if not (exclude_plies and move.ply in exclude_plies)]
     for phase in ("opening", "middlegame", "endgame"):
         phase_moves = [m for m in moves if m.analyzed and effective_phase(m) == phase]
         if not phase_moves:
@@ -466,6 +479,27 @@ def _phase_summary(analysis: GameAnalysis) -> dict:
             "flagged": sum(1 for m in phase_moves if m.classification in _FLAGGED),
         }
     return result
+
+
+def _metric_acpl_accuracy(
+    moves: list[dict], exclude_plies: set[int] | None = None
+) -> tuple[float | None, float | None]:
+    """ACPL and internal linear accuracy over measured moves, minus excluded plies."""
+    losses: list[float] = []
+    for move in moves:
+        if not move.get("analyzed", True):
+            continue
+        if exclude_plies and int(move.get("ply") or 0) in exclude_plies:
+            continue
+        loss = move.get("centipawn_loss")
+        if isinstance(loss, bool) or not isinstance(loss, (int, float)):
+            continue
+        losses.append(float(loss))
+    if not losses:
+        return None, None
+    acpl = sum(losses) / len(losses)
+    accuracy = sum(max(0.0, 100.0 - loss * 0.15) for loss in losses) / len(losses)
+    return acpl, round(max(0.0, min(100.0, accuracy)), 1)
 
 
 def _phase_breakdown(phase_stats: dict) -> str:
@@ -712,6 +746,7 @@ async def build_response(
     deadline_s: float,
     call_started: float,
     analysis_obj,
+    pgn: str = "",
     io_s: float,
     use_llm: bool,
     ctx,
@@ -770,9 +805,41 @@ async def build_response(
                 refresh_cached_analysis(game_id, depth, mode, analysis_obj)
             except Exception:
                 pass
+    # v3 audit BUG-03: deep-only probe of the position after a mistake/blunder
+    # whose played move is outside top-3 MultiPV. In-memory evidence only; the
+    # probe never persists to cache and never touches compact output.
+    probed_played_pv: dict[int, list[str]] = {}
+    if narrative_depth == "deep" and use_llm and do_recover and narrative_v2_enabled():
+        from lichess_analyzer_mcp.services.pv_recovery import recover_missing_played_pv
+
+        try:
+            probed_played_pv = recover_missing_played_pv(analysis_obj, depth=depth)
+        except Exception:
+            probed_played_pv = {}
     analysis = analysis_obj.to_dict()
     if not analysis.get("moves"):
         raise ValueError("analysis produced no moves")
+    game_info = analysis.get("game", {})
+
+    # Gambit Repertoire KB (v3 audit BUG-05): a recognised gambit move is book,
+    # not a coaching mistake. Matching needs the full PGN move list; callers
+    # without PGN (legacy direct calls, synthetic tests) skip the KB.
+    repertoire_match: dict[str, Any] | None = None
+    if pgn:
+        from lichess_analyzer_mcp.services.gambit_matcher import (
+            find_gambit_match,
+            public_repertoire_match,
+        )
+
+        repertoire_match = public_repertoire_match(
+            find_gambit_match(
+                pgn,
+                side=detected_color,
+                eco=str(game_info.get("opening_eco") or ""),
+            )
+        )
+    book_ply = int(repertoire_match["gambit_ply"]) if repertoire_match else None
+    exclude_plies = {book_ply} if book_ply is not None else None
 
     # P0-4: one policy id for the per-flag source labels and the aggregate.
     policy_id = _run_id(
@@ -783,32 +850,82 @@ async def build_response(
         detector_version=DETECTOR_VERSION,
         schema_version=SCHEMA_VERSION,
     )
-    patterns, coverage = scan_single_game(analysis_obj)
-    flagged = _flagged_moves(
+    if exclude_plies:
+        patterns, coverage = scan_single_game(analysis_obj, exclude_plies=exclude_plies)
+    else:
+        patterns, coverage = scan_single_game(analysis_obj)
+    all_flagged = _flagged_moves(
         analysis,
         depth=depth,
         nodes_cap=_node_cap(depth),
         cache_hit=bool(getattr(analysis_obj, "_cache_hit", False)),
         run_id=policy_id,
+        probed_played_pv=probed_played_pv or None,
     )
+    book_flagged: list[dict[str, Any]] = []
+    if book_ply is not None:
+        for item in all_flagged:
+            if int(item.get("ply") or 0) != book_ply:
+                continue
+            entry = dict(item)
+            entry["book_by_repertoire"] = True
+            entry["suppression_reason"] = "gambit_repertoire_book"
+            entry["repertoire_id"] = str((repertoire_match or {}).get("id") or "")
+            entry["repertoire_name"] = str((repertoire_match or {}).get("name_cs") or "")
+            book_flagged.append(entry)
+        flagged = [item for item in all_flagged if int(item.get("ply") or 0) != book_ply]
+    else:
+        flagged = all_flagged
     _annotate_coverage(flagged, coverage)
     unclassified = _unclassified_items(flagged)
     coverage_counts, unclassified_reasons = _coverage_summary(flagged)
     unanalyzed = analysis.get("unanalyzed_plies", []) or []
 
-    game_info = analysis.get("game", {})
-    phase_stats = _phase_summary(analysis_obj)
+    phase_stats = _phase_summary(analysis_obj, exclude_plies=exclude_plies)
     moves = analysis.get("moves", [])
+    metric_moves = (
+        [m for m in moves if int(m.get("ply") or 0) not in exclude_plies]
+        if exclude_plies
+        else moves
+    )
+    acpl_value = analysis.get("total_acpl")
+    accuracy_value = analysis.get("accuracy")
+    internal_accuracy_value = analysis.get("internal_accuracy_score")
+    if exclude_plies:
+        metric_acpl, metric_accuracy = _metric_acpl_accuracy(metric_moves, exclude_plies)
+        if metric_acpl is not None:
+            acpl_value = metric_acpl
+        if metric_accuracy is not None:
+            accuracy_value = metric_accuracy
+            internal_accuracy_value = metric_accuracy
+        from lichess_analyzer_mcp.models.game import phase_stats_by
+
+        filtered_obj_moves = [m for m in analysis_obj.moves if m.ply not in exclude_plies]
+        segment_stats = phase_stats_by(filtered_obj_moves, lambda m: m.segment)
+        chess_phase_stats = phase_stats_by(
+            filtered_obj_moves, lambda m: (m.chess_phase or "").strip()
+        )
+    else:
+        segment_stats = analysis_obj.segment_stats
+        chess_phase_stats = analysis_obj.chess_phase_stats
 
     # ISSUE-4: one canonical deterministic quality profile for both sides.
     # Player counts use engine classifications already in analysis.moves;
     # opponent buckets are derived from N2 opponent_moves without new engine calls.
     raw_opponent_moves = getattr(analysis_obj, "opponent_moves", None)
     opponent_moves = raw_opponent_moves if isinstance(raw_opponent_moves, list) else []
-    quality = build_move_quality(moves, opponent_moves)
+    # v3 audit BUG-02: observed comeback points when the result contradicts
+    # the post-blunder evaluation state (no extra engine call).
+    comeback_points = comeback_turning_points(
+        moves,
+        opponent_moves,
+        result=game_info.get("result", "?"),
+        color=detected_color,
+    )
+    quality = build_move_quality(metric_moves, opponent_moves)
     # ISSUE-3: additive mate-aware secondary metrics; canonical cp_loss and
     # classifications stay untouched for detectors/cache identity.
-    capped = capped_metrics(moves)
+    capped = capped_metrics(metric_moves)
 
     clock_data = analysis.get("clock_data")
     if not isinstance(clock_data, dict) or clock_data.get("status") != "ok":
@@ -928,7 +1045,7 @@ async def build_response(
                 "color": detected_color,
                 "opening": game_info.get("opening", "?"),
                 "time_control": game_info.get("time_control", "?"),
-                "acpl": round(analysis.get("total_acpl", 0), 1),
+                "acpl": round(acpl_value if isinstance(acpl_value, (int, float)) else 0, 1),
                 "accuracy_warning": _accuracy_warning(flagged) or "none",
                 "what_worked": best_phase,
                 "narrative_moments": narrative_moments,
@@ -989,10 +1106,11 @@ async def build_response(
                 "opening": game_info.get("opening", "?"),
                 "time_control": game_info.get("time_control", "?"),
                 "termination": str(game_info.get("termination") or ""),
-                "acpl": round(analysis.get("total_acpl", 0), 1),
+                "acpl": round(acpl_value if isinstance(acpl_value, (int, float)) else 0, 1),
                 "accuracy_warning": _accuracy_warning(flagged) or "none",
                 "what_worked": best_phase,
                 "phase_stats": phase_stats,
+                "repertoire_match": repertoire_match,
                 "pattern_hypotheses": [
                     {
                         "pattern_id": p.get("pattern_id"),
@@ -1019,6 +1137,8 @@ async def build_response(
             include_pv=fact_variant == "rich",
             deep_facts=deep_facts,
             deep_fact_version=(NARRATIVE_DEEP_FACT_VERSION if narrative_depth == "deep" else None),
+            repertoire_match=repertoire_match,
+            comeback_turning_points=comeback_points,
         )
         v2_pack = render_fact_pack_v2(narrative_vector)
         input_facts_hash = narrative_vector["hash"]
@@ -1053,8 +1173,8 @@ async def build_response(
         "time_control": game_info.get("time_control", "?"),
         "termination": str(game_info.get("termination") or ""),
         "acpl": (
-            round(float(analysis.get("total_acpl")), 1)
-            if isinstance(analysis.get("total_acpl"), (int, float))
+            round(float(acpl_value), 1)
+            if isinstance(acpl_value, (int, float)) and not isinstance(acpl_value, bool)
             else None
         ),
         "accuracy_warning": _accuracy_warning(flagged) or "none",
@@ -1293,27 +1413,26 @@ async def build_response(
     if unclassified_reasons:
         patterns_meta["unclassified_reasons"] = unclassified_reasons
 
-    acpl_value = analysis.get("total_acpl")
     analysis_block = {
         "acpl": round(acpl_value, 1) if isinstance(acpl_value, (int, float)) else None,
-        "accuracy": analysis.get("accuracy"),
+        "accuracy": accuracy_value,
         "accuracy_method": analysis.get("accuracy_method"),
         # D33: explicit warning when a mate-level outlier is present; null
         # means the score describes every flagged move.
         "accuracy_warning": _accuracy_warning(flagged),
-        "internal_accuracy_score": analysis.get("internal_accuracy_score"),
-        "moves_analyzed": sum(1 for m in moves if m.get("analyzed", True)),
+        "internal_accuracy_score": internal_accuracy_value,
+        "moves_analyzed": sum(1 for m in metric_moves if m.get("analyzed", True)),
         **_move_counts(analysis),
         "evaluation_errors": analysis.get("evaluation_errors", 0),
         "phase_stats": phase_stats,
-        "segment_stats": analysis_obj.segment_stats,
-        "chess_phase_stats": analysis_obj.chess_phase_stats,
+        "segment_stats": segment_stats,
+        "chess_phase_stats": chess_phase_stats,
         # P0-6 / T-02: a payload must say what its numbers rest on. `run_id`
         # identifies the policy; `eval_provenance` counts how many measured
         # moves are actually reconstructible from the D12 anchor (N-03).
         "run_id": policy_id,
         "eval_provenance": _provenance_summary(
-            moves,
+            metric_moves,
             depth=depth,
             nodes_cap=_node_cap(depth),
             hash_mb=analysis.get("engine_hash_mb"),
@@ -1330,7 +1449,9 @@ async def build_response(
     board_phase_stats: dict[str, dict] = {}
     for phase_name in ("opening", "middlegame", "endgame"):
         phase_moves = [
-            m for m in moves if m.get("analyzed", True) and _board_phase_of_move(m) == phase_name
+            m
+            for m in metric_moves
+            if m.get("analyzed", True) and _board_phase_of_move(m) == phase_name
         ]
         measured = [m for m in phase_moves if isinstance(m.get("centipawn_loss"), (int, float))]
         if not measured:
@@ -1394,6 +1515,9 @@ async def build_response(
         "cache": cache,
         "analysis": analysis_block,
         "flagged_moves": flagged,
+        **({"repertoire_match": repertoire_match} if repertoire_match else {}),
+        **({"repertoire_book_moves": book_flagged} if book_flagged else {}),
+        **({"comeback_turning_points": comeback_points} if comeback_points else {}),
         "patterns": patterns,
         "patterns_meta": patterns_meta,
         "unclassified": unclassified,
@@ -1577,6 +1701,7 @@ async def lichess_coaching_single_game(
             deadline_s=deadline_s,
             call_started=call_started,
             analysis_obj=analysis_obj,
+            pgn=str(data.get("pgn") or ""),
             io_s=float(data.get("timings", {}).get("io_s", 0.0)),
             use_llm=use_llm,
             ctx=ctx,

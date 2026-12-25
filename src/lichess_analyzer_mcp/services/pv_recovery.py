@@ -37,6 +37,99 @@ def _reason(error: str | None, lines: list[dict]) -> str:
     return "no_engine_lines"
 
 
+PLAYED_PROBE_CLASSES = ("blunder", "mistake")
+PLAYED_PROBE_MAX = 3
+PLAYED_PROBE_TIMEOUT_S = 8.0
+PLAYED_PROBE_PV_PLIES = 5
+
+
+def recover_missing_played_pv(
+    analysis,
+    *,
+    depth: int,
+    max_probes: int = PLAYED_PROBE_MAX,
+    timeout_s: float = PLAYED_PROBE_TIMEOUT_S,
+) -> dict[int, list[str]]:
+    """Deep-only probe of the position after a played mistake/blunder outside top-3 MultiPV.
+
+    Returns ``{ply: [san, ...]}`` (max 5 plies after the played move) without
+    mutating moves or persisting cache: the probe is a separate evidence source
+    (``pv_played_basis=after_move_probe``) for the deep narrative only. No PV is
+    fabricated when the engine gives no line; the caller keeps its explicit
+    ``rank_not_in_engine_lines`` reason.
+    """
+    moves = getattr(analysis, "moves", None) or []
+    candidates = []
+    for move in moves:
+        if getattr(move, "classification", None) not in PLAYED_PROBE_CLASSES:
+            continue
+        if getattr(move, "analyzed", False) is not True:
+            continue
+        lines = [
+            line for line in (getattr(move, "engine_lines", None) or []) if isinstance(line, dict)
+        ]
+        rank = getattr(move, "played_rank", None)
+        if isinstance(rank, int) and not isinstance(rank, bool) and 1 <= rank <= len(lines):
+            continue  # multipv continuation already available for pv_played
+        if not lines:
+            continue  # recover_missing_pv handles missing engine_lines
+        if not (getattr(move, "fen", "") or "") or not (getattr(move, "move_uci", "") or ""):
+            continue
+        candidates.append(move)
+    if not candidates or int(max_probes) <= 0:
+        return {}
+    import chess
+
+    out: dict[int, list[str]] = {}
+    probes = 0
+    prev_hash = engine_client.get_current_hash()
+    if prev_hash is not None and prev_hash != RETRY_HASH_MB:
+        try:
+            engine_client.get_engine(hash_mb=RETRY_HASH_MB)
+        except Exception:
+            pass
+    try:
+        for move in candidates:
+            if probes >= int(max_probes):
+                break
+            try:
+                board = chess.Board(str(getattr(move, "fen", "") or ""))
+                played = chess.Move.from_uci(str(getattr(move, "move_uci", "") or ""))
+            except ValueError:
+                continue
+            if not board.is_legal(played):
+                continue
+            board.push(played)
+            probes += 1
+            analysis.engine_calls = int(getattr(analysis, "engine_calls", 0)) + 1
+            lines_after, _error = engine_client.analyze_position_ex(
+                board.fen(),
+                depth=depth,
+                multipv=1,
+                timeout_s=timeout_s,
+                nodes=int(NODE_CAPS.get(depth) or 0),
+            )
+            normalized = _engine_lines_to_dicts(lines_after) if lines_after else []
+            pv_raw = normalized[0].get("pv") if normalized else None
+            pv = [str(san) for san in (pv_raw or []) if isinstance(san, str) and san.strip()][
+                :PLAYED_PROBE_PV_PLIES
+            ]
+            if not pv:
+                continue
+            try:
+                ply = int(getattr(move, "ply"))
+            except (TypeError, ValueError):
+                continue
+            out[ply] = pv
+    finally:
+        if prev_hash is not None and prev_hash != RETRY_HASH_MB:
+            try:
+                engine_client.get_engine(hash_mb=prev_hash)
+            except Exception:
+                pass
+    return out
+
+
 def recover_missing_pv(
     analysis,
     *,

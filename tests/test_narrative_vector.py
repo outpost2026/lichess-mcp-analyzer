@@ -151,6 +151,36 @@ def test_deep_facts_add_atomic_entries_gaps_and_render_are_grounded():
     assert "Po zahrání (PV větev" not in pack
 
 
+def test_repertoire_match_facts_and_renderer_context():
+    match = {
+        "id": "kings_gambit",
+        "name_cs": "Královský gambit",
+        "gambit_ply": 3,
+        "matched_by": "uci_prefix",
+        "strategic_idea_cs": "Rychlé otevření f-sloupce a tlak na f7.",
+        "key_squares": ["f7", "e5"],
+        "typical_motifs": ["open_f_file"],
+        "common_pitfall_cs": "Předčasný postup pěšců bez vývinu.",
+    }
+    vector = build_narrative_vector_v2(META, MOVES, repertoire_match=match)
+    facts = _by_id(vector)
+    assert facts["repertoire.id"]["value"] == "kings_gambit"
+    assert facts["repertoire.name_cs"]["value"] == "Královský gambit"
+    assert facts["repertoire.gambit_ply"]["value"] == 3
+    assert facts["repertoire.matched_by"]["value"] == "uci_prefix"
+    assert facts["repertoire.key_squares_text"]["value"] == "f7, e5"
+    pack = render_fact_pack_v2(vector)
+    assert (
+        "Repertoár (teorie zahájení z gambit KB; kontext, ne omluva jiných chyb): Královský gambit"
+        in pack
+    )
+    assert "gambitový tah na tahu 3 je kniha, ne chyba" in pack
+    assert "Strategická myšlenka: Rychlé otevření f-sloupce a tlak na f7." in pack
+    assert "Klíčová pole: f7, e5." in pack
+    assert "Častá past: Předčasný postup pěšců bez vývinu." in pack
+    assert "repertoire" not in build_narrative_vector_v2(META, MOVES)
+
+
 def test_deep_history_facts_render_and_unavailable_history_is_a_gap():
     deep = _deep_facts_sample()
     deep["history"] = {

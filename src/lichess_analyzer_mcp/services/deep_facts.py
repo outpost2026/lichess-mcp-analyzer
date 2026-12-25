@@ -191,6 +191,7 @@ def pv_horizon(
     played_uci: Any = "",
     played_san: Any = "",
     pv_played_unavailable: Any = None,
+    pv_played_basis: Any = None,
     max_plies: int = MAX_PV_PLIES,
 ) -> dict[str, Any]:
     """Return best/played line horizon facts from one pre-move FEN."""
@@ -240,6 +241,9 @@ def pv_horizon(
             )
         if played_result.get("available"):
             played_result["played_move"] = played_move.uci()
+            basis = str(pv_played_basis or "").strip()
+            if basis:
+                played_result["basis"] = basis
     return {"best": best_result, "played": played_result}
 
 
@@ -442,6 +446,7 @@ def build_deep_facts(
             played_uci=flag.get("uci"),
             played_san=flag.get("san") or flag.get("move"),
             pv_played_unavailable=flag.get("pv_played_unavailable"),
+            pv_played_basis=flag.get("pv_played_basis"),
         )
         out["flags"][str(ply)] = {
             "ply": ply,

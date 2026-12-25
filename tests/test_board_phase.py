@@ -12,11 +12,17 @@ def test_board_phase_uses_material_queens_and_ply_for_opening():
     start = chess.STARTING_FEN
     assert board_phase(start, ply=10) == "opening"
     assert board_phase(start, ply=52) == "middlegame"
-    # Queens gone -> endgame even with many other pieces left.
+    # Queens gone is not enough for endgame while lots of material remains
+    # (v3 audit BUG-04: queenless middlegame must stay middlegame).
     no_queens = chess.Board(start)
     for sq in (chess.D1, chess.D8):
         no_queens.remove_piece_at(sq)
-    assert board_phase(no_queens.fen(), ply=52) == "endgame"
+    assert board_phase(no_queens.fen(), ply=11) == "opening"
+    assert board_phase(no_queens.fen(), ply=30) == "middlegame"
+    assert board_phase(no_queens.fen(), ply=52) == "middlegame"
+    # Queenless AND low non-pawn material (<= 10/24 ~ 26 standard points) is endgame.
+    queenless_endgame = chess.Board("r3k2r/ppp2ppp/8/8/8/8/PPP2PPP/R3K2R w KQkq - 0 1")
+    assert board_phase(queenless_endgame.fen(), ply=52) == "endgame"
     # Low non-pawn material with queens still on (edge case) -> endgame.
     low = chess.Board("4k3/8/8/8/8/8/4PPP1/4K2q w - - 0 1")
     assert board_phase(low.fen(), ply=40) == "endgame"

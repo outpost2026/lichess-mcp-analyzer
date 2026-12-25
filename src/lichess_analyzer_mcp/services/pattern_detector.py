@@ -1060,8 +1060,14 @@ def unclassified_reason_from_flag(flag: dict) -> str:
     )
 
 
-def scan_single_game(analysis: GameAnalysis) -> tuple[list[dict], dict[int, dict]]:
+def scan_single_game(
+    analysis: GameAnalysis,
+    exclude_plies: set[int] | None = None,
+) -> tuple[list[dict], dict[int, dict]]:
     """Single pass over the game: aggregated patterns + per-ply coverage.
+
+    `exclude_plies` (optional) skips moves whose classification was suppressed
+    as repertoire book (gambit KB); default None keeps the historical scan.
 
     Returns `(patterns, coverage)`. `coverage` has one entry per flagged move
     (blunder/mistake/inaccuracy) that was measured:
@@ -1082,6 +1088,8 @@ def scan_single_game(analysis: GameAnalysis) -> tuple[list[dict], dict[int, dict
         if not move.analyzed or move.centipawn_loss is None:
             continue
         if move.classification not in ("blunder", "mistake", "inaccuracy"):
+            continue
+        if exclude_plies and move.ply in exclude_plies:
             continue
         prev_move = analysis.moves[idx - 1] if idx > 0 else None
         candidates = _single_game_candidate(move, prev_move)

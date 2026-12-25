@@ -67,7 +67,18 @@
         "termination": {
           "type": "string",
           "minLength": 1,
-          "description": "3.0 additive (ISSUE-1): normalized PGN Termination header; known Lichess values map to normal / time_forfeit / aborted / rules_infraction / unterminated; unknown non-empty values keep a lower_snake slug. Omitted when missing (legacy cache) — never null."
+          "description": "3.0 additive (ISSUE-1): normalized PGN Termination header; known Lichess values map to normal / time_forfeit / aborted / rules_infraction / unterminated; unknown non-empty values keep a lower_snake slug. Omitted when missing (legacy cache) - never null."
+        },
+        "repertoire_match": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "name_cs", "gambit_ply"],
+          "properties": {
+            "id": {"type": "string", "minLength": 1},
+            "name_cs": {"type": "string", "minLength": 1},
+            "gambit_ply": {"type": "integer", "minimum": 1}
+          },
+          "description": "3.0 additive (v3 gambit KB): matched gambit repertoire entry; the gambit_ply move is book and its false flag/penalty is excluded (audit in detailed.repertoire_book_moves)."
         }
       }
     },
@@ -859,6 +870,40 @@
             },
             "description": "D32/2.2: the plies the run contains, ascending; length equals count, first equals from, last equals to."
           }
+        }
+      }
+    },
+    "comeback_turning_points": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 2,
+      "description": "3.0 additive (v3 audit BUG-02): 1-2 largest positive player win-probability jumps after a winning->losing blunder when the final result contradicts the post-blunder eval state. Observed numbers only; no engine call.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ply",
+          "san",
+          "side",
+          "kind",
+          "swing_pp",
+          "win_prob_before",
+          "win_prob_after",
+          "primary_blunder_ply",
+          "primary_blunder_san",
+          "source"
+        ],
+        "properties": {
+          "ply": {"type": "integer", "minimum": 1},
+          "san": {"type": "string", "minLength": 1},
+          "side": {"type": "string", "enum": ["player", "opponent"]},
+          "kind": {"type": "string", "enum": ["player_move", "opponent_error"]},
+          "swing_pp": {"type": "number", "minimum": 0},
+          "win_prob_before": {"type": "number", "minimum": 0, "maximum": 1},
+          "win_prob_after": {"type": "number", "minimum": 0, "maximum": 1},
+          "primary_blunder_ply": {"type": "integer", "minimum": 1},
+          "primary_blunder_san": {"type": "string", "minLength": 1},
+          "source": {"type": "string", "minLength": 1}
         }
       }
     },
