@@ -492,3 +492,25 @@ evaluation report / review pack a zjištěný rozsah resume identity v
 
 **Změny 2026-12-23:** D54 je plánovací rozhodnutí; neznamená implementaci ani
 změnu produkčního chování. Pořadí práce viz `03_ASPIRATIONAL_ROADMAP.md` §8.1.
+
+## 16.6 Rozhodnutí D55-D59 (2026-12-25) — deep režim, single-user historie, hranice handoffů
+
+Podklad: externí Gemini handoffy v1/v2 jsou poradní, ne autoritativní; repozitář
+a jeho měření jsou jediný zdroj pravdy. `scripts/analytics_db.py` je projekce
+perspektivy jednoho lokálního hráče proti poolu soupeřů; Lichess anonymní režim
+username neposkytuje a žádný identity sloupec se nedoplňuje. Měření `key_good_moves`
+na 1298 cache souborech (126 souborů/160 řádků, všechny `best`, 0 s PV) ukázalo
+marginální přínos.
+
+| ID | Rozhodnutí | Dopad |
+|---|---|---|
+| **D55** | Externí handoffy (Gemini) jsou **poradní vstupy**; každý předpoklad se ověřuje proti reálnému repu a datům. Rozhodnutí vzniká v tomto repo kanonu, ne v cizím JSON návrhu. | Žádné slepé přejímání schémat, ETL ani promptů z handoffu. |
+| **D56** | `key_good_moves` se **neimplementuje** (marginální měřený přínos, chybí PV u neflagovaných tahů). Compact zůstává **3.0 aditivní**; žádné přejmenování `san`/`best_san`/`impact`/`clock_s`, žádné mazání raw ACPL, `confidence_dims`, `patterns_meta`, `fen_before`, `pv_played`, `bcp`. | Žádný schema 3.1; `quality` + čisté fáze kryjí pozitivní profil. Per-flag capped hodnoty jen interně v deep, ne v compactu. |
+| **D57** | Historie je **implicitní single-user historie** lokálního hráče (perspektiva řádků `analytics.db`), bez username a bez multi-user modelu. Aktuální hra se vylučuje, počítá se `DISTINCT game_id`, stejná verze detektoru, minimum N=3 předchozí hry; legacy hry uložené ve dvou barvách jsou ambiguous a do historie se nepočítají. | `player_history()` je read-only; žádná migrace username. Nález 19 dual-perspective her v lokální DB je datová hygiena, ne nový identitní model. |
+| **D58** | `recommend_deep` je deterministické **aditivní doporučení** z aktuální partie + vlastní historie; není v compact 3.0 (závisí na měnící se DB), ale v bridge endpointu. UI zobrazí důvody, drží `compact/deep` volbu na uživateli a historii lze vypnout (výchozí zapnuto). LLM se nikdy nespustí automaticky. | `services/deep_recommendation.py`, bridge 0.5.0, extension 0.5.0; herní pravidla `moves_analyzed>=20`, `max(wp_loss)>=0.18`, `decisive`/`momentum` s missed mate; historie jen hypotéza. |
+| **D59** | Nový deep režim je **opt-in rozšíření interního `narrative_fact_vector`** (PV horizont, poziční snapshot, vlastní historie) + claims audit v pipeline; LLM dál dostává jen renderovaný fact pack, ne raw JSON. Žádný nový veřejný `deep_fact_pack` kontrakt; deep fact verze vstupuje do cache identity. | Compact default `base-v2 + compact` beze změny; deep zůstává experimental/opt-in do gold gate. Plný tactical motif tagger je samostatný gated research, ne součást v1. |
+
+**Změny 2026-12-25:** D55-D59 registrují rozhodnutí z analýzy handoffu v2;
+P1/P2 (historie + `recommend_deep` + UI) jsou implementované commitem
+`328bba2`; P3-P5 (deep facts, claims audit/editor bakeoff, evaluace) jsou
+naplánované v `03_ASPIRATIONAL_ROADMAP.md` §9.

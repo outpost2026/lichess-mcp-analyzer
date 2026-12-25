@@ -2,9 +2,9 @@
 title: Aspirační roadmapa - kalibrační vlákno 2026-11-20
 status: AKTIVNI (living document, ne jednorazovy plan)
 repo: outpost2026/lichess-mcp-analyzer
-contracts: compact 2.9 | detailed 1.2 | cross-game 1.4 | game_full 1.0
-decisions: D42-D53 (autorita v AUDIT_INTEGRATION §16 / §16.1 / §16.2 / §16.3 / §16.4)
-last_calibration: 2026-12-23
+contracts: compact 3.0 | detailed 1.2 | cross-game 1.4 | game_full 1.0
+decisions: D42-D59 (autorita v AUDIT_INTEGRATION §16 / §16.1 / §16.2 / §16.3 / §16.4 / §16.5 / §16.6)
+last_calibration: 2026-12-25
 ---
 
 # Aspirační roadmapa - kalibrační vlákno 2026-11-20
@@ -306,3 +306,27 @@ Rozhodnutí a hranice jsou v `AUDIT_INTEGRATION_2026-11-13.md` §16.5.
 porovnávané varianty sdílejí stejný dataset a vstupní hashe; kritické
 nepodložené tvrzení blokuje přijetí bez ohledu na průměrné skóre. Produkční
 default `base-v2 + compact` se tímto plánem nemění.
+
+## 9. Plán 2026-12-25: deep režim a single-user historie (D55-D59)
+
+**Řídicí rozhodnutí:** repo je zdroj pravdy, externí handoffy jsou poradní;
+compact zůstává 3.0 aditivní (žádné renames, `key_good_moves` dropnuto).
+Historie je implicitní perspektiva jednoho lokálního hráče v `analytics.db`
+(žádný username, anonymní hry se počítají, aktuální hra a dual-perspective
+legacy hry se vylučují, stejný detektor, min N=3). `recommend_deep` je
+vysvětlitelné doporučení z partie + historie v bridge/UI, nikdy nespouští LLM
+sám; UI nechává volbu compact/deep a přepínač historie (výchozí zapnuto).
+
+| Fáze | Obsah | Stav / gate |
+|---|---|---|
+| P0 | Rozhodnutí D55-D59, sync current-state docs, N7 security cleanup, browser E2E baseline | rozpracováno (docs ano; N7/E2E baseline čeká na uživatele/prostředí) |
+| P1 | `player_history()` single-user historie, vyloučení aktuální hry a dual-perspective her, stejný detektor, min N=3, dominantní fáze | **hotovo** 328bba2; bez username migrace |
+| P2 | `services/deep_recommendation.py` (herní + historická pravidla), bridge `GET /games/{id}/deep-recommendation`, UI badge/reasons + history toggle, bridge/extension 0.5.0 | **hotovo** 328bba2; 852 testů |
+| P3 | Deep facts v1: PV horizont (materiál na horizontu + terminální stav), poziční snapshot (pěšcové tagy), historická fakta; interní narrative vector + deep fact verze v cache identitě; bez nového veřejného JSON kontraktu | plánováno; plný motif tagger až pozdější gate |
+| P4 | Claims audit v deep pipeline, deep prompt, GLM→Haiku vs GLM→Luna bakeoff na gold sadě; podmíněný editor jen jako měřený experiment | plánováno; deep zůstává opt-in |
+| P5 | Gold evaluace + lidská rubrika N6, JSON-first telemetrie N8, browser E2E po UI změnách, depth-comparison warning, N1a closure, release gates | plánováno |
+
+**Hranice deep v1:** žádný nový engine call pro neflagované tahy, žádný
+`deep_fact_pack` jako veřejné schéma, žádné psychologické diagnózy z historie,
+žádný automatický přechod na deep. Deep facts jsou jen rozšíření interního
+`narrative_fact_vector`, renderované jediným fact-pack rendererem.

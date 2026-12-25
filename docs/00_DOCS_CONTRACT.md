@@ -11,7 +11,7 @@
 2. `docs/SESSION_HANDOFF_2026-12-23.md` — **current state**: kontrakty, příkazy, poslední ověření, otevřené položky, pravidla pro agenta.
 3. `docs/05_LLM_NARRATIVE_COACHING.md` — **kánon LLM narativního coachingu**: kontrakt a hranice, fact pack `narrative_fact_vector` v0.2, compact/deep pipeline, volba provideru/modelu a klíčů, cache identita, reanalýza na vyšší hloubku a per-pozice deep-dive, otevřené problémy. Číst před prací na promptu, fact packu, validátoru, providerovi nebo pozicové analýze.
 4. `docs/03_ASPIRATIONAL_ROADMAP.md` — **forward-looking**: aspirační záměry, komparace původních roadmap, hranice a decisiony D42-D54. Číst před jakýmkoliv novým záměrem.
-5. `docs/COMPACT_JSON_FOR_LLM.md` — **runtime kontrakt** compact 2.9 + Appendix A (`game_full` 1.0). Číst vždy před prací s payloadem.
+5. `docs/COMPACT_JSON_FOR_LLM.md` — **runtime kontrakt** compact 3.0 + Appendix A (`game_full` 1.0). Číst vždy před prací s payloadem.
 6. `docs/CLI_USAGE.md` — konkrétní volání 18 MCP toolů, PowerShell quoting, exit codes.
 7. `docs/AUDIT_INTEGRATION_2026-11-13.md` — **závazná rozhodnutí D1–D54** (§16 = D42-D45, §16.1 = D46, §16.2 = D47-D48, §16.3 = D49-D51, §16.4 = D52-D53, §16.5 = D54; při rozhodování o změně kontraktu nebo plánu).
 8. `docs/PATTERN_DISCOVERY_METHODOLOGY.md` — **závazná metodologie v1.7** (při práci s patterny).
@@ -31,15 +31,15 @@
 |---|---|---|
 | Current stav projektu | `SESSION_HANDOFF_2026-12-23.md` | Jediný „CURRENT STATE" artefakt (2026-12-23); starší handoffy jsou historické snapshoty |
 | LLM narativní coaching (prompt, fact pack, validace, provider, chyby) | `05_LLM_NARRATIVE_COACHING.md` | Kánon (fact pack v0.2, compact/deep, profily, reanalýza, deep-dive); runtime kontrakty nemění |
-| Aspirační roadmapa / plánovací decisiony D42-D54 | `03_ASPIRATIONAL_ROADMAP.md` + `AUDIT_INTEGRATION` §16 / §16.1 / §16.2 / §16.3 / §16.4 / §16.5 | Forward-looking záměry, komparace roadmap, hranice; žádné runtime tvrzení |
+| Aspirační roadmapa / plánovací decisiony D42-D59 | `03_ASPIRATIONAL_ROADMAP.md` + `AUDIT_INTEGRATION` §16 / §16.1 / §16.2 / §16.3 / §16.4 / §16.5 / §16.6 | Forward-looking záměry, komparace roadmap, hranice; žádné runtime tvrzení |
 | Browser add-on (bridge + extension) | `04_BROWSER_ADDON_PLAN.md` | Specifikace rozhraní; nemění runtime kontrakt ani schéma |
-| Kontrakt compact 2.9 / game_full 1.0 | `COMPACT_JSON_FOR_LLM.md` + `schemas/` | `schemas/single_game_v2_compact_2.9.json`, `game_full_v1.0.json` |
+| Kontrakt compact 3.0 / game_full 1.0 | `COMPACT_JSON_FOR_LLM.md` + `schemas/` | `schemas/single_game_v2_compact_3.0.json`, `game_full_v1.0.json` (2.9/2.8/2.7/2.6 legacy read) |
 | Kontrakt detailed 1.2 | `schemas/single_game_v1.2.json` | kód: `coaching_single_game.py` |
 | Cross-game 1.4 | inline v `src/lichess_analyzer_mcp/kb/schemas.py` | žádný samostatný schema soubor |
 | Depth policy | `src/lichess_analyzer_mcp/config/depth.py` | runtime; `DEPTH_POLICY.md` je v `_ARCHIVE/` |
 | Engine identity | `config/engine_identity.json` | pin pro CI |
 | Prompt text | `src/lichess_analyzer_mcp/services/prompt_builder.py` | `CHESS_COACHING_PROMPT_TEMPLATES.md` v archivu |
-| Závazná rozhodnutí | `AUDIT_INTEGRATION_2026-11-13.md` | §14 = D38–D40 |
+| Závazná rozhodnutí | `AUDIT_INTEGRATION_2026-11-13.md` | aktuální D1–D59 |
 | Metodologie patternů | `PATTERN_DISCOVERY_METHODOLOGY.md` | v1.7 |
 | Antifabrikace | `_github/AGENTS.md` §6 (DATA-FABRICATION-001) | deterministická data > narace |
 | Root causes / měření (historická) | `01_EVIDENCE_DIGEST.md` | vždy s bannerem „dated evidence" |

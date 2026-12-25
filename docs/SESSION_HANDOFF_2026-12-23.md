@@ -3,12 +3,12 @@ title: Session handoff — lichess-mcp-analyzer (2026-12-23)
 status: CURRENT STATE / PŘEDÁVACÍ ARTIFACT
 repo: outpost2026/lichess-mcp-analyzer
 branch: main
-contracts: compact 2.9 | detailed 1.2 | cross-game 1.4 | game_full 1.0
-bridge_version: 0.4.7
-extension_version: 0.4.7
+contracts: compact 3.0 | detailed 1.2 | cross-game 1.4 | game_full 1.0
+bridge_version: 0.5.0
+extension_version: 0.5.0
 detector: DBCL-20261117-dev
-last_audited_head: 9885148
-last_docs_audit: 2026-12-23
+last_audited_head: 328bba2
+last_docs_audit: 2026-12-25
 narrative_canon: docs/05_LLM_NARRATIVE_COACHING.md
 ---
 
@@ -22,6 +22,8 @@ znovu ověřen na HEAD `9885148` dne
 2026-12-22 (detailní provenience v `CHANGELOG.md` a `docs/05_LLM_NARRATIVE_COACHING.md`).
 
 > **2026-12-24 update (opravy po de novo auditu):** HEAD obsahuje fixy AUD-P1-1..P1-5 a AUD-P2-1..P2-7, včetně compact **3.0** (moves_analyzed + phase move_count; bez report/precision v compact buildu). Kanonický detail viz `CHANGELOG.md` [NARRATIVE] De novo audit fixes; tento handoff je historický snapshot 2026-12-23 (měření LLM narací z 2026-12-22).
+>
+> **2026-12-25 update:** všech 7 Gemini ISSUE-1..7 je hotových (termination, board_phase, capped metriky + wp_loss, prev_move/clocky, kvalita, decisive/momentum flagy, SNR cleanup), compact **3.0** zůstává aditivní. P1/P2 deep plánu: single-user historie (`scripts/analytics_db.py` `player_history()`, bez username) + deterministický `recommend_deep` (`services/deep_recommendation.py`) + bridge endpoint a UI badge/reasons + history toggle; bridge/extension **0.5.0**, **852 passed / 18 deselected** (HEAD `328bba2`). Rozhodnutí D55-D59 a fáze P0-P5 viz `AUDIT_INTEGRATION_2026-11-13.md` §16.6 a `03_ASPIRATIONAL_ROADMAP.md` §9. N7 security cleanup a browser E2E baseline zůstávají otevřené.
 
 ## 0. Rychlý start
 
@@ -45,15 +47,15 @@ node --check extension\report.js; node --check extension\background.js; node --c
 
 | Položka | Hodnota |
 |---|---|
-| Branch / remote | `main`, **ahead 21** oproti `origin/main` (`ca2c9e5`); push pouze na explicitní vyžádání |
+| Branch / remote | `main`, **ahead 23** oproti `origin/main` (`baec5e3`); push pouze na explicitní vyžádání |
 | Working tree | čistý |
-| Bridge / extension | **0.4.7 / 0.4.7** |
-| Testy | **759 passed / 18 deselected** (fast gate; 18 real-engine testů je deselected, poslední plné ověření real-engine sady viz CHANGELOG) |
-| Ruff / mypy | PASS / PASS (80 souborů) |
-| Docs | 14 aktivních docs, budget < 322 kB (`scripts/verify_docs_trimming.py` PASS); `_ARCHIVE` není aktivní navigace |
+| Bridge / extension | **0.5.0 / 0.5.0** |
+| Testy | **852 passed / 18 deselected** (fast gate; 18 real-engine testů je deselected, poslední plné ověření real-engine sady viz CHANGELOG) |
+| Ruff / mypy | PASS / PASS (83 souborů) |
+| Docs | 12 aktivních docs, budget < 322 kB (`scripts/verify_docs_trimming.py` PASS); `_ARCHIVE` není aktivní navigace |
 | Verzovací gate | `scripts/verify_bridge_version.py` PASS |
 | Node syntaxe | `report.js`, `background.js`, `options.js` PASS |
-| Kontrakty | compact 2.9 / detailed 1.2 / cross-game 1.4 / game_full 1.0 **beze změny** |
+| Kontrakty | compact 3.0 (aditivní) / detailed 1.2 / cross-game 1.4 / game_full 1.0 |
 
 ## 1. Co je nového od 2026-12-21 (LLM narativní maraton)
 
@@ -119,6 +121,12 @@ Klíčový kód: `scripts/bridge.py` (jobs, narrative/llm endpoints, cache ident
 (jobs polling, inline volby), `scripts/analytics_db.py` (narratives identita).
 
 ## 3. Otevřené smyčky a priority
+
+> **Stav 2026-12-25:** N2, N4, N1a, ISSUE-1..7 a P1/P2 deep plánu jsou hotové
+> (viz update nahoře). Níže uvedený seznam je historický snapshot 2026-12-23;
+> aktuální forward-looking pořadí je v `03_ASPIRATIONAL_ROADMAP.md` §9:
+> P3 deep facts, P4 claims audit + editor bakeoff, P5 evaluace/telemetrie/E2E;
+> N7 security cleanup a browser E2E baseline zůstávají otevřené.
 
 1. **Browser E2E (P0, nejvyšší):** extension 0.4.7 reloadnout v prohlížeči a ověřit
    naživo: automatický JSON report, ruční analýza, reanalýza d16+ (polling, stažení
