@@ -1,0 +1,289 @@
+{
+  "schema": "tactical_motifs_gold",
+  "version": "1.0",
+  "date": "2026-12-25",
+  "decision": "D65",
+  "authorship": "agent-curated, not independent; labels written from the D65 definitions. Orientational only (below the proposed >=30 positives per motif gate).",
+  "entries": [
+    {
+      "id": "fork_pos_1",
+      "fen": "r3k3/8/8/1N6/8/8/8/7K w - - 0 1",
+      "move": "b5c7",
+      "motif": "fork",
+      "label": "positive",
+      "note": "Nc7+ forks the king on e8 and the rook on a8; every check evasion leaves the rook hanging."
+    },
+    {
+      "id": "fork_pos_2",
+      "fen": "3r1r1k/8/8/8/3N4/8/3P1P2/7K w - - 0 1",
+      "move": "d4e6",
+      "motif": "fork",
+      "label": "positive",
+      "note": "Ne6 forks the rooks on d8 and f8; both captures win the exchange."
+    },
+    {
+      "id": "fork_neg_1",
+      "fen": "7k/5r2/2q5/8/8/3N4/8/6K1 w - - 0 1",
+      "move": "d3e5",
+      "motif": "fork",
+      "label": "negative",
+      "note": "Ne5 attacks Qc6 and Rf7, but Qc1+ escapes with tempo; not forced."
+    },
+    {
+      "id": "fork_neg_2",
+      "fen": "7k/5r2/2p5/8/8/3N4/8/7K w - - 0 1",
+      "move": "d3e5",
+      "motif": "fork",
+      "label": "negative",
+      "note": "Ne5 attacks rook f7 and pawn c6; pawn is below the material floor."
+    },
+    {
+      "id": "fork_neg_3",
+      "fen": "1b5k/5r2/2q5/8/8/3N4/8/6K1 w - - 0 1",
+      "move": "d3e5",
+      "motif": "fork",
+      "label": "negative",
+      "note": "The forker on e5 is attacked by Bb8 and can be taken for free."
+    },
+    {
+      "id": "pin_pos_1",
+      "fen": "4k3/4n3/8/8/1B6/8/8/R5K1 w - - 0 1",
+      "move": "a1e1",
+      "motif": "pin",
+      "label": "positive",
+      "note": "Absolute pin: Re1 pins Ne7 to Ke8; knight has no legal move."
+    },
+    {
+      "id": "pin_pos_2",
+      "fen": "3q3k/6p1/5n2/4P3/8/8/3B4/7K w - - 0 1",
+      "move": "d2g5",
+      "motif": "pin",
+      "label": "positive",
+      "note": "Relative pin: Bg5 pins Nf6 to Qd8; every knight move loses the queen."
+    },
+    {
+      "id": "pin_neg_1",
+      "fen": "4k3/8/8/4r3/1B6/8/8/R5K1 w - - 0 1",
+      "move": "a1e1",
+      "motif": "pin",
+      "label": "negative",
+      "note": "The front rook can capture the pinner Rxe1 for an equal trade, so no pin claim."
+    },
+    {
+      "id": "pin_neg_2",
+      "fen": "4k3/3rn3/8/8/1B6/8/8/R5K1 w - - 0 1",
+      "move": "a1e1",
+      "motif": "pin",
+      "label": "negative",
+      "note": "Rd7 defends the front knight on e7; capturing it does not win material."
+    },
+    {
+      "id": "skewer_pos_1",
+      "fen": "k7/8/4Q3/8/3r4/5r2/K5n1/8 w - - 0 1",
+      "move": "e6c6",
+      "motif": "skewer",
+      "label": "positive",
+      "note": "Qc6+ skewers the rook on f3 in front of the knight on g2."
+    },
+    {
+      "id": "skewer_pos_2",
+      "fen": "3Q4/8/8/P3r3/8/r1n5/8/2K2k2 w - - 0 1",
+      "move": "d8f6",
+      "motif": "skewer",
+      "label": "positive",
+      "note": "Qf6+ skewers Re5 (front) in front of Nc3 (back); the front piece cannot save both."
+    },
+    {
+      "id": "skewer_neg_1",
+      "fen": "8/7k/8/4b3/8/B1r5/8/6K1 w - - 0 1",
+      "move": "a3b2",
+      "motif": "skewer",
+      "label": "negative",
+      "note": "Bb2 lines up rook c3 and bishop e5, but Rc5 saves the rook and defends the bishop."
+    },
+    {
+      "id": "skewer_neg_2",
+      "fen": "4r2k/6pp/8/4q3/1B6/8/6PP/R6K w - - 0 1",
+      "move": "a1e1",
+      "motif": "skewer",
+      "label": "negative",
+      "note": "Re1 attacks Qe5 in front of Re8, but Qb8 defends the back rook; no material win."
+    },
+    {
+      "id": "discovered_attack_pos_1",
+      "fen": "r3q2k/8/8/8/4N3/8/8/4RK2 w - - 0 1",
+      "move": "e4g5",
+      "motif": "discovered_attack",
+      "label": "positive",
+      "note": "Ng5 uncovers the rook e1 on the queen e8; SEE +4."
+    },
+    {
+      "id": "discovered_attack_pos_2",
+      "fen": "7k/8/5q2/8/3N4/8/1B6/7K w - - 0 1",
+      "move": "d4c6",
+      "motif": "discovered_attack",
+      "label": "positive",
+      "note": "Nc6 uncovers Bb2 on the queen f6."
+    },
+    {
+      "id": "discovered_attack_neg_1",
+      "fen": "r3k3/4p3/8/8/4N3/8/8/4RK2 w - - 0 1",
+      "move": "e4g5",
+      "motif": "discovered_attack",
+      "label": "negative",
+      "note": "The uncovered target is a pawn (value 1), below the material floor."
+    },
+    {
+      "id": "discovered_attack_neg_2",
+      "fen": "r3q2k/8/8/8/4N3/8/8/4RK2 w - - 0 1",
+      "move": "f1g1",
+      "motif": "discovered_attack",
+      "label": "negative",
+      "note": "A quiet king move leaves the e4 knight blocking the e-file; no discovery."
+    },
+    {
+      "id": "discovered_check_pos_1",
+      "fen": "4k3/8/8/8/4N3/8/8/4R1K1 w - - 0 1",
+      "move": "e4c5",
+      "motif": "discovered_check",
+      "label": "positive",
+      "note": "Nc5 uncovers the rook e1 check on the king e8."
+    },
+    {
+      "id": "discovered_check_pos_2",
+      "fen": "4k3/8/8/8/4N3/8/8/4R1K1 w - - 0 1",
+      "move": "e4d6",
+      "motif": "discovered_check",
+      "label": "positive",
+      "note": "Nd6 uncovers the rook check and checks with the knight as well."
+    },
+    {
+      "id": "discovered_check_pos_3",
+      "fen": "7k/8/8/4N3/8/8/1B6/7K w - - 0 1",
+      "move": "e5g6",
+      "motif": "discovered_check",
+      "label": "positive",
+      "note": "Ng6 uncovers Bb2 on Kh8 and checks with the knight; double check."
+    },
+    {
+      "id": "discovered_check_neg_1",
+      "fen": "r3q2k/8/8/8/4N3/8/8/4RK2 w - - 0 1",
+      "move": "e4g5",
+      "motif": "discovered_check",
+      "label": "negative",
+      "note": "The discovered attack hits the queen e8, not the king h8."
+    },
+    {
+      "id": "discovered_check_neg_2",
+      "fen": "7k/8/8/8/8/8/8/R5K1 w - - 0 1",
+      "move": "a1a8",
+      "motif": "discovered_check",
+      "label": "negative",
+      "note": "Direct rook check Ra8+; no discovered line is involved."
+    },
+    {
+      "id": "double_check_pos_1",
+      "fen": "4k3/8/8/8/4N3/8/8/4R1K1 w - - 0 1",
+      "move": "e4d6",
+      "motif": "double_check",
+      "label": "positive",
+      "note": "Rook e1 and knight d6 both check the king e8."
+    },
+    {
+      "id": "double_check_pos_2",
+      "fen": "7k/8/8/4N3/8/8/1B6/7K w - - 0 1",
+      "move": "e5g6",
+      "motif": "double_check",
+      "label": "positive",
+      "note": "Bishop b2 and knight g6 both check the king h8."
+    },
+    {
+      "id": "double_check_neg_1",
+      "fen": "4k3/8/8/8/4N3/8/8/4R1K1 w - - 0 1",
+      "move": "e4c5",
+      "motif": "double_check",
+      "label": "negative",
+      "note": "Single discovered check; only the rook checks."
+    },
+    {
+      "id": "double_check_neg_2",
+      "fen": "7k/8/8/8/8/8/8/R5K1 w - - 0 1",
+      "move": "a1a8",
+      "motif": "double_check",
+      "label": "negative",
+      "note": "Single direct rook check."
+    },
+    {
+      "id": "hanging_pos_1",
+      "fen": "7k/8/8/3q4/8/8/8/1N4K1 w - - 0 1",
+      "move": "b1c3",
+      "motif": "hanging_piece",
+      "label": "positive",
+      "note": "Nc3 attacks the undefended queen d5; SEE +9."
+    },
+    {
+      "id": "hanging_pos_2",
+      "fen": "r3q2k/8/8/8/4N3/8/8/4RK2 w - - 0 1",
+      "move": "e4g5",
+      "motif": "hanging_piece",
+      "label": "positive",
+      "note": "After Ng5 the queen e8 is newly capturable for a net +4 by the rook e1."
+    },
+    {
+      "id": "hanging_neg_1",
+      "fen": "7k/8/2p5/3n4/8/8/8/1N4K1 w - - 0 1",
+      "move": "b1c3",
+      "motif": "hanging_piece",
+      "label": "negative",
+      "note": "Nc3 attacks the knight d5, but it is defended by pawn c6; Nxd5 cxd5 is an equal trade (SEE 0)."
+    },
+    {
+      "id": "hanging_neg_2",
+      "fen": "r3k3/4p3/8/8/4N3/8/8/4RK2 w - - 0 1",
+      "move": "e4g5",
+      "motif": "hanging_piece",
+      "label": "negative",
+      "note": "Uncovered target is a pawn; below the material floor."
+    },
+    {
+      "id": "hanging_neg_3",
+      "fen": "7k/8/8/3q4/8/8/8/1N4K1 w - - 0 1",
+      "move": "g1h2",
+      "motif": "hanging_piece",
+      "label": "negative",
+      "note": "Quiet king move; no new target becomes capturable."
+    },
+    {
+      "id": "back_rank_pos_1",
+      "fen": "6k1/5ppp/8/8/8/8/8/4R1K1 w - - 0 1",
+      "move": "e1e8",
+      "motif": "back_rank_mate",
+      "label": "positive",
+      "note": "Re8# mates the king g8 boxed in by its own pawns f7/g7/h7."
+    },
+    {
+      "id": "back_rank_pos_2",
+      "fen": "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1",
+      "move": "a1a8",
+      "motif": "back_rank_mate",
+      "label": "positive",
+      "note": "Ra8# on the back rank with the same pawn cage."
+    },
+    {
+      "id": "back_rank_neg_1",
+      "fen": "6k1/6pp/8/8/8/8/8/4R1K1 w - - 0 1",
+      "move": "e1e8",
+      "motif": "back_rank_mate",
+      "label": "negative",
+      "note": "Re8+ is check only; the king escapes to f7."
+    },
+    {
+      "id": "back_rank_neg_2",
+      "fen": "7k/8/5K2/8/8/8/8/6Q1 w - - 0 1",
+      "move": "g1g7",
+      "motif": "back_rank_mate",
+      "label": "negative",
+      "note": "Qg7# is mate, but the king h7 is not on its home rank (rank 8), so not a back-rank mate."
+    }
+  ]
+}

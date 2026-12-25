@@ -549,3 +549,120 @@ průměrem přes tahy a nesmí být jediným verdiktem: UI karta staví jako pri
 deterministický report přidá „Kvalitní tahy hráče“ a při `decisive` flagu bez cp-blunderu
 nehlásí „Žádný blunder“/„Bez blunderů“ jako strengths, ale uvede rozhodující chybu.
 Bridge/extension 0.8.0.
+
+## 16.9 Rozhodnutí D65 (2026-12-25) — taktické motivy: verzovaná KB + Tier-A predikáty
+
+Cílený výzkum: taxonomie Lichess (`lila/translation/source/puzzleTheme.xml`; theme mixuje
+motivy, maty, fázi a původ, proto vlastní ID + rodiny + aliasy), Rematch EXP-0007 (fork
+precision 0.98/recall 0.72, discovered attack 0.99/0.86, skewer 0.81, back-rank 0.61,
+hanging piece 0.57; pin/deflection skryté jako nespolehlivé) a chess-review ADR 0001
+(motiv jen s PV a SEE; falešné piny/objevené útoky na pěšce). Kód lila (AGPL) se
+nepřebírá; použity jen definice a pravidla. Shoda: motiv je **popis geometrie a
+materiálového důsledku v pozici**, ne hodnocení kvality tahu; kvalitu dál nesou
+`classification` a `cp_loss`. Smíchání s `motif_type` by změnilo chování patternů T/U/V,
+proto zůstává `motif_type`/`is_tactical_motif` beze změny a motivy žijí v novém namespace
+`tactical_motifs`.
+
+**Oddělení vrstev.** `config/tactical_motifs.json` = jen metadata (schema
+`tactical_motifs`, `kb_version` 1.0, `decision` D65, rodiny, tier, aliasy, `predicate_id`,
+`witness_required`); spustitelná pravidla nejsou v JSON. `services/tactical_motifs.py`
+obsahuje čisté deterministické predikáty nad `chess.Board` (žádný engine/síť/LLM),
+validátor KB (`TacticalMotifKBError`, `validate_kb`, `load_kb` s lru_cache), SEE a
+`tactical_motifs_for_move(move)`. Tier A je implementovaný; Tier B (`deflection`,
+`attraction`, `clearance`, `interference`, `removing_defender`, `zwischenzug`) a Tier C
+(`sacrifice`, `zugzwang`, `trapped_piece`, `quiet_move`, `exposed_king`) jsou v KB jen
+jako `status=planned` bez `predicate_id`. Žádné nové pattern ID se nezavádí (D4 gate na
+cross-game patterny se tím nespouští; `pattern_detector` beze změny).
+
+| ID | Tier | Rodina | Pravidlo | Podmínka (shrnutí) |
+|---|---|---|---|---|
+| `fork` | A | `double_attack` | `fork_v1` | Figurka (ne král) po tahu napadá ≥2 cíle hodnoty ≥3 nebo krále (šach; `kind=check`). Cíl je hrozba, jen když braní dává SEE > 0. Po **každé** právní odpovědi soupeře musí zbýt ≥1 vyhrávající hrozba; braní vidličkující figurky se soupeřovým SEE ≥ 0 fork ruší, SEE < 0 se ignoruje. Žádná odpověď (mat) = žádný fork. |
+| `pin` | A | `line` | `pin_v1` | Tah vytvoří linii slideru přes soupeřovu přední figuru (ne krále) k cíli: absolutní k back králi, nebo relativní k hodnotě ≥3 a vyšší než přední figura. Přední figura musí být materiálně napadena (SEE > 0). Žádná odpověď nesmí vzít slider s SEE ≥ 0; každý tah přední figury musí stále ztrácet materiál. Žádné právní odpovědi = žádný pin. |
+| `skewer` | A | `line` | `skewer_v1` | Stejná linie jako pin, ale přední figura má vyšší hodnotu než zadní (zadní ≥3); `subtype=value`. Přední figura musí být napadena (SEE > 0), slider nevolně bratelný a každý tah přední figury musí ztratit materiál. Král v popředí se v R1 nehlásí (nemodelují se jeho obrany zadní figury). |
+| `discovered_attack` | A | `discovery` | `discovered_attack_v1` | Tah uvolní linii vlastního slideru na soupeřovu figuru (ne krále) hodnoty ≥3; braní cíle má SEE > 0. Hrozba je threat-based (nutně neodvratitelná), `moved.from` musí ležet na linii. |
+| `discovered_check` | A | `discovery` | `discovered_check_v1` | Tah uvolní linii vlastního slideru na soupeřova krále; šach může být i od pohybující se figury (řeší `double_check`). |
+| `double_check` | A | `discovery` | `double_check_v1` | Po tahu dávají šach alespoň dvě figury současně; `checkers` a `moved_is_checker`. |
+| `hanging_piece` | A | `hanging` | `hanging_piece_v1` | Po tahu je nově (proti pozici před tahem) napadena soupeřova figura (ne král, ne pěšec) hodnoty ≥3 s kladným SEE braním; threat-based, `defenders` je geometrický počet obránců. |
+| `back_rank_mate` | A | `mate` | `back_rank_mate_v1` | Jen terminální mat (`is_checkmate()`); poražený král na vlastní základní řadě (bílý rank 1, černý rank 8) a všechny jeho sousední pole mimo základní řadu jsou obsazena vlastními figurami. |
+
+**Witness a role.** Každý zásah nese `{"motif", "role", "family", "rule_id",
+"kb_version": "1.0", "tier": "A", "basis", "witness"}`. `witness` obsahuje figury/pole,
+hodnoty a SEE (u linií `slider`, `front`, `back`, `subtype`, `threat`, `checked_replies`;
+u forku `attacker`, `targets`, `check`; u objevů `slider`, `target`, `moved` + `see`
+u discovered_attack). Role se počítají při čtení z cache, bez nového engine callu:
+`executed` = odehraný tah vytvoří motiv (`basis=played_move`); `missed` = engine
+`best_move_uci` vytvoří motiv, který odehraný tah nevytvořil (`basis=best_move_uci`);
+`allowed` = odpověď soupeře z engine linie po odehraném tahu vytvoří motiv
+(`basis=engine_line_reply`; je to linie enginu, **nikdy** tvrzení o skutečné odpovědi
+soupeře; `pv_played` se tak nepoužívá). Chybějící důkaz je explicitní
+`unavailable` důvod (`no_valid_fen`, `illegal_or_missing_move`, `no_best_move`,
+`played_is_best`, `illegal_best_move`, `no_engine_lines`, `no_engine_line_for_played`,
+`no_reply_in_line`, `reply_unparseable`), ne tichý výpadek.
+
+**SEE a limity.** Swap-list rekurze `SEE = values[0] − f(1)`,
+`f(i) = max(0, values[i] − f(i+1))`; útočníci se berou od nejslabšího, x-ray přes
+uvolněná pole se počítá. Pinned obránce se vyloučí, pokud cíl neleží na jeho pin paprsku
+(`pin_mask` v python-chess je jen absolutní pin); král nesmí brát na bráněné pole (jeho
+vlastní origin se uvolní). Cenový práh je 3 (B/N/R/Q; král jen jako šach). Zjednodušení
+R1: žádné promoce uvnitř výměny, žádné dynamické změny pinů mezi braními, en passant je
+aproximován hodnotou pěšce 1 a cílovým polem `to_square`; SEE je jen materiálový důkaz,
+ne tvrzení o nejlepším tahu. Ohrožené (threat-based) motivy `discovered_attack` a
+`hanging_piece` jsou záměrně slabší než vynucené `fork`/`pin`/`skewer`; `hanging_piece`
+zahrnuje i nedostatečně bráněné figury (SEE > 0), což je v datech nejčastější a
+nejhlučnější rodina.
+
+**Měření 2026-12-25 (orientační, ne gate).** Gold fixture
+`tests/fixtures/tactical_motifs_gold.json`: 35 záznamů (17 positive / 18 negative, všech
+8 motivů má obojí), agentem kurátorované, non-blind (fixture byla laděna proti pravidlům;
+gold testy 100 % shoda). Výsledek: TP 17, FP 0, FN 0, TN 18; precision = recall = 1.0,
+overall Wilson 95 % CI [0.8157, 1.0], FPR na negativech 0.0; per-motif 2–3 positives,
+proto jen orientační a pod navrženým gate ≥30 positives/motiv. Cache snapshot: 1 363
+souborů, 1 078 game-color analýz, 29 900 analyzovaných tahů, 8 240 flagovaných
+(inaccuracy 5 319, mistake 1 701, blunder 1 220; best 17 760, good 3 900; proti seedu
+handoffu +4 soubory / +107 tahů). Počty zásahů (executed / missed / allowed; executed
+na flagovaných): fork 169/83/21 (17), pin 364/220/33 (103), skewer 15/20/1 (3),
+discovered_attack 323/164/22 (115), discovered_check 79/10/12 (17), double_check
+17/1/1 (3), hanging_piece 6 150/2 529/560 (1 812), back_rank_mate 5/5/2 (0). Tahy aspoň
+s jedním executed 6 083, missed 2 720, allowed 558; flagované s executed 1 792, missed
+1 568, allowed 558. `unavailable`: missed `played_is_best` 12 260; allowed `no_engine_lines`
+22 437, `no_engine_line_for_played` 5 459, `no_reply_in_line` 29 (allowed je omezené
+cached PV liniemi, ne skutečnou hrou). Engine best-move controls: 29 900 právních
+best move, 6 410 (21,44 %) jich vytvoří aspoň jeden motiv (fork 217, pin 404, skewer 30,
+discovered_attack 357, discovered_check 79, double_check 14, hanging_piece 6 431,
+back_rank_mate 10); best move není negativní label (motiv v best tahu je legitimní),
+takže to je prevalence, ne FP rate. Manuální audit deterministického vzorku (seed 65,
+2 zásahy na motiv ve skupině; 16 played executed + 16 best-move = 32): 32/32
+definition-consistent, 0 jasných FP; slabé/low-value relativní piny pěšce [19]/[20],
+bráněné „hanging“ figury [14]/[29] jsou v souladu s definicí SEE > 0. Vzorek je
+stratifikovaný, nikoli náhodný; kdyby byl náhodný, Wilson 95 % dolní mez 32/32 ≈ 0.893.
+Výstupy jsou v gitignored `data/tactical_motifs_eval_2026-12-25.json`,
+`data/tactical_motifs_audit_2026-12-25.txt` a `data/tactical_motifs_audit_review_2026-12-25.md`;
+skript `scripts/tactical_motifs_eval.py` je bez engine callů a bez sítě.
+
+**Integrace a kontrakt.** `tools/coaching_single_game.py::_flagged_moves` přidává do
+detailed flagu `"tactical_motifs": tactical_motifs_for_move(m)` (aditivní klíč
+`flagged_moves[].tactical_motifs`, jen detailed/deep; compact serializer čte explicitní
+klíče, takže compact 3.0 je beze změny a `motif` zůstává `motif_type`).
+`schemas/single_game_v1.2.json` dostal volitelnou vlastnost `tactical_motifs` (flagged
+item nemá `additionalProperties: false`). `MOTIF_CS` ani `narrative_vector.py` se v R1
+nemění: `discovered_check_capture` (152 flagovaných tahů v cache) a `promotion` (6) dál
+nemají český label a přidání labelů by změnilo fact vektor
+(`narrative_vector.py` 892–912, 1179–1190) a `repeated_motif` hypotézy, což vyžaduje
+rozhodnutí o `NARRATIVE_FACT_PACK_VERSION` (2.9). Implementace: `config/tactical_motifs.json`,
+`src/lichess_analyzer_mcp/services/tactical_motifs.py`,
+`src/lichess_analyzer_mcp/tools/coaching_single_game.py`,
+`schemas/single_game_v1.2.json`; testy `tests/test_tactical_motifs.py` (24) a
+`tests/test_tactical_motifs_gold.py` (37) = 61 nových testů; plná sada 972 passed /
+18 deselected; ruff PASS; mypy PASS (88 souborů); docs budget PASS; bridge-version PASS
+(bridge/extension beze změny, 0.8.0).
+
+**Otevřená rozhodnutí pro uživatele (R1 záměrně neuzavírá):**
+- Czech labely v `MOTIF_CS` pro `discovered_check_capture` a `promotion` + verzování
+  fact packu (`NARRATIVE_FACT_PACK_VERSION` 2.9) — změnilo by to narrative vektor.
+- Přesný práh pro zobrazování labelů: návrh manual gold ≥30 positives/motiv + čisté
+  negatives, precision CI a FP ceiling na controls (proposal precision ≥0.90 + limit
+  FP; kalibrovat po pilotu).
+- Zda R2/R3 smí přidat aditivní pole do compactu, nebo zůstat jen detailed/deep.
+- R2 (narrative vector/raport z KB faktů), R3 (cross-game míry missed/allowed se
+  jmenovateli, SRS tagy), R4 (Tier B/C a mate/endgame patterns) — každý jen po
+  samostatném gate a rozhodnutí.

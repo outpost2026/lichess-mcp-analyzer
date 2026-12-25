@@ -364,6 +364,10 @@
             "description": "D32: why pv_played is empty. null = a continuation exists."
           },
           "motif": { "type": ["string", "null"] },
+          "tactical_motifs": {
+            "type": "object",
+            "description": "D65 (R1): Tier-A tactical motif roles (executed, missed, allowed) computed at read time from cache. Additive; motif_type is unchanged. Internal detailed field."
+          },
           "check": { "type": "boolean" },
           "in_check_before": { "type": "boolean" },
           "explanation": { "type": "string" },

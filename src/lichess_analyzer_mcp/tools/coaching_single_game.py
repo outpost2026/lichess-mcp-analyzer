@@ -99,6 +99,7 @@ from lichess_analyzer_mcp.services.prompt_builder import (
     build_narrative_fact_pack,
     build_prompt,
 )
+from lichess_analyzer_mcp.services.tactical_motifs import tactical_motifs_for_move
 from lichess_analyzer_mcp.models.analysis import DETECTOR_VERSION
 from lichess_analyzer_mcp.models.game import (
     PHASE_METHOD_DEFAULT,
@@ -270,6 +271,8 @@ def _flagged_moves(
                 "pv_played_unavailable": played_pv_reason,
                 **({"pv_played_basis": "after_move_probe"} if probed_basis else {}),
                 "motif": m.get("motif_type"),
+                # D65: motif roles from cache, no engine call; motif_type stays unchanged.
+                "tactical_motifs": tactical_motifs_for_move(m),
                 # `check` = the played move gives check (matches motif
                 # semantics). The pre-move state has its own field.
                 "check": bool(m.get("gives_check")),
