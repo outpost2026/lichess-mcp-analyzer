@@ -176,6 +176,23 @@ def test_positive_profile_lists_move_quality_and_clean_phases():
     assert "Tvoje tahy: celkem 5, nejlepších 2, dobrých 1, nepřesností 1, hrubých chyb 1." in pack
 
 
+def test_capped_acpl_facts_render_with_mate_warning():
+    meta = dict(
+        META,
+        accuracy_warning="contains_mate_level_outlier",
+        acpl=1273.2,
+        acpl_capped=33.6,
+        accuracy_capped=95.0,
+    )
+    vector = build_narrative_vector_v2(meta, MOVES)
+    facts = _by_id(vector)
+    assert facts["game.acpl_capped"]["value"] == 33.6
+    assert facts["game.accuracy_capped"]["value"] == 95.0
+    pack = render_fact_pack_v2(vector)
+    assert "ACPL je zkreslená matovou odchylkou" in pack
+    assert "ACPL s capem ±1000: 33.6 (accuracy 95.0 %)." in pack
+
+
 def test_prev_move_reaches_fact_pack_and_render():
     import copy
 

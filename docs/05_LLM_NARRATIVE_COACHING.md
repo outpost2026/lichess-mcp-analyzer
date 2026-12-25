@@ -12,7 +12,7 @@ Historický audit z 2026-12-21 (E01–E16, měření tří her, rešerše a star
 
 - **Zdroj pravdy** je deterministický výsledek analýzy: `compact 3.0`, `detailed 1.2`, `game_full 1.0`. Narace ani per-pozice deep-dive nevytvářejí nový plnohodnotný report kontrakt.
 - **Fact pack** je verzovaná derived projekce `narrative_fact_vector` **v0.2** (`src/lichess_analyzer_mcp/services/narrative_vector.py`):
-  - výsledek hráče, zahájení, tempo, ukončení partie (`game.termination`; `time_forfeit` apod. se ve fact packu zmíní), ACPL / varování k ACPL;
+  - výsledek hráče, zahájení, tempo, ukončení partie (`game.termination`; `time_forfeit` apod. se ve fact packu zmíní), ACPL / varování k ACPL + mate-aware `acpl_capped`/`accuracy_capped` (cap ±1000; raw ACPL zůstává);
   - profil fází (ACPL, tahy, chyby) a fáze bez zaznamenané chyby;
   - `Tvoje tahy` (počty nejlepších/dobrých/nepřesností/chyb/hrubých chyb z `analysis.moves`) s `quality_share` z deterministického `quality` profilu;
   - `Soupeřovy tahy (odvozeno z okolních šancí)` — odvozený win-prob profil soupeře z `opponent_moves[]` (bez engine klasifikace soupeře; `best` se netvrdí);

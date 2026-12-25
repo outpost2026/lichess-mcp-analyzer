@@ -271,6 +271,43 @@ def test_output_validates_against_manual_validator():
     validate_compact(_compact())
 
 
+def test_summary_capped_metrics_and_wp_loss_validate():
+    jsonschema = pytest.importorskip("jsonschema")
+    schema = json.load(
+        open(os.path.join(ROOT, "schemas/single_game_v2_compact_3.0.json"), encoding="utf-8")
+    )
+    full = json.loads(json.dumps(FULL))
+    full["analysis"].update(
+        {
+            "acpl_capped": 33.6,
+            "accuracy_capped": 95.0,
+            "phases_capped": {"opening": 41.5, "middlegame": 28.3, "endgame": 33.5},
+        }
+    )
+    full["flagged_moves"][0]["wp_loss"] = 0.326
+    out = to_compact_v2(full, game_meta=GAME_META)
+    validate_compact(out)
+    jsonschema.validate(out, schema)
+    assert out["summary"]["acpl_capped"] == 33.6
+    assert out["summary"]["accuracy_capped"] == 95.0
+    assert out["summary"]["phases_capped"]["endgame"] == 33.5
+    assert out["flags"][0]["wp_loss"] == 0.326
+    bad = json.loads(json.dumps(out))
+    bad["summary"]["accuracy_capped"] = 101
+    with pytest.raises(ValueError):
+        validate_compact(bad)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(bad, schema)
+    bad_flag = json.loads(json.dumps(out))
+    bad_flag["flags"][0]["wp_loss"] = 1.5
+    with pytest.raises(ValueError):
+        validate_compact(bad_flag)
+    legacy = _downgrade_3_0_to_2_9(out)
+    assert "acpl_capped" not in legacy["summary"]
+    assert "wp_loss" not in legacy["flags"][0]
+    validate_compact(legacy)
+
+
 def test_quality_block_mirrors_detailed_and_validates():
     jsonschema = pytest.importorskip("jsonschema")
     schema = json.load(
@@ -348,6 +385,8 @@ def _downgrade_3_0_to_2_9(payload: dict) -> dict:
     probe = copy.deepcopy(payload)
     probe["v"] = "2.9"
     probe.pop("quality", None)  # 3.0 additive (ISSUE-4); 2.x schema has no quality
+    for key in ("acpl_capped", "accuracy_capped", "phases_capped"):
+        probe["summary"].pop(key, None)
     probe["summary"].pop("moves_analyzed", None)
     for phase in ("opening", "middlegame", "endgame"):
         probe["summary"]["phases"][phase] = probe["summary"]["phases"][phase][:2]
@@ -374,8 +413,8 @@ def _downgrade_3_0_to_2_9(payload: dict) -> dict:
             # 2.x kept mandatory nullable rank/mate_after; 3.0 omits null.
             flag.setdefault("rank", None)
             flag.setdefault("mate_after", None)
-            # 3.0 additive ISSUE-6 fields are not in frozen 2.x schemas.
-            for key in ("prev_move", "time_spent_s", "clock_remaining_s"):
+            # 3.0 additive ISSUE-6/ISSUE-3 fields are not in frozen 2.x schemas.
+            for key in ("prev_move", "time_spent_s", "clock_remaining_s", "wp_loss"):
                 flag.pop(key, None)
     return probe
 

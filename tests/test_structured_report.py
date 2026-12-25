@@ -105,6 +105,13 @@ def test_structured_report_trims_trailing_dots_from_result_and_opening():
     assert ".." not in report
 
 
+def test_structured_report_renders_capped_acpl_only_when_it_differs():
+    report, _ = generate_structured_report(_data(acpl_capped=33.6, accuracy_capped=95.0))
+    assert "ACPL s capem ±1000: 33.6; accuracy 95.0 %; raw ACPL 437.3." in report
+    same, _ = generate_structured_report(_data(acpl_capped=437.3, accuracy_capped=95.0))
+    assert "ACPL s capem" not in same
+
+
 def test_structured_report_renders_abnormal_termination():
     report, _ = generate_structured_report(_data(termination="time_forfeit"))
     assert "Ukončení: time_forfeit — prohra na čas." in report

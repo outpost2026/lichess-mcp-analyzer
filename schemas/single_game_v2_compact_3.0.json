@@ -146,6 +146,50 @@
           ],
           "minimum": 0,
           "description": "Measured moves behind summary.acpl/acc (analysis.moves_analyzed). Null when unknown; never a guessed count."
+        },
+        "acpl_capped": {
+          "type": "number",
+          "minimum": 0,
+          "description": "3.0 additive (ISSUE-3): player ACPL when both engine evals are capped to [-1000, +1000] cp before differencing; removes mate-sentinel distortion. Canonical summary.acpl/cp_loss stay unchanged for detectors. Omitted when no move could be capped."
+        },
+        "accuracy_capped": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "3.0 additive (ISSUE-3): internal_cp_linear accuracy over capped cp losses; omitted when no move could be capped."
+        },
+        "phases_capped": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "opening",
+            "middlegame",
+            "endgame"
+          ],
+          "description": "3.0 additive (ISSUE-3): capped ACPL per effective phase (same attribution/keys as summary.phases); null when a phase has no measured move. Omitted when no move could be capped.",
+          "properties": {
+            "opening": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "middlegame": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "endgame": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
         }
       }
     },
@@ -425,6 +469,12 @@
             "type": "number",
             "minimum": 0,
             "description": "3.0 additive (ISSUE-6): remaining clock seconds after this move from PGN [%clk]. Omitted when no clock data — never guessed."
+          },
+          "wp_loss": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "3.0 additive (ISSUE-3): player-POV win-probability loss max(0, win_prob_before - win_prob_after) as a 0-1 probability; omitted when win_prob was not measured. Unlike raw cp_loss it is not dominated by mate sentinels."
           }
         },
         "allOf": [

@@ -132,6 +132,14 @@ def audit(path: str, schemas: dict) -> dict:
     result["checks"]["flag_context_mirror"] = (
         "PASS" if compact_context == detailed_context else "FAIL"
     )
+    result["checks"]["capped_mirror"] = (
+        "PASS"
+        if all(
+            compact["summary"].get(key) == (detailed.get("analysis") or {}).get(key)
+            for key in ("acpl_capped", "accuracy_capped", "phases_capped")
+        )
+        else "FAIL"
+    )
     result["checks"]["offline_not_failed"] = (
         "PASS"
         if compact["pipeline"]["llm_requested"]

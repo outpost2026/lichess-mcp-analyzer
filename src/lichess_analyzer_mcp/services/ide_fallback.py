@@ -330,6 +330,17 @@ def generate_structured_report(data: dict, *, input_chars: int = 0) -> tuple[str
         lines.append(
             f"Ukončení: {termination} — {_TERMINATION_TEXT.get(termination, 'konec partie')}."
         )
+    capped_acpl = data.get("acpl_capped")
+    capped_acc = data.get("accuracy_capped")
+    if isinstance(capped_acpl, (int, float)) and not isinstance(capped_acpl, bool):
+        raw_acpl = acpl if isinstance(acpl, (int, float)) and not isinstance(acpl, bool) else None
+        if raw_acpl is None or abs(float(capped_acpl) - float(raw_acpl)) >= 0.1:
+            capped_bits = [f"{float(capped_acpl):.1f}"]
+            if isinstance(capped_acc, (int, float)) and not isinstance(capped_acc, bool):
+                capped_bits.append(f"accuracy {float(capped_acc):.1f} %")
+            if raw_acpl is not None:
+                capped_bits.append(f"raw ACPL {float(raw_acpl):.1f}")
+            lines.append("ACPL s capem ±1000: " + "; ".join(capped_bits) + ".")
     lines += ["", "## Priority Issues (z dat)"]
     if blunders:
         for flag in moments:

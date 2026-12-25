@@ -304,6 +304,10 @@ def _flag(
         clock_value = flag.get(clock_key)
         if isinstance(clock_value, (int, float)) and not isinstance(clock_value, bool):
             out[clock_key] = round(float(clock_value), 1)
+    wp_loss = flag.get("wp_loss")
+    if isinstance(wp_loss, (int, float)) and not isinstance(wp_loss, bool):
+        if 0.0 <= float(wp_loss) <= 1.0:
+            out["wp_loss"] = round(float(wp_loss), 4)
     # FIX-016: null means "not measured", never zero and never a guess.
     # 3.0 R8: omit the key when not measured; 2.x keep mandatory null.
     if SCHEMA_V != "3.0" or rank is not None:
@@ -707,6 +711,11 @@ def to_compact_v2(
     acc_warning = analysis.get("accuracy_warning")
     if acc_warning in ACCURACY_WARNINGS:
         summary["acc_warning"] = acc_warning
+    # ISSUE-3: additive mate-aware secondary ACPL/accuracy; raw acpl/acc stay
+    # canonical for classification, warnings and existing consumers.
+    for capped_key in ("acpl_capped", "accuracy_capped", "phases_capped"):
+        if capped_key in analysis:
+            summary[capped_key] = analysis[capped_key]
 
     patterns = []
     pattern_plies: dict[int, list[str]] = {}
@@ -1069,7 +1078,9 @@ def validate_compact(data: dict) -> None:
         required_summary.add("moves_analyzed")
     allowed_summary = required_summary | {"acc_method", "acc_warning"}
     if data["v"] == "3.0":
-        allowed_summary.add("moves_analyzed")
+        allowed_summary.update(
+            {"moves_analyzed", "acpl_capped", "accuracy_capped", "phases_capped"}
+        )
     _check_keys(
         summary,
         required_summary,
@@ -1094,6 +1105,33 @@ def validate_compact(data: dict) -> None:
         _fail("$.summary.acc_method", f"must be one of {_ACCURACY_METHODS}")
     if "acc_warning" in summary and summary["acc_warning"] not in ACCURACY_WARNINGS:
         _fail("$.summary.acc_warning", f"must be one of {ACCURACY_WARNINGS}")
+    if "acpl_capped" in summary:
+        capped_acpl = summary["acpl_capped"]
+        if (
+            isinstance(capped_acpl, bool)
+            or not isinstance(capped_acpl, (int, float))
+            or float(capped_acpl) < 0
+        ):
+            _fail("$.summary.acpl_capped", "must be a number >= 0")
+    if "accuracy_capped" in summary:
+        capped_acc = summary["accuracy_capped"]
+        if (
+            isinstance(capped_acc, bool)
+            or not isinstance(capped_acc, (int, float))
+            or not 0 <= float(capped_acc) <= 100
+        ):
+            _fail("$.summary.accuracy_capped", "must be a number in [0, 100]")
+    if "phases_capped" in summary:
+        capped_phases = summary["phases_capped"]
+        if not isinstance(capped_phases, dict):
+            _fail("$.summary.phases_capped", "must be an object")
+        _check_keys(capped_phases, set(_PHASES), set(_PHASES), "$.summary.phases_capped")
+        for phase in _PHASES:
+            value = capped_phases[phase]
+            if value is not None and (
+                isinstance(value, bool) or not isinstance(value, (int, float)) or float(value) < 0
+            ):
+                _fail(f"$.summary.phases_capped.{phase}", "must be a number >= 0 or null")
     phases = summary["phases"]
     _check_keys(phases, set(_PHASES), set(_PHASES), "$.summary.phases")
     phase_len = 3 if data["v"] == "3.0" else 2
@@ -1141,6 +1179,7 @@ def validate_compact(data: dict) -> None:
                 "prev_move",
                 "time_spent_s",
                 "clock_remaining_s",
+                "wp_loss",
             },
             path,
         )
@@ -1181,6 +1220,14 @@ def validate_compact(data: dict) -> None:
                     or float(clock_value) < 0
                 ):
                     _fail(f"{path}.{clock_key}", "must be a number >= 0")
+        if "wp_loss" in flag:
+            wp_loss_value = flag["wp_loss"]
+            if (
+                isinstance(wp_loss_value, bool)
+                or not isinstance(wp_loss_value, (int, float))
+                or not 0 <= float(wp_loss_value) <= 1
+            ):
+                _fail(f"{path}.wp_loss", "must be a number in [0, 1]")
         if "alts" in flag:
             alts = flag["alts"]
             if not isinstance(alts, list) or len(alts) != 1:

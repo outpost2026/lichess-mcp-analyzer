@@ -8,6 +8,28 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [MATE-METRICS] - 2026-12-25
+
+ISSUE-3: dvě pravdy vedle sebe — kanonický `cp_loss` zůstává pro detektory, přibývá mate-aware ACPL a `wp_loss`.
+
+- Nový `services/eval_metrics.py`: `capped_cp_loss` = `max(0, cap(best_eval) - cap(eval_after))`
+  s `cap = ±1000 cp`; `acpl_capped`, `accuracy_capped` (stejná `internal_cp_linear` formule),
+  `phases_capped` podle efektivní fáze; `win_prob_loss = max(0, before - after)` (0-1).
+  Legacy bez `best_eval` rekonstruuje anchor jen když `best_eval = eval_after + cp_loss`; bez evalů
+  vrací `None`.
+- `summary.acpl_capped`, `summary.accuracy_capped`, `summary.phases_capped` + `detailed.analysis`
+  stejná pole (mirror); `flags[].wp_loss` + `detailed.flagged_moves[].wp_loss`; schema/validator;
+  2.x downgrade pole odstraní; audit `capped_mirror`.
+- Deterministický report: `ACPL s capem ±1000: 33.6; accuracy 95.0 %; raw ACPL 1273.2.`
+  jen když se capped liší od raw; V2 fact pack `game.acpl_capped`/`accuracy_capped` + řádek
+  `ACPL s capem ±1000: ...`; `NARRATIVE_FACT_PACK_VERSION` 2.7 → 2.8.
+- Testy: `tests/test_eval_metrics.py` (+3) + compact/structured/narrative testy (+3)
+  -> **832 passed / 18 deselected**; live cache re-run `3E7f9UcC`: `acpl 1273.2` vs
+  `acpl_capped 33.6` / `accuracy_capped 95.0` / `phases_capped endgame 33.5` (raw 4532.2);
+  `x7MknHBz`: raw = capped 59.0 (žádný mate outlier), `Qxe5 wp_loss=0.2131`;
+  `3E7f9UcC Qc3+ wp_loss=0.0074` + `mate_missed=6` zůstávají vidět.
+- Docs: `COMPACT_JSON_FOR_LLM.md`, `05_LLM_NARRATIVE_COACHING.md`.
+
 ## [PREV-CLOCKS] - 2026-12-25
 
 ISSUE-6: `prev_move` (předchozí tah soupeře) a clock kontext u flagů, bez nových engine callů a bez vymyšlených hodnot.

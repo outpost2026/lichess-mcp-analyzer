@@ -215,6 +215,21 @@
         "quality": {
           "type": "object",
           "description": "Additive (ISSUE-4): deterministic quality profile; mirrors compact.quality and schemas/single_game_v2_compact_3.0.json#/properties/quality. Omitted for legacy/unmeasured payloads."
+        },
+        "acpl_capped": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Additive (ISSUE-3): ACPL with engine evals capped to [-1000, +1000] cp before differencing. Omitted when not measurable."
+        },
+        "accuracy_capped": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Additive (ISSUE-3): internal_cp_linear accuracy over capped cp losses."
+        },
+        "phases_capped": {
+          "type": "object",
+          "description": "Additive (ISSUE-3): capped ACPL per effective phase; keys opening/middlegame/endgame, number or null."
         }
       }
     },
@@ -289,6 +304,12 @@
           "win_prob_before": { "type": ["number", "null"] },
           "win_prob_after": { "type": ["number", "null"] },
           "phase": { "type": "string" },
+          "wp_loss": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "ISSUE-3 additive: player-POV win-probability loss (0-1); omitted when not measured."
+          },
           "prev_move": {
             "type": "string",
             "minLength": 1,

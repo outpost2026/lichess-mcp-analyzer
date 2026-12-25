@@ -195,6 +195,28 @@ def build_narrative_vector_v2(
             kind="summary",
             source="analysis.acpl",
         )
+    if isinstance(meta.get("acpl_capped"), (int, float)) and not isinstance(
+        meta.get("acpl_capped"), bool
+    ):
+        _add(
+            facts,
+            "game",
+            "acpl_capped",
+            meta["acpl_capped"],
+            kind="summary",
+            source="analysis.acpl_capped",
+        )
+    if isinstance(meta.get("accuracy_capped"), (int, float)) and not isinstance(
+        meta.get("accuracy_capped"), bool
+    ):
+        _add(
+            facts,
+            "game",
+            "accuracy_capped",
+            meta["accuracy_capped"],
+            kind="summary",
+            source="analysis.accuracy_capped",
+        )
 
     stats = meta.get("phase_stats")
     if isinstance(stats, dict) and stats:
@@ -868,6 +890,8 @@ def build_narrative_vector_from_report(
         "time_control": time_control,
         "termination": str(termination or ""),
         "acpl": analysis.get("acpl"),
+        "acpl_capped": analysis.get("acpl_capped"),
+        "accuracy_capped": analysis.get("accuracy_capped"),
         "accuracy_warning": analysis.get("accuracy_warning") or "none",
         "what_worked": best_phase,
         "phase_stats": phase_stats,
@@ -938,6 +962,15 @@ def render_fact_pack_v2(vector: Mapping[str, Any]) -> str:
         out.append("ACPL je zkreslená matovou odchylkou; nehodnoť podle ní úroveň hry.")
     elif game.get("acpl") is not None:
         out.append(f"Průměrná ztráta na tah: {game['acpl']} (míra ztrát, ne známka).")
+    capped_acpl = game.get("acpl_capped")
+    if capped_acpl is not None:
+        raw_acpl = game.get("acpl")
+        differs = raw_acpl is None or abs(float(capped_acpl) - float(raw_acpl)) >= 0.1
+        if (warning and "mate" in str(warning)) or differs:
+            capped_line = f"ACPL s capem ±1000: {capped_acpl}"
+            if game.get("accuracy_capped") is not None:
+                capped_line += f" (accuracy {game['accuracy_capped']} %)"
+            out.append(capped_line + ".")
 
     phase_entries: list[str] = []
     for key in ("opening", "middlegame", "endgame"):

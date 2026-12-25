@@ -65,6 +65,7 @@ from lichess_analyzer_mcp.services.narrative_vector import (
     render_fact_pack_v2,
 )
 from lichess_analyzer_mcp.services.move_quality import build_move_quality
+from lichess_analyzer_mcp.services.eval_metrics import capped_metrics, win_prob_loss
 from lichess_analyzer_mcp.services.logger import get_logger
 from lichess_analyzer_mcp.services.pipeline_status import pipeline_block
 from lichess_analyzer_mcp.services.pattern_detector import (
@@ -174,6 +175,7 @@ def _flagged_moves(
         # D31: a missed mate is invisible in `cp_loss` (it is measured against
         # the mate, not against the position). Publish it explicitly.
         mate_in, mate_via = _mate_missed(m)
+        wp_loss = win_prob_loss(m)
         # D32: the engine continuation after the played move. Unavailable is
         # an explicit reason, never a silently missing key.
         played_pv, played_pv_reason = _pv_played(m)
@@ -218,6 +220,7 @@ def _flagged_moves(
                 "mate_via": mate_via,
                 "win_prob_before": m.get("win_prob_before"),
                 "win_prob_after": m.get("win_prob_after"),
+                **({"wp_loss": wp_loss} if wp_loss is not None else {}),
                 # P0-3: the same effective phase the detectors and phase_stats
                 # use; material mode resolves chess_phase, ply mode the segment.
                 "phase": effective_phase_of(
@@ -690,13 +693,17 @@ async def build_response(
 
     game_info = analysis.get("game", {})
     phase_stats = _phase_summary(analysis_obj)
+    moves = analysis.get("moves", [])
 
     # ISSUE-4: one canonical deterministic quality profile for both sides.
     # Player counts use engine classifications already in analysis.moves;
     # opponent buckets are derived from N2 opponent_moves without new engine calls.
     raw_opponent_moves = getattr(analysis_obj, "opponent_moves", None)
     opponent_moves = raw_opponent_moves if isinstance(raw_opponent_moves, list) else []
-    quality = build_move_quality(analysis.get("moves", []), opponent_moves)
+    quality = build_move_quality(moves, opponent_moves)
+    # ISSUE-3: additive mate-aware secondary metrics; canonical cp_loss and
+    # classifications stay untouched for detectors/cache identity.
+    capped = capped_metrics(moves)
 
     clock_data = analysis.get("clock_data")
     if not isinstance(clock_data, dict) or clock_data.get("status") != "ok":
@@ -870,6 +877,14 @@ async def build_response(
                 "piece_reads": piece_signal,
                 "pattern_coverage": pattern_coverage,
                 **({"quality": quality} if quality else {}),
+                **(
+                    {
+                        "acpl_capped": capped["acpl_capped"],
+                        "accuracy_capped": capped["accuracy_capped"],
+                    }
+                    if "acpl_capped" in capped
+                    else {}
+                ),
             },
             flagged,
             opponent_moves,
@@ -909,6 +924,8 @@ async def build_response(
         "phase_stats": phase_stats,
         "flags": flagged,
         "quality": quality,
+        "acpl_capped": capped.get("acpl_capped"),
+        "accuracy_capped": capped.get("accuracy_capped"),
         "clock_text": "" if clock_text == "clock_data_unavailable" else clock_text,
     }
 
@@ -1106,7 +1123,6 @@ async def build_response(
     if unclassified_reasons:
         patterns_meta["unclassified_reasons"] = unclassified_reasons
 
-    moves = analysis.get("moves", [])
     acpl_value = analysis.get("total_acpl")
     analysis_block = {
         "acpl": round(acpl_value, 1) if isinstance(acpl_value, (int, float)) else None,
@@ -1140,6 +1156,7 @@ async def build_response(
     }
     if quality is not None:
         analysis_block["quality"] = quality
+    analysis_block.update(capped)
 
     cache = {
         "hit": cache_hit,
