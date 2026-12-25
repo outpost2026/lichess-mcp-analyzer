@@ -37,6 +37,22 @@ def test_profile_selection_is_allowlisted_and_canonical():
         resolve_narrative_selection("default", provider="OpenRouter", model="bad model")
 
 
+def test_new_model_candidates_are_allowlisted_and_provider_bound():
+    expected = {
+        "deepseek": ("OpenCode Go", "deepseek-v4.1-flash"),
+        "big_pickle": ("OpenCode Zen", "big-pickle"),
+        "sonnet": ("OpenRouter", "anthropic/claude-sonnet-5.6"),
+        "mimo": ("OpenRouter", "xiaomi/mimo-v2.6-flash"),
+        "mistral": ("OpenRouter", "mistralai/mistral-large-2512"),
+    }
+    for profile, (provider, model) in expected.items():
+        selection = resolve_narrative_selection(profile)
+        assert selection == {"profile": profile, "provider": provider, "model": model}
+    options = {item["id"]: item for item in narrative_profile_options()}
+    assert set(expected) <= set(options)
+    assert all("api_key" not in str(item).lower() for item in options.values())
+
+
 def test_depth_and_profile_options_are_safe(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "x")
     monkeypatch.delenv("OPENCODE_API_KEY", raising=False)

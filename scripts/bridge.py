@@ -68,7 +68,7 @@ COACH = os.path.join(ROOT, "scripts", "coach_single.py")
 COACH_FULL = os.path.join(ROOT, "scripts", "coach.py")
 POSITION_SCRIPT = os.path.join(ROOT, "scripts", "analyze_position.py")
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 NARRATIVE_TIMEOUT_S = 28.0  # MV3 fetch ceiling is 30 s
 NARRATIVE_DEEP_TIMEOUT_S = 120.0  # deep is run as an async /jobs task
 POSITION_TIMEOUT_S = 240.0  # single-position MultiPV deep-dive (d20-d24)
@@ -1458,11 +1458,19 @@ class BridgeServer(ThreadingHTTPServer):
         return {str(p["name"]): p for p in PROVIDERS}
 
     def _provider_available(self, provider: str, config: dict[str, Any]) -> bool:
-        p = self._provider_map().get(provider)
+        providers = self._provider_map()
+        p = providers.get(provider)
         if not p:
             return False
-        return bool(
-            os.environ.get(str(p["api_key_var"]), "").strip() or config["keys"].get(provider)
+        key_var = str(p["api_key_var"])
+        if os.environ.get(key_var, "").strip() or config["keys"].get(provider):
+            return True
+        # OpenCode Go and OpenCode Zen share OPENCODE_API_KEY; saving the key
+        # under either provider makes both profile families available.
+        return any(
+            bool(config["keys"].get(name))
+            for name, candidate in providers.items()
+            if str(candidate["api_key_var"]) == key_var
         )
 
     def environment_overrides(self) -> dict[str, str]:
@@ -1472,7 +1480,9 @@ class BridgeServer(ThreadingHTTPServer):
         for name, p in self._provider_map().items():
             key = config["keys"].get(name)
             if key:
-                out[str(p["api_key_var"])] = str(key)
+                # First provider owning a shared key variable wins; do not let
+                # a second staged key silently overwrite it in the subprocess.
+                out.setdefault(str(p["api_key_var"]), str(key))
         return out
 
     def narrative_selection(self) -> dict[str, Any]:
@@ -1557,10 +1567,16 @@ class BridgeServer(ThreadingHTTPServer):
         )
 
         config = self._load_llm_config()
+        provider_map = self._provider_map()
         providers = []
-        for name, p in self._provider_map().items():
-            env_set = bool(os.environ.get(str(p["api_key_var"]), "").strip())
-            file_set = bool(config["keys"].get(name))
+        for name, p in provider_map.items():
+            key_var = str(p["api_key_var"])
+            env_set = bool(os.environ.get(key_var, "").strip())
+            file_set = bool(config["keys"].get(name)) or any(
+                bool(config["keys"].get(other))
+                for other, candidate in provider_map.items()
+                if str(candidate["api_key_var"]) == key_var
+            )
             providers.append(
                 {
                     "provider": name,

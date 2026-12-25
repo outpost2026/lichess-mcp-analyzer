@@ -48,7 +48,7 @@ def test_legacy_providers_are_removed(monkeypatch):
     assert llm_client._resolve_pinned_provider() == ""
     monkeypatch.setenv("OPENCODE_API_KEY", "y")
     available = {p["provider"] for p in llm_client.list_available_providers()}
-    assert available == {"OpenCode Go"}
+    assert available == {"OpenCode Go", "OpenCode Zen"}
     assert llm_client._resolve_pinned_provider() == "OpenCode Go"
 
 

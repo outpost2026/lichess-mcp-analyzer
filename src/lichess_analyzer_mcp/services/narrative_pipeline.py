@@ -42,6 +42,31 @@ PROFILE_DEFINITIONS: dict[str, dict[str, str]] = {
         "provider": "OpenCode Go",
         "model": "glm-5.3-flash",
     },
+    "deepseek": {
+        "label": "OpenCode Go · deepseek-v4.1-flash (1214)",
+        "provider": "OpenCode Go",
+        "model": "deepseek-v4.1-flash",
+    },
+    "big_pickle": {
+        "label": "OpenCode Zen · big-pickle (free)",
+        "provider": "OpenCode Zen",
+        "model": "big-pickle",
+    },
+    "sonnet": {
+        "label": "OpenRouter · anthropic/claude-sonnet-5.6",
+        "provider": "OpenRouter",
+        "model": "anthropic/claude-sonnet-5.6",
+    },
+    "mimo": {
+        "label": "OpenRouter · xiaomi/mimo-v2.6-flash",
+        "provider": "OpenRouter",
+        "model": "xiaomi/mimo-v2.6-flash",
+    },
+    "mistral": {
+        "label": "OpenRouter · mistralai/mistral-large-2512",
+        "provider": "OpenRouter",
+        "model": "mistralai/mistral-large-2512",
+    },
     "custom": {
         "label": "Vlastní provider a model",
         "provider": "",

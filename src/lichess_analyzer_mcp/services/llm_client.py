@@ -56,6 +56,21 @@ PROVIDERS: list[dict[str, Any]] = [
         "reasoning_effort": "low",
     },
     {
+        "name": "OpenCode Zen",
+        "api_key_var": "OPENCODE_API_KEY",
+        "model_var": "OPENCODE_ZEN_MODEL",
+        # Free-only models such as Big Pickle are on the OpenCode inference
+        # catalog, not the Go catalog (Go returns only its 42 paid models).
+        # The endpoint shares the OpenCode key with OpenCode Go; no separate
+        # secret is stored. Model availability/limits live at OpenCode.
+        "default_model": "big-pickle",
+        "base_url": "https://opencode.ai/inference/openai/v1",
+        "user_agent": "lichess-analyzer-mcp/1.0",
+        "session_header": "x-opencode-session",
+        # No reasoning_effort: Big Pickle advertises reasoning but no effort
+        # levels, so an explicit low/high value is not part of its contract.
+    },
+    {
         "name": "Groq",
         "api_key_var": "GROQ_API_KEY",
         "model_var": "GROQ_MODEL",
@@ -145,6 +160,7 @@ def list_available_providers() -> list[dict]:
 PROVIDER_PRICING = {
     "OpenRouter": {"input": 0.10, "output": 0.50},  # openai/gpt-6-luna, 2026-12-22
     "OpenCode Go": {"input": 0.15, "output": 0.50},  # glm-5.3-flash, 2026-12-20
+    "OpenCode Zen": {"input": 0.0, "output": 0.0},  # free models (big-pickle), 2026-12-25
     "Groq": {"input": 0.33, "output": 0.71},  # docs 2026-12-11, not free
     "Gemini": {"input": 0.0, "output": 0.0},  # free tier, verify per account
     "DeepSeek Chat": {"input": 0.27, "output": 1.10},

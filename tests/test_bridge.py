@@ -1501,6 +1501,50 @@ def test_llm_config_redacts_key_and_stores_selection(bridge, monkeypatch):
     assert "OPENROUTER_API_KEY" not in bridge["server"].environment_overrides()
 
 
+def test_opencode_zen_shares_opencode_key_and_new_profiles_are_listed(bridge, monkeypatch):
+    for var in ("OPENROUTER_API_KEY", "OPENCODE_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+    status, data, _ = call(bridge["base"], "/llm/status", token=TOKEN)
+    assert status == 200
+    profiles = {item["id"]: item for item in data["profiles"]}
+    assert {"deepseek", "big_pickle", "sonnet", "mimo", "mistral"} <= set(profiles)
+    assert profiles["deepseek"]["provider"] == "OpenCode Go"
+    assert profiles["big_pickle"]["provider"] == "OpenCode Zen"
+    assert profiles["big_pickle"]["available"] is False
+
+    secret = "oc-test-secret-123456"
+    status, data, _ = call(
+        bridge["base"],
+        "/llm/config",
+        method="POST",
+        token=TOKEN,
+        body={"key_provider": "OpenCode Go", "api_key": secret},
+    )
+    assert status == 200
+    assert secret not in json.dumps(data)
+    providers = {item["provider"]: item for item in data["providers"]}
+    assert providers["OpenCode Go"]["key_set"] is True
+    assert providers["OpenCode Zen"]["key_set"] is True
+    assert providers["OpenCode Zen"]["source"] == "bridge"
+    profiles = {item["id"]: item for item in data["profiles"]}
+    assert profiles["deepseek"]["available"] is True
+    assert profiles["big_pickle"]["available"] is True
+    assert bridge["server"].environment_overrides() == {"OPENCODE_API_KEY": secret}
+
+    status, data, _ = call(
+        bridge["base"],
+        "/llm/config",
+        method="POST",
+        token=TOKEN,
+        body={"key_provider": "OpenCode Go", "clear_key": True},
+    )
+    assert status == 200
+    providers = {item["provider"]: item for item in data["providers"]}
+    assert providers["OpenCode Go"]["key_set"] is False
+    assert providers["OpenCode Zen"]["key_set"] is False
+    assert "OPENCODE_API_KEY" not in bridge["server"].environment_overrides()
+
+
 def test_llm_config_rejects_unknown_profile_and_invalid_key(bridge):
     status, data, _ = call(
         bridge["base"], "/llm/config", method="POST", token=TOKEN, body={"profile": "nope"}

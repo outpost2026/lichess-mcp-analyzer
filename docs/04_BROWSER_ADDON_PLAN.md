@@ -619,6 +619,16 @@ reporty se stahují do `jsonDir` (dedupe podle cesty). LLM rozbor se po načten�
 automaticky uloží do `mdDir` jako `analyza_<id>_<barva>_d<hloubka>.md` (`overwrite`,
 identický obsah se neopakuje; „Uložit .md“ vynutí uložení) a meta řádek ukáže cestu.
 
+### 13.18 ext v0.6.0 - uložení MD jen na vyžádání (2026-12-25)
+
+Ruší automatické ukládání LLM rozboru z 13.17: `report.js` po načtení ani po
+vygenerování narace sám nespouští `saveNarrativeMd`; soubor `.md` se stáhne
+pouze po kliknutí na tlačítko „Uložit .md“ (stejná cesta `mdDir` a jméno
+`analyza_<id>_<barva>_d<hloubka>.md`). Důvod: externí LLM výstup se nemá
+ukládat bez vědomého stažení uživatelem.
+
+---
+
 ## 14. Zdroje
 
 - Chrome native messaging — registr, per-OS cesty, 1MB limit, `allowed_origins`:

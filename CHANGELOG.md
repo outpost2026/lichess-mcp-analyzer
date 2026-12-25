@@ -8,6 +8,17 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [MODEL-OPTIONS] - 2026-12-25
+
+Bridge/extension **0.6.0**: kandidátní LLM profily pro OpenRouter/OpenCode a uložení LLM narace jen na vyžádání.
+
+- `services/narrative_pipeline.py`: nové allowlist profily `deepseek` (OpenCode Go · `deepseek-v4.1-flash`, 1214), `big_pickle` (OpenCode Zen · `big-pickle`, free), `sonnet` (OpenRouter · `anthropic/claude-sonnet-5.6`), `mimo` (OpenRouter · `xiaomi/mimo-v2.6-flash`), `mistral` (OpenRouter · `mistralai/mistral-large-2512`); stávající `luna`, `haiku`, `glm`, `custom` beze změny.
+- `services/llm_client.py`: nový provider **OpenCode Zen** (`https://opencode.ai/inference/openai/v1`, sdílí `OPENCODE_API_KEY` s OpenCode Go; katalog 2026-12-25 obsahuje `big-pickle` a free DeepSeek 1214, Go katalog `big-pickle` neobsahuje). Pricing 0/0.
+- `scripts/bridge.py`: sdílený klíčový slot pro OpenCode Go/Zen (`_provider_available`, `llm_status`, `environment_overrides` bez přepisování klíčů mezi providery); bez změn v `.env`/ulištných klíčích.
+- `extension/report.js`: **vypnuto automatické ukládání** LLM narace do `mdDir`; `.md` se stahuje pouze po kliknutí na „Uložit .md“ (stejná cesta/jméno, ruční stažení zůstává).
+- Ověřeno na živé hře `27MInwwc` (white, d12): OpenCode Go `deepseek-v4.1-flash` 712 znaků/22,7 s valid; OpenRouter kandidáti smoke: `sonnet` 11,1 s valid, `mimo` 11,3 s, `mistral-large-2512` 6,0 s. OpenRouter `deepseek/deepseek-v4.1-flash-1214` je závislý na trase (část tras spálí 5000 `max_tokens` reasoningem), proto není tato trasa přidaná jako profil; `glm-5.4`, `gemini-4-neon`, `qwen3.8-max`, `minimax-m4`, `mistral-large-4-0`, `kimi-k3.1-pro` vyřazeny (reasoning limit nebo latence > 60 s). `big-pickle` je v katalogu, ale aktuální OpenCode klíč dostal na free endpointu 429 `FreeUsageLimitError`.
+- Testy: `tests/test_narrative_pipeline.py` (+1), `tests/test_extension_background.py` (+1), `tests/test_bridge.py` (+1), úprava `test_llm_pipeline_fix.py` (OpenCode Go + Zen sdílí klíč) -> **864 passed / 18 deselected**; ruff/mypy PASS (84 souborů).
+
 ## [DEEP-FACTS] - 2026-12-25
 
 P3a: deep-only deterministická fakta (PV horizont + poziční snapshot) v interním narrative vektoru.

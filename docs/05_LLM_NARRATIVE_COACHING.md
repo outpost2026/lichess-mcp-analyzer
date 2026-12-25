@@ -28,7 +28,7 @@ Historický audit z 2026-12-21 (E01–E16, měření tří her, rešerše a star
 
 ## 2. Architektura a tok dat (stav 2026-12-22)
 
-Bridge **0.4.7**, extension **0.4.7**.
+Bridge **0.6.0**, extension **0.6.0**.
 
 ```
 html report (extension/report.html + report.js)
@@ -52,8 +52,10 @@ services/narrative_pipeline.py
   v
 services/coaching_base.safe_llm_call -> services/llm_client.py
   |-- OpenRouter (výchozí při OPENROUTER_API_KEY; openai/gpt-6-luna)
-  |-- OpenCode Go (fallback / profil glm-5.3-flash)
-  |-- explicitní profily: default, luna, haiku, glm, custom (provider + model)
+  |-- OpenCode Go (fallback / profil glm-5.3-flash, deepseek-v4.1-flash)
+  |-- OpenCode Zen (free big-pickle; sdílí OPENCODE_API_KEY s OpenCode Go)
+  |-- explicitní profily: default, luna, haiku, glm, deepseek, big_pickle,
+      sonnet, mimo, mistral, custom (provider + model)
 ```
 
 ### Cache identita narace
@@ -77,6 +79,7 @@ services/coaching_base.safe_llm_call -> services/llm_client.py
 - OpenRouter `openai/gpt-6-luna` je výchozí (14/16 gate na `gold-v1`, 0 unsupported, Ø 14,8 s, Ø $0,00109/narace při původním probe).
 - `anthropic/claude-haiku-5.5` je opt-in: 14/16 gate na `gold-v1`, 2 vymyšlené tahy, Ø 12,4 s, Ø $0,00151.
 - OpenCode Go `glm-5.3-flash` zůstává fallback; reasoning modely (`deepseek-v4.1-flash*`, `qwen3.8-flash`, `glm-5.3-flash` přes OpenRouter) v probe spálily `max_tokens` na reasoning a nejsou výchozí.
+- **Kandidátní profily (0.6.0, smoke 2026-12-25 na hře 27MInwwc):** přidán OpenCode Go `deepseek-v4.1-flash` (1214; 712 znaků, 22,7 s, valid), OpenCode Zen `big-pickle` (free endpoint `https://opencode.ai/inference/openai/v1`; katalog 200, aktuální klíč dostal 429 `FreeUsageLimitError`), OpenRouter `anthropic/claude-sonnet-5.6` (11,1 s, valid), `xiaomi/mimo-v2.6-flash` (11,3 s) a `mistralai/mistral-large-2512` (6,0 s). OpenRouter `deepseek/deepseek-v4.1-flash-1214` je v katalogu, ale při 5000 `max_tokens` je trasa závislá na providerovi (část tras spálí celý rozpočet reasoningem) — přidán je proto jen OpenCode Go endpoint; `z-ai/glm-5.4`, `google/gemini-4-neon`, `qwen3.8-max`, `minimax-m4`, `mistral-large-4-0` a `kimi-k3.1-pro` vypadly z přidání (reasoning vyčerpal 5000 tokenů nebo latence > 60 s).
 - Dnešní UI ukládá volby do bridge, ne do `chrome.storage.local`; v HTML reportu jsou volby per-request (model/hloubka/editor se nemusí shodovat s globálním nastavením).
 
 ### Sémantická evidence (2026-12-22)
@@ -87,7 +90,7 @@ services/coaching_base.safe_llm_call -> services/llm_client.py
 - **`gold-v3` + facts v0.2 (Luna):** gate **16/16**, 201 supported / 0 unsupported, Ø 767 znaků, Ø $0,001325, Ø 15,9 s; kritická zátěž 0/16.
 - **Deep = GLM draft → Luna editor (gold-v3, facts02):** gate **16/16**, 343 supported / 0 unsupported, Ø 894 znaků, Ø latence 24,3 s; slepá recenze DeepSeek proti `gold-v3` Luna compact: Ø 4,68 vs 4,66, **coaching_value 4,38 vs 3,94**, evidence 4,94 vs 4,88, critical 0/16 vs 0/16, páry 5/6/5. Je to nejlepší dnes měřený kompromis kvalita/grounding, ale dražší (2 volání) a pomalejší.
 - Izolovaný pozitivní facts v0.2 (bez změny promptu) byl neutrální (Ø 4,62 vs 4,65; coaching_value 3,75 vs 3,69), takže samotná čísla nestačí — rozhoduje struktura promptu a schopnost modelu dodat přenositelný význam.
-- Aktuální stav: produkční default zůstává `base-v2` + `compact`; `gold-v3` a `deep` jsou experimentální/opt-in. Testy: **852 passed / 18 deselected**, mypy PASS (83 souborů).
+- Aktuální stav: produkční default zůstává `base-v2` + `compact`; `gold-v3` a `deep` jsou experimentální/opt-in. Testy: **864 passed / 18 deselected**, mypy PASS (84 souborů).
 
 ### Reanalýza a per-pozice deep-dive
 
@@ -115,7 +118,7 @@ services/coaching_base.safe_llm_call -> services/llm_client.py
 
 - **Historie = implicitní single-user historie.** Lichess anonymní režim nedává username; `analytics.db` je perspektiva jednoho lokálního hráče proti poolu soupeřů. Žádný username sloupec se nedoplňuje. `player_history()` v `scripts/analytics_db.py` je read-only: vyloučí aktuální hru, počítá `DISTINCT game_id`, filtruje stejnou `detector_version`, minimum N=3 předchozí hry a vylučuje legacy hry uložené ve dvou barvách (ambiguous perspective).
 - **`recommend_deep` je pouze poradní.** `services/deep_recommendation.py` kombinuje signály partie (`moves_analyzed >= 20`, numerický `max(wp_loss) >= 0.18`, `decisive`, `momentum` s `mate_missed > 0`) a historie (opakovaný pattern stejného detektoru v >= 3 předchozích hrách, aktuální `sev` high/critical; hypotéza, ne pravděpodobnost). Není součástí compact 3.0; bridge endpoint `GET /games/{id}/deep-recommendation` vrací `recommended`, `reasons`, `game_signals`, `history_signals`, `disclaimer`.
-- **UI volba:** extension 0.5.0 zobrazí badge s důvody, checkbox „Zohlednit historii hráče“ (výchozí zapnuto, lze vypnout) a ponechá `compact/deep` na uživateli. Doporučení nikdy nespustí LLM; deep generování je vždy explicitní akce.
+- **UI volba:** extension 0.5.0 zobrazí badge s důvody, checkbox „Zohlednit historii hráče“ (výchozí zapnuto, lze vypnout) a ponechá `compact/deep` na uživateli. Doporučení nikdy nespustí LLM; deep generování je vždy explicitní akce. Od 0.6.0 se LLM rozbor **neukládá automaticky** do `mdDir`; stažení `.md` spustí až tlačítko „Uložit .md“.
 - **Deep plán:** opt-in deep bude rozšířením interního `narrative_fact_vector` (PV horizont, poziční snapshot, historická fakta), ne novým veřejným JSON kontraktem; deep fact verze vstoupí do cache identity. Plný tactical motif tagger je samostatný gated research. Podrobnosti a fáze P3-P5: `03_ASPIRATIONAL_ROADMAP.md` §9 a `AUDIT_INTEGRATION_2026-11-13.md` §16.6 (D55-D59).
 
 ---

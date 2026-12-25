@@ -29,9 +29,9 @@ bridge (`scripts/bridge.py`). Funguje pro anonymní i rated hry, protože ID
    „Vygenerovat rozbor“ (odešle tahy a fakta hry externímu LLM providerovi).
    „Vygenerovat znovu“ stávající rozbor vynutí přes `refresh=1`.
    V Nastavení lze zvolit relativní složky ve Stahování pro JSON reporty a MD
-   reporty LLM rozboru (výchozí `chess`). LLM rozbor se po načtení vždy
-   automaticky uloží jako `analyza_<id>_<barva>_d<hloubka>.md`; identický obsah
-   se neukládá znovu, tlačítko „Uložit .md“ uložení vynutí.
+   reporty LLM rozboru (výchozí `chess`). LLM rozbor se po načtení **neukládá
+   automaticky**; stáhne se jako `analyza_<id>_<barva>_d<hloubka>.md` až po
+   kliknutí na tlačítko „Uložit .md“.
 
 ## Karta a analýza
 

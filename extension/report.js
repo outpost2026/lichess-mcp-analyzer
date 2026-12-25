@@ -2163,8 +2163,9 @@ function narrativeFingerprint(text) {
   return `${(hash >>> 0).toString(16)}:${text.length}`;
 }
 
-// LLM narrative reports are always saved to the configured MD folder; identical
-// content already saved to the same path is not downloaded again unless forced.
+// LLM narrative reports are saved only when the user clicks the export button;
+// identical content already saved to the same path is not downloaded again
+// unless the user forces a manual re-download.
 async function saveNarrativeMd(id, data, force = false) {
   if (!chrome.downloads?.download) {
     throw new Error("API chrome.downloads není dostupné");
@@ -2378,19 +2379,13 @@ async function loadNarrative(id, mode = "cached") {
       return;
     }
     renderNarrative(box, data.report);
-    let metaText =
+    const metaText =
       `${data.provider || "neznámý provider"}` +
       (data.model ? ` · ${data.model}` : "") +
       (data.narrative_depth ? ` · ${data.narrative_depth}` : "") +
       ` · ${data.chars || 0} znaků` +
       (data.status ? ` · ${data.status}` : "") +
       (data.source === "generated" ? " · nově vygenerováno" : "");
-    try {
-      const saved = await saveNarrativeMd(id, data);
-      metaText += ` · MD: ${saved.path}` + (saved.saved ? "" : " (již uloženo)");
-    } catch (error) {
-      metaText += " · MD se nepodařilo automaticky uložit";
-    }
     $("narrative-meta").textContent = metaText;
     retry.textContent = "Vygenerovat znovu";
     retry.onclick = () => loadNarrative(id, "refresh");

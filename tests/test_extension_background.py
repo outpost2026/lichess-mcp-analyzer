@@ -35,6 +35,17 @@ def test_analyze_handler_uses_destructured_force_not_message():
     assert "force: true" in REPORT
 
 
+def test_narrative_is_never_auto_saved_only_export_button_downloads_md():
+    assert "MD se nepodařilo automaticky uložit" not in REPORT
+    assert "const saved = await saveNarrativeMd(id, data);" not in REPORT
+    _, load_body = _function_body(REPORT, "loadNarrative")
+    # The only saveNarrativeMd call in loadNarrative is inside the export click.
+    assert load_body.count("saveNarrativeMd(") == 1
+    assert "exportBtn.onclick = async () =>" in load_body
+    assert "await saveNarrativeMd(id, data, true)" in load_body
+    assert "renderNarrative(box, data.report);" in load_body
+
+
 def test_deep_recommendation_handler_and_history_toggle_are_wired():
     assert "async function deepRecommendation(message)" in BACKGROUND
     assert "deepRecommendation: () => deepRecommendation(message)" in BACKGROUND
