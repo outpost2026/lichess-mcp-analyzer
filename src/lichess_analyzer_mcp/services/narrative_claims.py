@@ -125,10 +125,18 @@ def _number_variants(value: Any, claim: str = "") -> set[str]:
         return variants
     if isinstance(value, int):
         variants.add(str(value))
+        if value < 0:
+            # The claim audit extracts unsigned tokens (\d+); a rendered
+            # negative value such as material -3 in pawns must ground "3".
+            variants.add(str(abs(value)))
     elif isinstance(value, float):
         variants.add(str(value))
         if value.is_integer():
             variants.add(str(int(value)))
+        if value < 0:
+            variants.add(str(abs(value)))
+            if value.is_integer():
+                variants.add(str(int(abs(value))))
         # narrative_vector renders quality_share (0-1) as a percentage with one
         # decimal; the rendered form is grounded even though the raw fact is 0-1.
         if claim.endswith("_share") and 0.0 <= value <= 1.0:

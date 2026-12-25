@@ -194,6 +194,32 @@ def test_rendered_quality_percent_is_grounded_number_claim():
     assert audit["summary"]["unsupported"] == 0
 
 
+def test_negative_material_pawns_facts_ground_rendered_numbers():
+    deep = {
+        "flags": {
+            "45": {
+                "ply": 45,
+                "san": "Qxb7",
+                "snapshot": {
+                    "material_balance_mover_cp": -300,
+                    "pawn_structure_tags": [],
+                    "king_in_center": False,
+                },
+            }
+        }
+    }
+    vector = build_narrative_vector_v2(META, MOVES, deep_facts=deep, deep_fact_version="1.1")
+    audit = audit_narrative_claims(
+        "Materiálová bilance hráče byla −3.0 a na horizontu −3.0 v pěšcích.", vector
+    )
+    numbers = [claim for claim in audit["claims"] if claim["type"] == "number"]
+    assert numbers
+    assert all(claim["status"] == "supported" for claim in numbers)
+    assert any(
+        "deep.45.material_balance_mover_pawns" in claim["evidence_fact_ids"] for claim in numbers
+    )
+
+
 def test_critical_claim_groups_and_violation_tokens():
     vector = build_narrative_vector_v2(META, MOVES)
     text = (

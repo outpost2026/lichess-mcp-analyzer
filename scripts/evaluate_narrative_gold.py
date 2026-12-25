@@ -31,6 +31,7 @@ from lichess_analyzer_mcp.services.narrative_claims import (  # noqa: E402
     critical_claim_claims,
 )
 from lichess_analyzer_mcp.services.narrative_v2 import (  # noqa: E402
+    DEEP_HEADINGS,
     grounding_ready,
     validate_outcome_claim,
     validate_specificity,
@@ -159,12 +160,15 @@ def evaluate_candidate(
     if not isinstance(vector, dict):
         raise ValueError(f"candidate {index}: missing reference_vector")
     fixture_id = f"gold-{index:02d}"
+    deep_contract = bool(vector.get("deep_fact_version"))
     result_base: dict[str, Any] = {
         "fixture_id": fixture_id,
         "game_id": game_id,
         "color": color,
         "split": candidate.get("split"),
         "depth": candidate.get("depth"),
+        "contract_depth": "deep" if deep_contract else "compact",
+        "fact_version": str(vector.get("deep_fact_version") or vector.get("version") or ""),
         "human_review": dict(_HUMAN_TEMPLATE),
     }
     if narrative is None:
@@ -175,10 +179,23 @@ def evaluate_candidate(
     fact_pack = render_fact_pack_v2(vector)
     facts = _facts(vector)
     result_raw = facts.get("game.result", "?")
-    format_violations = validate_narrative_format(text, char_limit)
-    specificity_violations = (
-        validate_specificity(text, fact_pack) if grounding_ready(fact_pack) else []
+    format_violations = validate_narrative_format(
+        text, char_limit, headings=DEEP_HEADINGS if deep_contract else None
     )
+    if grounding_ready(fact_pack):
+        specificity_violations = (
+            validate_specificity(
+                text,
+                fact_pack,
+                headings=DEEP_HEADINGS,
+                habit_heading="## Plán na další hry",
+                min_move_refs=3,
+            )
+            if deep_contract
+            else validate_specificity(text, fact_pack)
+        )
+    else:
+        specificity_violations = []
     outcome_violations = validate_outcome_claim(text, result_raw, color)
     claim_audit = audit_narrative_claims(text, vector)
 

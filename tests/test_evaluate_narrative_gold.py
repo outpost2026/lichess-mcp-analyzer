@@ -111,6 +111,58 @@ def test_missing_narratives_are_explicit_not_scored():
     assert report["results"][0]["human_review"]["status"] == "pending"
 
 
+def test_deep_reference_vector_uses_deep_headings_and_habit_section():
+    vector = build_narrative_vector_v2(
+        META,
+        MOVES,
+        deep_facts={"flags": [], "history": {"used": False}},
+        deep_fact_version="1.1",
+    )
+    deep_gold = {
+        "schema": "narrative_gold_set_candidates",
+        "version": "0.1",
+        "candidates": [
+            {
+                "game_id": "abcd1234",
+                "color": "white",
+                "split": "dev",
+                "depth": 14,
+                "reference_vector": vector,
+            }
+        ],
+    }
+    deep_text = (
+        "## Hlavní diagnóza\nProhráls jako bílý.\n\n"
+        "## Kritické momenty\n23. Qxb7 byla chyba, správně bylo 23. Qd2. "
+        "16. Nd5 byla chyba.\n\n"
+        "## Mechanismus a historie\nFakta neuvádějí příčinu.\n\n"
+        "## Co fungovalo\nNic.\n\n"
+        "## Plán na další hry\nKdyž přijde šance, tak zkontroluj únik. "
+        "Cvičení (10 minut): přehraj 23. Qd2."
+    )
+    report = evaluate_gold_set(
+        deep_gold,
+        {"abcd1234:white": {"text": deep_text, "provider": "test", "model": "m"}},
+        char_limit=3200,
+    )
+    result = report["results"][0]
+    assert result["contract_depth"] == "deep"
+    assert result["fact_version"] == "1.1"
+    assert result["automated"]["claim_audit"]["summary"]["unsupported"] == 0
+    assert result["automated"]["deterministic_gate"]["passed"] is True
+
+    compact_only = evaluate_gold_set(
+        deep_gold,
+        {"abcd1234:white": {"text": GOOD, "provider": "test", "model": "m"}},
+        char_limit=3200,
+    )
+    compact_result = compact_only["results"][0]
+    assert compact_result["automated"]["deterministic_gate"]["passed"] is False
+    violations = compact_result["automated"]["validator"]["format_violations"]
+    assert "missing:## Hlavní diagnóza" in violations
+    assert "missing:## Plán na další hry" in violations
+
+
 def test_normalize_narratives_accepts_list_and_mapping():
     as_list = normalize_narratives(
         [{"game_id": "abcd1234", "color": "white", "text": "A", "provider": "p"}]

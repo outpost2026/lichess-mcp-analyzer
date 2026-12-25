@@ -8,6 +8,19 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [DEEP-BAKEOFF] - 2026-12-25
+
+P4c/P5a: editor bakeoff GLM→Haiku vs GLM→Luna na 16 gold hrách s deep fakty, rozhodnutí doporučeného editoru, deep podpora oficiální evaluace + N8 JSON-first telemetrie.
+
+- Negative-material claim fix: `services/narrative_claims.py` `_number_variants` přijímá u záporných čísel i variantu absolutní hodnoty (`-3.0` → `3.0`, `3`), protože audit parsuje tokeny bez znaménka a deep renderer tiskne materiál v pěšcích (`-3.0`). Odstranilo falešné `claim_number` u Haiku (gold-12 `4.0`/`5.0`, gold-08 `2.0`); skutečný nález `30` (65−35, dopočítané modelem) zůstal.
+- Bakeoff (stejné deep fact packy z lokálního `data/narrative_gold_candidates_deep.json`: 16 her, historie 16/16, deep facts 1.1, 5sekční blueprint 1.0):
+  - **GLM→Luna:** gate **16/16**, claim audit 887 supported / 0 unsupported / 0 contradicted, Ø 2416 znaků, latence Ø 28,5 s (p50 29,8 / p95 35,1), cena celkem $0.035349 (Ø $0.002209/narace).
+  - **GLM→Haiku (5.5):** první běh gate **14/16**; editor 2× unusable `finish_reason=length` (gold-08 5000 completion / 3806 reasoning, gold-15; fallback na draft), rerun gold-15 uspěl, gold-08 znovu truncated. Když Haiku editoval: 14/14 gate + úspěšný rerun gold-15 = 15/15; po opravě falešných materiálových čísel oficiální evaluace **15/16** (jediný fail gold-08 draft s `claim_number:30`). Náklady prvního běhu $0.043944 (Ø $0.002746), Ø latence 28,24 s.
+  - **Rozhodnutí:** doporučený editor pro deep je **Luna** (`openai/gpt-6-luna`); Haiku profil zůstává volitelný, ale pro deep je dražší/pomalejší a truncuje na 5000 completion tokenech. Compact default `base-v2 + compact` beze změny; deep zůstává opt-in.
+- `scripts/evaluate_narrative_gold.py`: deep kontrakt se detekuje z `reference_vector.deep_fact_version` (5 nadpisů, `## Plán na další hry`, min 3 tahy; limit 3200 přes `--char-limit`); nová pole `contract_depth`, `fact_version`.
+- `scripts/narrative_telemetry.py` (N8): JSON-first agregace submission JSON + evaluation reportů: per-config latency a per-stage p50/p95/max (`elapsed_s` je kumulativní → rozdíly), tokeny/cena, gate pass rate, claim totals, critical counts, chars, vector facts/gaps, history_used, fact_versions; žádný zápis do produkčního `analytics.db`.
+- Lokální data (ignored): `data/narrative_gold_candidates_deep.json`, `data/narrative_gold_submissions_p4_deep_glm_{haiku,luna}.json`, `data/narrative_eval_p4_deep_glm_{haiku,luna}.json`, `data/narrative_telemetry_p4.json`. Testy +5 → **884 passed / 18 deselected**; ruff/mypy PASS.
+
 ## [DEEP-BLUEPRINT] - 2026-12-25
 
 P4b: skutečný druhý deep stupeň – pětisekční dossier (max 3200 znaků), vlastní draft i editor prompt a deep validátory; cache identita zahrnuje pipeline zdroje.
