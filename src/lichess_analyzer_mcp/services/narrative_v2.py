@@ -40,9 +40,9 @@ NARRATIVE_DEEP_VERSION = "1.1"
 # that forget the manual bump, so an old DB cache row can never masquerade as
 # current output. These constants cover the v2 contract used in production.
 NARRATIVE_CONTRACT_VERSION = "v2"
-NARRATIVE_PROMPT_VERSION = "3.0"
-NARRATIVE_FACT_PACK_VERSION = "3.2"
-NARRATIVE_VALIDATOR_VERSION = "2.7"
+NARRATIVE_PROMPT_VERSION = "3.1"
+NARRATIVE_FACT_PACK_VERSION = "3.3"
+NARRATIVE_VALIDATOR_VERSION = "2.8"
 _RICH_VARIANTS = frozenset({"rich", "pv", "rich_pv"})
 
 PHASE_CS = {"opening": "zahájení", "middlegame": "střední hra", "endgame": "koncovka"}
@@ -297,12 +297,15 @@ Tvrdá pravidla:
    matu, šachu nebo výrazné změně. Nepoužívej technické popisky materiálového
    rozdílu na konci větve ani hlášky o absenci matu a šachu. Nepiš metodické
    poznámky o nejistotě ani o kontextu versus diagnóze; prostě popisuj, co
-   fakta dokládají, a co nedokládají, netvrď. Pokud mechanismus ve faktech není,
-   přiznej to krátce jednou větou a nedovozuj detaily o postavení (např. kde
-   stojí král nebo konkrétní pole jako f8), které ve faktech nejsou.
+   fakta dokládají, a co nedokládají, netvrď. Když mechanismus ve faktech není,
+   nevymýšlej ho a nepiš omluvné věty o chybějících údajích; chybějící motiv
+   jednoduše vynech a rozveď, co doloženo je. Nedovozuj detaily o postavení
+   (např. kde stojí král nebo konkrétní pole jako f8), které ve faktech nejsou.
 4. Fáze a počty: rozložení chyb ber výhradně z řádku „Chyby podle fází“.
    Nikdy netvrď, že všechny chyby jsou v jedné fázi, pokud tam podle faktů
-   nejsou; každou chybu zařaď jen do fáze uvedené u daného tahu.
+   nejsou; každou chybu zařaď jen do fáze uvedené u daného tahu. Nejpevnější
+   fázi ber z řádku „Nejpevnější fáze“ (capped ACPL) a nikdy ji neoznač proti
+   počtu chyb ani proti jiné fázi..
 5. Každá věta musí nést konkrétní informaci z faktů; žádné prázdné fráze ani
    administrativní zápisky. Každá rada musí vycházet z konkrétního tahu,
    motivu nebo fáze z faktů.
@@ -364,9 +367,10 @@ Tvrdá pravidla:
    Výsledek vyjádři přirozeně („partii jsi vyhrál“); nikdy nekopíruj technické
    velké nápisy výsledku z faktů a nikdy netvrď opak.
 1. Konkrétnost: cituj 3–5 tahů přesně ve tvaru z faktů (např. „23. Nf3“,
-   „17... Qxb2“). Správný tah uveď tvarem z faktů (např. „Qd2“); smíš ho
-   spojit s číslem téhož tahu (např. „správně bylo 23. Qd2“). Nikdy nevymýšlej
-   tah, číslo ani motiv, který ve faktech není.
+   „17... Qxb2“). V textu musí být alespoň 3 různé tahy s číslem tahu; správný
+   tah uveď také s číslem téhož tahu (např. „správně bylo 23. Qd2“), nestačí
+   jen jméno figury nebo pole. Nikdy nevymýšlej tah, číslo ani motiv, který
+   ve faktech není.
 2. Čísla: smíš použít jen čísla, která jsou doslova ve faktech (procenta,
    čísla tahů, ACPL fází, počty tahů a chyb, materiál v pěšcích). Procenta
    uváděj přesně jako ve faktech – nezaokrouhluj je a nepřepisuj např.
@@ -390,9 +394,10 @@ Tvrdá pravidla:
    kauzální diagnózu, ale nepiš to jako metodickou poznámku. Když je ve faktech
    konkrétní taktický motiv, pojmenuj ho (figura, pole, cíl) místo obecné fráze
    o chybějícím motivu; u nejlepšího tahu řekni, co konkrétně napadá nebo co je
-   svázané. Když mechanismus ve faktech není, přiznej to krátce jednou větou a
-   nedovozuj detaily o postavení (např. kde stojí král nebo konkrétní pole jako
-   f8), které ve faktech nejsou.
+   svázané. Když mechanismus ve faktech není, nevymýšlej ho a nepiš omluvné
+   věty o chybějících údajích; chybějící motiv jednoduše vynech a rozveď, co
+   doloženo je. Nedovozuj detaily o postavení (např. kde stojí král nebo
+   konkrétní pole jako f8), které ve faktech nejsou.
 5. Historie hráče: řádky „Historie hráče“ jsou agregovaná pozorování
    z předchozích partií téhož lokálního hráče (stejný detektor). Zmiň je jen
    když jsou ve faktech, krátce a s odstupem („v předchozích hrách se
@@ -401,7 +406,9 @@ Tvrdá pravidla:
    k dispozici nebo bez shody vzorců, přiznej mezeru a netvrď opakování.
 6. Fáze a počty: rozložení chyb ber výhradně z řádku „Chyby podle fází“.
    Nikdy netvrď, že všechny chyby jsou v jedné fázi, pokud tam podle faktů
-   nejsou; každou chybu zařaď jen do fáze uvedené u daného tahu.
+   nejsou; každou chybu zařaď jen do fáze uvedené u daného tahu. Nejpevnější
+   fázi ber z řádku „Nejpevnější fáze“ (capped ACPL) a nikdy ji neoznač proti
+   počtu chyb ani proti jiné fázi.
 7. Každá věta musí nést konkrétní informaci z faktů; žádné prázdné fráze ani
    administrativní zápisky. Každá rada musí vycházet z konkrétního tahu,
    motivu nebo fáze z faktů.
@@ -418,12 +425,13 @@ Tvrdá pravidla:
      z faktů → odehraný tah versus správný tah (co konkrétně napadal nebo co
      bylo svázané) → důsledek nebo hrozba; lepší variantu uveď jen jako možné
      pokračování a její materiálový důsledek jen když to fakta uvádějí. Když
-     hlubší fakta k tahu nejsou, uveď jen to, co ve faktech je.
+     hlubší fakta k tahu nejsou, pracuj jen s tím, co ve faktech je a nepiš
+     omluvné věty o chybějících údajích.
    - ## Mechanismus a historie: propoj konkrétní taktické motivy a okolnosti
      z faktů s pozicí (snapshot) a případně krátce historií; nepiš metodické
      poznámky o nejistotě ani o kontextu versus diagnóze. Co fakta neuvádějí,
-     prostě netvrď; pokud je to pro radu podstatné, přiznej mezeru jednou
-     krátkou větou.
+     prostě netvrď a nepiš omluvné věty o chybějících údajích; rozveď jen to,
+     co fakta dokládají.
    - ## Co fungovalo: pozitiva z faktů – čisté fáze, kvalita tahů, nejpevnější
      fáze, co hráč dělal dobře; bez vymyšlených tvrzení.
    - ## Plán na další hry: přesně jeden obecný přenositelný mentální návyk ve
@@ -595,6 +603,11 @@ NARRATIVE_BOILERPLATE_PHRASES = (
     "determinant neuvádí",
 )
 NARRATIVE_UPPER_RESULT_TOKENS = ("VÝHRA", "PROHRA", "REMÍZA")
+_EPISTEMIC_DISCLAIMER_RE = re.compile(
+    r"\b(?:hlubší\s+)?(?:fakta|data)\s+(?:to\s+)?"
+    r"(?:neuváděj\w*|nepopisuj\w*|neobsahuj\w*|neříkají|nedokládají|k\s+tomu\s+nejsou)\b",
+    re.IGNORECASE,
+)
 NARRATIVE_LOGGING_PHRASES = (
     "zapiš",
     "poznamenej",
@@ -628,6 +641,8 @@ def narrative_quality_violations(text: str) -> list[str]:
     for name, pattern in _NARRATIVE_JARGON_PATTERNS:
         if pattern.search(body):
             problems.append(f"jargon:{name}")
+    if _EPISTEMIC_DISCLAIMER_RE.search(body):
+        problems.append("boilerplate:epistemic_disclaimer")
     for phrase in NARRATIVE_LOGGING_PHRASES:
         if phrase in lowered:
             problems.append(f"self_logging:{phrase}")
@@ -704,6 +719,41 @@ def grounding_ready(fact_pack: str, minimum: int = 1) -> bool:
     return len(refs) >= minimum
 
 
+def _sentence_has_grounded_anchor(
+    sentence: str, allowed_refs: set[str], allowed_numbers: set[str]
+) -> bool:
+    for match in MOVE_RE.finditer(sentence):
+        if _norm_ref(*match.groups()) in allowed_refs:
+            return True
+    return any(token in allowed_numbers for token in _number_tokens(sentence))
+
+
+def generic_phrase_violations(text: str, fact_pack: str) -> list[str]:
+    """Flag empty generic filler only in sentences without a grounded anchor.
+
+    D69 l0jWCLVt deep: "Celkově jsi měl 25 nejlepších tahů a 65,5 %..." was
+    flagged although every number is grounded; the word alone is not filler.
+    """
+    allowed_refs = {_norm_ref(*m.groups()) for m in MOVE_RE.finditer(fact_pack)}
+    allowed_refs |= _pack_best_refs(fact_pack)
+    allowed_numbers = _pack_numbers(fact_pack)
+    safe = MOVE_RE.sub(lambda m: m.group(0).replace(".", "@"), text or "")
+    sentences = [
+        sentence.replace("@", ".")
+        for sentence in re.split(r"(?<=[.!?])\s+|\n+", safe)
+        if sentence.strip()
+    ]
+    problems: list[str] = []
+    for phrase in GENERIC_PHRASES:
+        for sentence in sentences:
+            if phrase in sentence.lower() and not _sentence_has_grounded_anchor(
+                sentence, allowed_refs, allowed_numbers
+            ):
+                problems.append(f"generic:{phrase}")
+                break
+    return problems
+
+
 def validate_specificity(
     text: str,
     fact_pack: str,
@@ -719,7 +769,6 @@ def validate_specificity(
     """
     problems: list[str] = []
     body = text or ""
-    low = body.lower()
     for h in headings:
         if h not in body:
             problems.append(f"missing:{h}")
@@ -740,9 +789,7 @@ def validate_specificity(
     allowed = _pack_numbers(fact_pack)
     for n in sorted(_number_tokens(scan) - allowed):
         problems.append(f"ungrounded_number:{n}")
-    for phrase in GENERIC_PHRASES:
-        if phrase in low:
-            problems.append(f"generic:{phrase}")
+    problems.extend(generic_phrase_violations(body, fact_pack))
     problems.extend(narrative_quality_violations(body))
     tail = body.split(habit_heading)[-1] if habit_heading in body else ""
     if not IFTHEN_RE.search(tail):

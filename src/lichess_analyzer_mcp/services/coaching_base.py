@@ -350,15 +350,16 @@ def safe_llm_call(
             )
             continue
         if not provider_health.should_attempt(name):
-            cascade_log.append(
-                {
-                    "provider": name,
-                    "skipped": True,
-                    "error": "Negative cache (recent 4xx)",
-                    "health": provider_health.snapshot().get(name, {}),
-                }
-            )
-            continue
+            if not (wanted_provider and provider_health.is_soft_blocked(name)):
+                cascade_log.append(
+                    {
+                        "provider": name,
+                        "skipped": True,
+                        "error": "Negative cache (recent 4xx)",
+                        "health": provider_health.snapshot().get(name, {}),
+                    }
+                )
+                continue
         if deadline is not None:
             remaining = deadline - time.monotonic()
             if remaining <= 0:

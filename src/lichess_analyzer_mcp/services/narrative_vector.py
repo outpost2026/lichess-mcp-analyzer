@@ -1511,6 +1511,49 @@ def build_narrative_vector_v2(
     return vector
 
 
+def best_phase_key(
+    phase_stats: Mapping[str, Any] | None,
+    phases_capped: Mapping[str, Any] | None = None,
+) -> str:
+    """Pick the strongest phase from capped ACPL, not raw mate-outlier ACPL.
+
+    fCCfpmUi D69: raw endgame ACPL 1802 (mate outlier) made `opening` (28.7)
+    look strongest even though capped values were endgame 7.2 < opening 28.7.
+    Tie-break by fewer flagged moves; `phases_capped` comes from
+    `capped_metrics(metric_moves)`.
+    """
+    phases = {
+        str(key): value
+        for key, value in (phase_stats or {}).items()
+        if isinstance(value, Mapping) and (value.get("move_count") or 0) > 0
+    }
+    if not phases:
+        return ""
+    capped = phases_capped if isinstance(phases_capped, Mapping) else {}
+
+    def rank(key: str) -> tuple[float, int, int]:
+        raw_acpl = capped.get(key)
+        if isinstance(raw_acpl, (int, float)) and not isinstance(raw_acpl, bool):
+            acpl = float(raw_acpl)
+        else:
+            phase_acpl = phases[key].get("acpl")
+            if isinstance(phase_acpl, (int, float)) and not isinstance(phase_acpl, bool):
+                acpl = float(phase_acpl)
+            else:
+                acpl = float("inf")
+        flagged = phases[key].get("flagged")
+        if flagged is None:
+            flagged = phases[key].get("errors")
+        try:
+            errors = int(flagged or 0)
+        except (TypeError, ValueError):
+            errors = 10**6
+        order = ("opening", "middlegame", "endgame")
+        return (acpl, errors, order.index(key) if key in order else 99)
+
+    return min(phases, key=rank)
+
+
 def build_narrative_vector_from_report(
     report: Mapping[str, Any],
     *,
@@ -1547,13 +1590,7 @@ def build_narrative_vector_from_report(
     for key, value in phase_stats.items():
         if isinstance(value, dict) and (value.get("move_count") or 0) > 0:
             present_phases[str(key)] = value
-    best_phase = ""
-    if present_phases:
-        best_key = min(
-            present_phases,
-            key=lambda key: float(present_phases[key].get("acpl") or 0),
-        )
-        best_phase = str(best_key)
+    best_phase = best_phase_key(present_phases, analysis.get("phases_capped"))
 
     raw_patterns = detailed.get("patterns")
     patterns: list[Any] = raw_patterns if isinstance(raw_patterns, list) else []

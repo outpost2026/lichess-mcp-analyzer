@@ -46,7 +46,9 @@ BUDGETS = {
         "reserve_s": 5.0,
     },
     "deep": {
-        "total_s": 120.0,
+        # D70 live test: draft + editor/retry can each be a ~60 s reasoning
+        # call on deepseek-v4.1-flash; 120 s total cut off the second call.
+        "total_s": 150.0,
         "engine_s": 85.0,
         "llm_s": 25.0,
         "io_s": 5.0,

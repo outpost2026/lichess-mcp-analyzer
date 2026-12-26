@@ -135,7 +135,7 @@ def test_deep_reference_vector_uses_deep_headings_and_habit_section():
         "## Hlavní diagnóza\nProhráls jako bílý.\n\n"
         "## Kritické momenty\n23. Qxb7 byla chyba, správně bylo 23. Qd2. "
         "16. Nd5 byla chyba.\n\n"
-        "## Mechanismus a historie\nFakta neuvádějí příčinu.\n\n"
+        "## Mechanismus a historie\nMotiv rozhodl střední hru.\n\n"
         "## Co fungovalo\nNic.\n\n"
         "## Plán na další hry\nKdyž přijde šance, tak zkontroluj únik. "
         "Cvičení (10 minut): přehraj 23. Qd2."

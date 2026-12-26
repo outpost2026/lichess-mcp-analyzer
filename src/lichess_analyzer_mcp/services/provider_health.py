@@ -48,6 +48,19 @@ def should_attempt(provider_name: str) -> bool:
         return _now() >= entry["until"]
 
 
+def is_soft_blocked(provider_name: str) -> bool:
+    """True only for the short transient guard (not hard 4xx/402/410 TTLs).
+
+    An explicitly selected provider bypasses this soft guard: one timeout must
+    not make the next user-requested narrative fail as negative_cache (D70).
+    """
+    with _lock:
+        entry = _state.get(provider_name)
+        if not entry:
+            return False
+        return _now() < entry["until"] and entry.get("ttl_s") == SOFT_TTL_S
+
+
 def record_result(
     provider_name: str,
     http_status: int | None = None,

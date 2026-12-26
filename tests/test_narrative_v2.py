@@ -292,6 +292,34 @@ def test_habit_generality_rejects_concrete_coordinates_in_kdyz_tak():
     assert "habit_too_specific" not in validate_specificity(general, pack)
 
 
+def test_generic_filler_only_flagged_without_grounded_anchor():
+    from lichess_analyzer_mcp.services.narrative_v2 import generic_phrase_violations
+
+    pack = "Výsledek: 0-1. 23. Qxb7, správně bylo Qd2. 25 nejlepších tahů, 65.5 %."
+    assert generic_phrase_violations("Celkově jsi měl 25 nejlepších tahů a 65.5 %.", pack) == []
+    assert generic_phrase_violations("Celkově to bylo lepší.", pack) == ["generic:celkově"]
+
+
+def test_epistemic_disclaimer_is_boilerplate():
+    from lichess_analyzer_mcp.services.narrative_v2 import narrative_quality_violations
+
+    bad = (
+        "## Co se stalo\nPřesný mechanismus tohoto poklesu fakta nepopisují. "
+        "Hlubší fakta neuvádějí pojmenovaný motiv."
+    )
+    assert "boilerplate:epistemic_disclaimer" in narrative_quality_violations(bad)
+
+
+def test_outcome_black_win_accepts_natural_win_sentence():
+    assert (
+        validate_outcome_claim("## Co se stalo\nPartii jsi vyhrál jako černý.", "0-1", "black")
+        == []
+    )
+    assert validate_outcome_claim(
+        "## Co se stalo\nPartii jsi prohrál jako černý.", "0-1", "black"
+    ) == ["outcome_mismatch:expected_win"]
+
+
 def test_prompts_are_coach_language_without_logging_chore():
     from lichess_analyzer_mcp.services.narrative_v2 import (
         NARRATIVE_DEEP_SYSTEM_PROMPT,
@@ -305,6 +333,8 @@ def test_prompts_are_coach_language_without_logging_chore():
         assert "Styl vyprávění" in prompt
         assert "kauzální oblouk" in prompt
         assert "a potom" in prompt
+        assert "Nejpevnější" in prompt
+        assert "omluvné" in prompt
     assert "Lichess" in NARRATIVE_DEEP_SYSTEM_PROMPT
     assert "Kontrola: …" not in NARRATIVE_DEEP_SYSTEM_PROMPT
     assert "zapiš" not in NARRATIVE_DEEP_SYSTEM_PROMPT.lower()
@@ -419,7 +449,7 @@ def test_deep_headings_and_habit_validators():
         "## Hlavní diagnóza\nProhráls jako bílý.\n\n"
         "## Kritické momenty\n23. Qxb7, správně bylo 23. Qd2. "
         "31. Nd5, správně bylo 31. Bg5.\n\n"
-        "## Mechanismus a historie\nFakta neuvádějí příčinu.\n\n"
+        "## Mechanismus a historie\nMotiv rozhodl střední hru.\n\n"
         "## Co fungovalo\nNic.\n\n"
         "## Plán na další hry\nKdyž přijde šance, tak zkontroluj taktiku."
     )

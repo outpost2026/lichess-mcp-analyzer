@@ -8,6 +8,16 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [STORYTELLING-PATCH] - 2026-12-26
+
+D70 handoff patch po D69 evaluaci (navazuje na live fix commit `9ab9cf6`): prompt **3.1**, fact pack **3.3**, validátor **2.8**, blueprint 1.1, vector 0.4; bridge/extension 0.8.1. Bez změny deterministických dat, engine, compact 3.0, UI kontraktu.
+
+- **Ověření handoffu:** tvrzený `result_perspective_mismatch` u fCCfpmUi (0-1, black) je **false positive** — 0-1 znamená výhru černého, `player_outcome("0-1","black")=="win"`, `validate_outcome_claim` vrací `[]`, narace „Partii jsi vyhrál“ je správně; přidán regresní test. Skutečná chyba byla `what_worked`/`Nejpevnější fáze`: počítalo se z raw ACPL s matovým outlierem (fCC: endgame raw 1802 → capped 7.2; opening 28.7), takže fCC označil zahájení. Nový `best_phase_key(phase_stats, phases_capped)` v `narrative_vector.py` použit i v `coaching_single_game.py`; prompt 3.1 vyžaduje shodu s řádkem „Nejpevnější fáze“ (capped ACPL) a počtem chyb. fCC nyní endgame, l0jW opening, 62Qb middlegame.
+- **Epistemic vaty / generic:** `narrative_v2.py` validátor 2.8 chytá `fakta nepopisují/neuvádějí/neobsahují/neříkají/nedokládají...` jako `boilerplate:epistemic_disclaimer`; prompty compact/deep/editorů 3.1 zakazují omluvné věty o chybějících údajích (a deep vyžaduje alespoň 3 různé tahy s číslem tahu). `generic:*` se flaguje jen ve větě bez ukotveného čísla/tahu (D69 l0jW „Celkově jsi měl 25…“ už ne). Soft-only draft má `editor_skip_reason="soft_warning_only"` místo `clean_draft`.
+- **Diagnostika a čas:** `llm.output_diagnostics` loguje `output_tokens`, `reasoning_tokens`, `report_chars`, `output_tokens_per_char`; explicitně vybraný provider obejde soft negative cache (hard 4xx/402/410 zůstávají), aby timeout neshodil následující hru; deep budget 120→150 s, bridge timeout 150→180 s, editor cap 60→90 s (fCC deep potřeboval ~60 s draft + ~60 s editor/retry).
+- **D70 rerun:** 3 hry × compact/deep **6/6 OK**, `format_valid: true` všude, `claim_violations: []`, epistemic vaty 0, deep editor skip 3/3 (`clean_draft`). D69→D70 Ø wall 43,1→36,2 s (62Qb compact 78,8→51,5 s, fCC deep 48,8→22,2 s; l0jW deep 25,6→52,0 s, l0jW compact 14,7→26,9 s). Jeden přechodný timeout providera u l0jW deep při prvním D70 běhu (87 s) → dobeh 52 s OK. MD `*_d70_20261226.md` v LLM-analytics (D66/D69 netknuté), gold `data/narrative_gold_submissions_d70_20261226.json` + `data/gold_d70_20261226/` (6 per-run, raw, self_corrections D70-1..7).
+- **Testy/gates:** `test_narrative_v2.py`, `test_narrative_vector.py`, `test_narrative_pipeline.py`, `test_compact_tool.py`, `test_bridge.py`, `test_provider_health.py`, `test_evaluate_narrative_gold.py` upraveny/rozšířeny; **995 passed / 18 deselected**; ruff/mypy/docs budget/bridge-version PASS.
+
 ## [LIVE-D69-TEST] - 2026-12-26
 
 D70 živý test D69 narací na 3 nových Lichess hrách (`fCCfpmUi` black, `l0jWCLVt` white, `62QbFGNH` white) × compact/deep; během běhu odhalené bugy opraveny (bridge/extension zůstává 0.8.1, prompt 3.0 / fact pack 3.2 / validátor 2.7 beze změny).

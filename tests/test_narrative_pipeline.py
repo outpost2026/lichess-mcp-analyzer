@@ -376,7 +376,7 @@ def _clean_deep_draft() -> str:
     return (
         "## Hlavní diagnóza\nProhráls jako bílý; rozhodla chyba 23. Qxb7.\n\n"
         "## Kritické momenty\nPo 23. Qxb7 bylo správně Qd2.\n\n"
-        "## Mechanismus a historie\nFakta neuvádějí další příčinu.\n\n"
+        "## Mechanismus a historie\nMotiv rozhodl střední hru.\n\n"
         "## Co fungovalo\nZ dat nelze prokázat konkrétní sílu.\n\n"
         "## Plán na další hry\nKdyž přijde podobná taktická příležitost, tak zkontroluj "
         "kandidáta na nejlepší tah. Cvičení (10 minut): rozeber pozici po 23. Qxb7."
@@ -431,6 +431,7 @@ def test_deep_pipeline_skips_editor_on_soft_style_only_draft():
     )
     assert result["report"] == draft
     assert result["editor_skipped"] is True
+    assert result["editor_skip_reason"] == "soft_warning_only"
     assert result["editor_gate_violations"] == []
     assert [stage["stage"] for stage in result["stages"]] == ["draft"]
     assert len(calls) == 1
@@ -443,7 +444,7 @@ def test_deep_pipeline_still_edits_draft_with_boilerplate_or_logging():
     calls = []
     vector = _claim_vector()
     dirty = _clean_deep_draft().replace(
-        "Fakta neuvádějí další příčinu.", "Větev má materiál na horizontu 0.0."
+        "Motiv rozhodl střední hru.", "Větev má materiál na horizontu 0.0."
     )
     edited = _clean_deep_draft()
     result = run_narrative_pipeline(

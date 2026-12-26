@@ -1572,7 +1572,7 @@ def test_compact_identity_roundtrips_with_cache_loaded_engine_label(tmp_path, mo
     assert len(calls) == 1
     cmd, kwargs = calls[0]
     assert cmd[cmd.index("--mode") + 1] == "deep"
-    assert kwargs["timeout"] == bridge_module.NARRATIVE_TIMEOUT_S == 150.0
+    assert kwargs["timeout"] == bridge_module.NARRATIVE_TIMEOUT_S == 180.0
 
 
 def test_deep_identity_roundtrips_with_history_profile_and_cached_label(tmp_path, monkeypatch):
@@ -1634,7 +1634,7 @@ def test_deep_identity_roundtrips_with_history_profile_and_cached_label(tmp_path
     assert len(calls) == 1
     cmd, kwargs = calls[0]
     assert cmd[cmd.index("--mode") + 1] == "deep"
-    assert kwargs["timeout"] == bridge_module.NARRATIVE_DEEP_TIMEOUT_S == 150.0
+    assert kwargs["timeout"] == bridge_module.NARRATIVE_DEEP_TIMEOUT_S == 180.0
 
 
 def test_generate_narrative_degraded_error_keeps_reason(tmp_path, monkeypatch):

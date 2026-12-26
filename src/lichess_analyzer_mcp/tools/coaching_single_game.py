@@ -71,6 +71,7 @@ from lichess_analyzer_mcp.services.narrative_pipeline import (
     run_narrative_pipeline,
 )
 from lichess_analyzer_mcp.services.narrative_vector import (
+    best_phase_key,
     build_narrative_vector_v2,
     render_fact_pack_v2,
 )
@@ -567,10 +568,12 @@ def _llm_attempts(cascade_log: list[dict]) -> list[dict]:
 def _token_totals(cascade_log: list[dict]) -> dict:
     inp = 0
     out = 0
+    reasoning = 0
     for entry in cascade_log:
         inp += int(entry.get("prompt_tokens") or entry.get("estimated_input_tokens") or 0)
         out += int(entry.get("completion_tokens") or 0)
-    return {"input": inp, "output": out}
+        reasoning += int(entry.get("reasoning_tokens") or 0)
+    return {"input": inp, "output": out, "reasoning": reasoning}
 
 
 def _cost_total(cascade_log: list[dict]) -> float:
@@ -1021,13 +1024,7 @@ async def build_response(
         for key, value in (phase_stats or {}).items()
         if isinstance(value, dict) and (value.get("move_count") or 0) > 0
     }
-    best_phase = ""
-    if phases:
-        best_key = min(
-            phases,
-            key=lambda key: float(phases[key].get("acpl") or 0),
-        )
-        best_phase = str(best_key)
+    best_phase = best_phase_key(phases, capped.get("phases_capped"))
     patterns_brief = [
         f"{p.get('pattern_name') or p.get('pattern_id') or '?'} ({p.get('severity', '?')})"
         for p in (patterns or [])[:2]
@@ -1550,6 +1547,14 @@ async def build_response(
             "configured_providers": llm_status.get("total_configured", 0),
             "timeout_s": round(llm_timeout, 3),
             "tokens": tokens,
+            "output_diagnostics": {
+                "output_tokens": tokens.get("output", 0),
+                "reasoning_tokens": tokens.get("reasoning", 0),
+                "report_chars": len(report_text),
+                "output_tokens_per_char": round(
+                    tokens.get("output", 0) / max(1, len(report_text)), 2
+                ),
+            },
             "cost_usd": _cost_total(cascade_log),
             **(
                 {"format_valid": not format_violations, "format_violations": format_violations}

@@ -557,6 +557,23 @@ def test_report_adapter_rebuilds_facts_from_persisted_blocks():
     assert vector["hash"] == narrative_vector_hash(vector)
 
 
+def test_best_phase_uses_capped_acpl_not_mate_outlier():
+    from lichess_analyzer_mcp.services.narrative_vector import best_phase_key
+
+    raw = {
+        "opening": {"acpl": 28.7, "move_count": 10, "flagged": 3},
+        "middlegame": {"acpl": 655.5, "move_count": 15, "flagged": 5},
+        "endgame": {"acpl": 1802.0, "move_count": 10, "flagged": 2},
+    }
+    capped = {"opening": 28.7, "middlegame": 55.8, "endgame": 7.2}
+    assert best_phase_key(raw, capped) == "endgame"
+    # Without capped data the old raw rank stays deterministic for fixtures.
+    assert best_phase_key(raw, None) == "opening"
+    same_capped = dict(capped)
+    same_capped["opening"] = 7.2
+    assert best_phase_key(raw, same_capped) == "endgame"  # tie -> fewer flagged
+
+
 def test_piece_read_and_missed_opportunity_keep_provenance():
     meta = dict(
         META,

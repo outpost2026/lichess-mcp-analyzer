@@ -11,7 +11,7 @@ Historický audit z 2026-12-21 (E01–E16, měření tří her, rešerše a star
 ## 1. Kontrakt a hranice
 
 - **Zdroj pravdy** je deterministický výsledek analýzy: `compact 3.0`, `detailed 1.2`, `game_full 1.0`. Narace ani per-pozice deep-dive nevytvářejí nový plnohodnotný report kontrakt.
-- **Fact pack** je verzovaná derived projekce `narrative_fact_vector` **v0.4** (`src/lichess_analyzer_mcp/services/narrative_vector.py`; fact pack **3.2**, prompt **3.0**, validátor **2.7**):
+- **Fact pack** je verzovaná derived projekce `narrative_fact_vector` **v0.4** (`src/lichess_analyzer_mcp/services/narrative_vector.py`; fact pack **3.3**, prompt **3.1**, validátor **2.8**):
   - výsledek hráče, zahájení, tempo, ukončení partie (`game.termination`; `time_forfeit` apod. se ve fact packu zmíní), ACPL / varování k ACPL + mate-aware `acpl_capped`/`accuracy_capped` (cap ±1000; raw ACPL zůstává);
   - profil fází (ACPL, tahy, chyby), `phases_capped` (`phase_profile.<fáze>.acpl_capped`) a fáze bez zaznamenané chyby; render použije capped ACPL, jen když se liší od raw;
   - taktické motivy D65 z `flagged_moves[].tactical_motifs` (role `executed`/`missed`/`allowed`, české věty s figurou, polem a cílem; `missed` = správné pokračování, `allowed` = jen engine varianta); staré `motif_type` se jako motiv nepresentuje;
@@ -19,7 +19,7 @@ Historický audit z 2026-12-21 (E01–E16, měření tří her, rešerše a star
   - `Soupeřovy tahy (odvozeno z okolních šancí)` — odvozený win-prob profil soupeře z `opponent_moves[]` (bez engine klasifikace soupeře; `best` se netvrdí);
   - zlomové tahy (win-prob před→po, fáze, klasifikace, best move, rank, PV, případně `prev_move`/`prev_move_label` předchozího soupeřova tahu), rozhodující tahy, případné piece reads, pattern hypotézy; technické štítky se renderují do přirozené češtiny (`otevřený sloupec`, `volný pěšec`, bez „bez matu i šachu“ defaultně). `prev_move_label` je číslovaný (např. `10... Qxe4`) a groundinguje citace předchozích tahů v claim auditu.
 - `build_fact_pack_v2()` je jediný renderer faktů; LLM nikdy nedostává raw compact/detailed JSON. Produkční default fact packu je `base` (`NARRATIVE_FACT_VARIANT=rich` přidává PV; gold sada referenční vektory počítá s `include_pv=True`).
-- **D68/D69 (0.8.1; prompt 3.0 / fact pack 3.2 / validátor 2.7 / blueprint 1.1):** compact i deep jako async job; kanonický engine token, `|hist=`, bez deep facts hashe; kauzální storytelling oblouk + stylový vzor bez tahů, bez negativních výčtů; sanitizovaný fact pack; validátor chytá `jargon:soubor|flagovany|hypoteza` a `kontrola:`; editor gate jen na tvrdé chyby; JSONL log selhání a chybový detail.
+- **D68–D70 (0.8.1; prompt 3.1 / fact pack 3.3 / validátor 2.8 / blueprint 1.1):** async jobs, kanonická cache identita; kauzální storytelling bez negativních výčtů; sanitizovaný fact pack; validátor chytá `jargon` a `kontrola:`; editor gate jen na tvrdé chyby (`soft_warning_only`); `best_phase` z capped ACPL; epistemic disclaimer banned; `generic` jen bez anchoru; `output_diagnostics`; explicitní provider mimo soft negative cache; deep 150 s/bridge 180 s/editor 90 s; JSONL log selhání.
 - **Výchozí narace:** krátký `compact` (jeden LLM call, limit 1 600 znaků, soft 1 480), `temperature=0.0`, `max_tokens=12000`.
 - **Výchozí prompt:** produkční `base-v2` (`services/narrative_v2.py`). Prompt `gold-v3` (`services/narrative_gold.py`, facts v0.2) je experimentální kandidát; `gold-v1` a `gold-v2` zůstávají verzované pro reprodukci.
 - **Validace:** `validate_narrative_format` + `validate_specificity` + `validate_outcome_claim`; navíc `narrative_quality_violations` (boilerplate/terminologie/self-logging fráze jako `materiál na horizontu`, `bez matu i šachu`, `otevřený soubor`, `zapiš`, `poznamenej`, `po hře spočítej`). Tvrdá porušení blokuje bridge, soft porušení (`too_long`, `ungrounded_number:*`, `generic:*`) propouští s warningem. Claim-level audit `services/narrative_claims.py` (0.2) je deterministická vrstva: v deep pipeline (`run_narrative_pipeline(..., vector=...)`) audituje draft i finále, kritické skupiny (outcome, moves, numbers, phases) jdou do tvrdého kontraktu = retry a bridge blokace (`claim_*` tokeny); renderované procento z `quality_share` je groundované. `llm.narrative_pipeline.claim_audit` nese summary přijatého běhu, `claim_audit_attempts` všech pokusů; `editor_skipped` říká, zda čistý draft přeskočil editor.
@@ -37,7 +37,7 @@ html report (extension/report.html + report.js)
   |-- timeline / engine data: GET /games/{id}/timeline?color=&depth=
   |-- narace:
   |     compact: GET /games/{id}/narrative?...  (max 28 s)
-  |     deep:    POST /jobs {kind:narrative, ...} -> GET /jobs/{id} (timeout 120 s)
+  |     deep:    POST /jobs {kind:narrative, ...} -> GET /jobs/{id} (budget 150 s)
   |     UI přímo v sekci Trenérský rozbor: depth (compact|deep), profile, editor profile
   |-- přepočet hry: POST /jobs {kind:analysis, depth:16|18|20, force:true}
   |-- jedna pozice: POST /jobs {kind:position, fen, depth:20|22|24, multipv:3}

@@ -89,7 +89,8 @@ aby obstál před hráčem i před kontrolou vůči faktům:
 3. Každý konkrétní tah, číslo, procento, fáze, motiv, figura a tvrzení o příčině
    musí být přímo ve faktech. Co ve faktech není (obecná šachová pravda,
    psychologie, úmysl, mechanismus, „co hráč přehlédl“), smaž nebo nahraď
-   krátkou větou, že to fakta neuvádějí. Nevymýšlej nové tahy ani čísla.
+   konkrétní oporou z faktů; nepiš omluvné věty o chybějících údajích.
+   Nevymýšlej nové tahy ani čísla.
 4. Zachovej užitečný koučovský obsah návrhu, pokud se opírá o fakta: výběr
    klíčového tahu, pozitivní fakta (Tvoje tahy, čisté fáze), přenositelnou
    kontrolní otázku a cvičení. Obecné rady bez opory ve faktech odstraň.
@@ -101,7 +102,7 @@ aby obstál před hráčem i před kontrolou vůči faktům:
 6. Vrať pouze finální text rozboru, žádný komentář, vysvětlení ani markdown blok.
 """
 
-EDITOR_MAX_TIMEOUT_S = 60.0
+EDITOR_MAX_TIMEOUT_S = 90.0
 DEEP_EDITOR_CHAR_MARGIN = 200
 NARRATIVE_DEEP_EDITOR_SYSTEM_PROMPT = """Jsi přísný faktický redaktor českého
 šachového trenérského rozboru (deep dossier). Dostaneš OVĚŘENÁ FAKTA a NÁVRH
@@ -118,8 +119,8 @@ faktům:
 3. Každý konkrétní tah, číslo, procento, fáze, motiv, materiál, figura a tvrzení
    o příčině musí být přímo ve faktech. Co ve faktech není (obecná šachová
    pravda, psychologie, úmysl, domnělý mechanismus, „co hráč přehlédl“), smaž
-   nebo nahraď krátkou větou, že to fakta neuvádějí. Nevymýšlej nové tahy ani
-   čísla.
+   nebo nahraď konkrétní oporou z faktů; nepiš omluvné věty o chybějících
+   údajích. Nevymýšlej nové tahy ani čísla.
 4. Varianty („lepší varianta“, „varianta po odehraném tahu“) jsou možné
    pokračování, ne odehraná hra; materiál na konci varianty je hodnota na konci
    větve, ne výsledek partie. Technické štítky faktů převeď do přirozené
@@ -481,7 +482,7 @@ def run_narrative_pipeline(
                 skip_clean_draft = True
         if skip_clean_draft:
             editor_skipped = True
-            editor_skip_reason = "clean_draft"
+            editor_skip_reason = "soft_warning_only" if draft_problems else "clean_draft"
         else:
             editor_skip_reason = (
                 "draft_gate_failed" if isinstance(vector, Mapping) else "no_vector_gate"

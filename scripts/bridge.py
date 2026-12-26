@@ -73,8 +73,8 @@ VERSION = "0.8.1"
 # Both depths use the deep coach budget (120 s total, 85 s engine) so a cold
 # long-game analysis can complete and be cached instead of leaving only a few
 # seconds for the LLM. Subprocess ceiling 150 s; frontend job deadline 240 s.
-NARRATIVE_TIMEOUT_S = 150.0
-NARRATIVE_DEEP_TIMEOUT_S = 150.0
+NARRATIVE_TIMEOUT_S = 180.0
+NARRATIVE_DEEP_TIMEOUT_S = 180.0
 POSITION_TIMEOUT_S = 240.0  # single-position MultiPV deep-dive (d20-d24)
 POSITION_DEPTHS = (16, 18, 20, 22, 24)
 DEFAULT_NARRATIVE_DEPTH = "compact"
