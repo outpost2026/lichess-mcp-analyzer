@@ -8,6 +8,16 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [STORYTELLING] - 2026-12-26
+
+D69 implementace storytelling handoffu po ověření proti kódu (část nálezů byla z D66 už opravena D67/D68): kauzální vyprávění v promptu **3.0**, fact pack **3.2**, validátor **2.7**, deep blueprint **1.1**; vector **0.4**, bridge/extension **0.8.1** beze změny.
+
+- **Prompt 3.0 (`narrative_v2.py` + editor prompty):** compact i deep vedou k příběhu o jedné příčině (kauzální oblouk stav → protože/tudíž následek → ale komplikace/zlom → tudíž výsledek), zakazují chronologický výčet přes „a potom“ a obsahují stylový vzor bez konkrétních tahů. Zachovány grounding limity, nadpisy, tykání, obecný návyk Když/tak + Cvičení (10 minut). Z promptů odstraněny negativní výčty zakázaných frází a slova „hypotéza“/„Kontrola:“ (priming); deep blueprint 1.0 → 1.1.
+- **Fact pack 3.2 (`narrative_vector.py`):** historie bez „hypotéza, ne diagnóza“, vzorce bez „hypotézy“ a „flagovaných tahů“ („nepotvrzené z jedné partie“, „tahů mělo pojmenovaný vzorec“); „sloupec“ už D66.
+- **Validátor 2.7:** `jargon:soubor`, `jargon:flagovany`, `jargon:hypoteza`, `self_logging:kontrola:`; retry hint pro jargon.
+- **Editor gate (`narrative_pipeline.py`):** editor jen na tvrdé chyby (claim audit, formát, boilerplate/jargon, specificita, habit); měkké `too_long`, `ungrounded_number`, `generic` editor nespouští.
+- **Testy/gates:** `test_narrative_v2.py`, `test_narrative_vector.py`, `test_narrative_pipeline.py`, `test_compact_tool.py` rozšířeny; **991 passed / 18 deselected**; ruff/mypy/docs budget/bridge-version PASS. Live LLM běh nespouštěn (ověřit na 1 compact + 1 deep).
+
 ## [EXT-NARRATIVE-FIX] - 2026-12-26
 
 D68 oprava narativní generace v extension (bridge/extension **0.8.1**); kontrakt prompt/validátor zůstává 2.6, vector 0.4, fact pack 3.1. GT analogie: GT-114/P106 (identita přes popisek), GT-113/P104 (dvě pravdy), GT-074/P58, GT-049/P34, GT-087/P13, GT-005/P5, GT-002/P2.

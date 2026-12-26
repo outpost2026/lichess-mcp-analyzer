@@ -226,7 +226,7 @@ def test_deep_history_facts_render_and_unavailable_history_is_a_gap():
     assert facts["deep.history.U.prior_games"]["value"] == 7
     assert facts["deep.history.U.dominant_phase_label"]["value"] == "koncovka"
     pack = render_fact_pack_v2(vector)
-    assert "Historie hráče (jen pozorování z předchozích her; hypotéza, ne diagnóza):" in pack
+    assert "Historie hráče (jen pozorování z předchozích her):" in pack
     assert (
         "vzorec takticky vypadající tah se skrytou chybou; v 12 předchozích hrách; nejčastěji ve fázi střední hra"
         in pack
@@ -632,7 +632,7 @@ def test_r_v_j_pattern_hypotheses_render_czech_labels():
         "pattern_coverage": {"flagged": 3, "matched": 3},
     }
     pack = build_fact_pack_v2(meta, MOVES)
-    assert "Možné vzorce (hypotézy, ne potvrzené návyky):" in pack
+    assert "Možné vzorce (nepotvrzené z jedné partie):" in pack
     assert "chybná reakce na šach" in pack
     assert "uvolnění v koncovce" in pack
 

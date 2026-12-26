@@ -409,6 +409,33 @@ def test_deep_pipeline_skips_editor_when_clean_draft_passes_gate():
     assert result["claim_audit"]["violations"] == []
 
 
+def test_deep_pipeline_skips_editor_on_soft_style_only_draft():
+    from lichess_analyzer_mcp.services.narrative_vector import render_fact_pack_v2
+
+    calls = []
+    vector = _claim_vector()
+    # A generic phrase is a soft (publishable) style deviation, not a factual
+    # contract break: the editor must not be paid for it.
+    draft = _clean_deep_draft().replace(
+        "Z dat nelze prokázat konkrétní sílu.", "Celkově to bylo lepší."
+    )
+    result = run_narrative_pipeline(
+        "prompt",
+        "system",
+        render_fact_pack_v2(vector),
+        3200,
+        depth="deep",
+        call_stage=_fake_stage(calls, [(draft, [{"provider": "Draft"}], False, "Draft")]),
+        timeout_s=30.0,
+        vector=vector,
+    )
+    assert result["report"] == draft
+    assert result["editor_skipped"] is True
+    assert result["editor_gate_violations"] == []
+    assert [stage["stage"] for stage in result["stages"]] == ["draft"]
+    assert len(calls) == 1
+
+
 def test_deep_pipeline_still_edits_draft_with_boilerplate_or_logging():
     from lichess_analyzer_mcp.services.narrative_v2 import DEEP_HEADINGS
     from lichess_analyzer_mcp.services.narrative_vector import render_fact_pack_v2

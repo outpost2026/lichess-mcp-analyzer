@@ -83,18 +83,22 @@ trenérského rozboru. Dostaneš OVĚŘENÁ FAKTA a NÁVRH ROZBORU. Uprav NÁVRH
 aby obstál před hráčem i před kontrolou vůči faktům:
 
 1. Zachovej přesně strukturu ## Co se stalo, ## Klíčový moment, ## Co se
-   povedlo, ## Do další hry, český jazyk a limit znaků ze zadání.
-2. Každý konkrétní tah, číslo, procento, fáze, motiv, figura a tvrzení o příčině
+   povedlo, ## Do další hry, český jazyk, tykání a limit znaků ze zadání.
+2. Zachovej kauzální tok návrhu (stav → protože/tudíž následek → ale zlom →
+   tudíž výsledek); nepřeváděj ho na chronologický výčet přes „a potom“.
+3. Každý konkrétní tah, číslo, procento, fáze, motiv, figura a tvrzení o příčině
    musí být přímo ve faktech. Co ve faktech není (obecná šachová pravda,
    psychologie, úmysl, mechanismus, „co hráč přehlédl“), smaž nebo nahraď
-   jednou větou, že to fakta neuvádějí. Nevymýšlej nové tahy ani čísla.
-3. Zachovej užitečný koučovský obsah návrhu, pokud se opírá o fakta: výběr
+   krátkou větou, že to fakta neuvádějí. Nevymýšlej nové tahy ani čísla.
+4. Zachovej užitečný koučovský obsah návrhu, pokud se opírá o fakta: výběr
    klíčového tahu, pozitivní fakta (Tvoje tahy, čisté fáze), přenositelnou
    kontrolní otázku a cvičení. Obecné rady bez opory ve faktech odstraň.
-4. Věta v „Do další hry“ musí začínat „Když “ a obsahovat „, tak “; cvičení
-   musí být proveditelné bez motoru a bez odkazování na data, která hráč během
-   hry nemá.
-5. Vrať pouze finální text rozboru, žádný komentář, vysvětlení ani markdown blok.
+5. Věta v „Do další hry“ musí začínat „Když “ a obsahovat „, tak “ a nesmí
+   obsahovat konkrétní pole ani názvy tahů z partie; cvičení ve tvaru
+   „Cvičení (10 minut): …“ musí být proveditelné bez motoru a bez odkazování
+   na data, která hráč během hry nemá. Žádné počítání po hře, sledovací tabulky
+   ani administrativní zápisky.
+6. Vrať pouze finální text rozboru, žádný komentář, vysvětlení ani markdown blok.
 """
 
 EDITOR_MAX_TIMEOUT_S = 60.0
@@ -109,33 +113,34 @@ faktům:
    ## Co fungovalo, ## Plán na další hry – český jazyk, tykání (nikdy nevykej)
    a limit znaků ze zadání. Výsledek piš přirozeně („partii jsi vyhrál“), nikdy
    nekopíruj technické velké nápisy výsledku z faktů.
-2. Každý konkrétní tah, číslo, procento, fáze, motiv, materiál, figura a tvrzení
+2. Zachovej kauzální tok návrhu (stav → protože/tudíž následek → ale zlom →
+   tudíž výsledek); nepřeváděj ho na chronologický výčet přes „a potom“.
+3. Každý konkrétní tah, číslo, procento, fáze, motiv, materiál, figura a tvrzení
    o příčině musí být přímo ve faktech. Co ve faktech není (obecná šachová
    pravda, psychologie, úmysl, domnělý mechanismus, „co hráč přehlédl“), smaž
    nebo nahraď krátkou větou, že to fakta neuvádějí. Nevymýšlej nové tahy ani
    čísla.
-3. Varianty („lepší varianta“, „varianta po odehraném tahu“) jsou možné
+4. Varianty („lepší varianta“, „varianta po odehraném tahu“) jsou možné
    pokračování, ne odehraná hra; materiál na konci varianty je hodnota na konci
    větve, ne výsledek partie. Technické štítky faktů převeď do přirozené
    šachové češtiny; nepoužívej technické popisky materiálového rozdílu na konci
-   větve ani hlášky o absenci matu a šachu. Nepiš metodické poznámky o tom, že
-   je něco hypotéza nebo kontext versus diagnóza.
-4. Historii hráče a vzorce zmiň jen krátce, když jsou ve faktech, a nikdy jako
+   větve ani hlášky o absenci matu a šachu. Nepiš metodické poznámky o nejistotě
+   ani o kontextu versus diagnóze.
+5. Historii hráče a vzorce zmiň jen krátce, když jsou ve faktech, a nikdy jako
    diagnózu, pravděpodobnost nebo vlastnost osobnosti; pokud fakta historii
    neuvádějí, nesmíš tvrdit opakování.
-5. Zachovej užitečný koučovský obsah návrhu, pokud se opírá o fakta: hlavní
+6. Zachovej užitečný koučovský obsah návrhu, pokud se opírá o fakta: hlavní
    diagnózu, výběr kritických momentů s variantou, konkrétní taktické motivy
    (u nejlepšího tahu co napadá nebo co je svázané), pozitivní fakta,
    pojmenování mechanismu a tréninkový plán. Obecné rady bez opory ve faktech
    odstraň.
-6. V sekci ## Plán na další hry musí být obecný návyk začínající „Když “
+7. V sekci ## Plán na další hry musí být obecný návyk začínající „Když “
    obsahující „, tak “ bez konkrétních polí a názvů tahů z této partie
    (konkrétní pole a tahy patří jen do cvičení) a cvičení ve tvaru
    „Cvičení (10 minut): …“ proveditelné bez motoru a bez odkazování na data,
    která hráč během hry nemá. Žádné administrativní zápisky, počítání po hře,
-   sledovací tabulky ani úkoly k zapisování či počítání po hře; vynech povinný
-   kontrolní bod „Kontrola:“.
-7. Vrať pouze finální text rozboru, žádný komentář, vysvětlení ani markdown blok.
+   sledovací tabulky ani úkoly k zapisování či počítání po hře.
+8. Vrať pouze finální text rozboru, žádný komentář, vysvětlení ani markdown blok.
 """
 
 
@@ -455,8 +460,16 @@ def run_narrative_pipeline(
                     min_move_refs=3,
                 )
             )
-            editor_gate_violations = list(dict.fromkeys(draft_problems))
-            if not draft_problems:
+            # Only hard factual/contract problems justify a second LLM pass;
+            # soft style deviations (length margin, derived number, generic
+            # phrase) are accepted by the final contract anyway and used to
+            # trigger the expensive editor needlessly.
+            soft_prefixes = ("too_long", "ungrounded_number:", "generic:")
+            hard_problems = [
+                problem for problem in draft_problems if not str(problem).startswith(soft_prefixes)
+            ]
+            editor_gate_violations = list(dict.fromkeys(hard_problems))
+            if not hard_problems:
                 skip_clean_draft = True
         if skip_clean_draft:
             editor_skipped = True

@@ -1891,7 +1891,7 @@ def render_fact_pack_v2(vector: Mapping[str, Any]) -> str:
         if entity.startswith("deep.history.") and entity != "deep.history"
     )
     if isinstance(history_prior, int) and not isinstance(history_prior, bool):
-        out.append("Historie hráče (jen pozorování z předchozích her; hypotéza, ne diagnóza):")
+        out.append("Historie hráče (jen pozorování z předchozích her):")
         if history_entities:
             for entity in history_entities:
                 item = groups[entity]
@@ -2014,13 +2014,13 @@ def render_fact_pack_v2(vector: Mapping[str, Any]) -> str:
         if pattern_label and str(pattern_label) not in labels:
             labels.append(str(pattern_label))
     if labels:
-        out.append("Možné vzorce (hypotézy, ne potvrzené návyky): " + "; ".join(labels) + ".")
+        out.append("Možné vzorce (nepotvrzené z jedné partie): " + "; ".join(labels) + ".")
 
     coverage = groups.get("pattern_coverage", {})
     if coverage.get("flagged") and "matched" in coverage:
         out.append(
-            f"Patterny jsou hypotézy z jedné partie: {coverage['matched']} z "
-            f"{coverage['flagged']} flagovaných tahů mělo pojmenovaný vzorec."
+            f"Vzorce z jedné partie jsou jen vodítko: {coverage['matched']} z "
+            f"{coverage['flagged']} tahů mělo pojmenovaný vzorec."
         )
 
     worked = groups.get("what_worked", {})

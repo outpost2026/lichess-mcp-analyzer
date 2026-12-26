@@ -698,6 +698,10 @@ def _contract_retry_note(violations: list[str], char_limit: int | None = None) -
             hint = "oprav tvrzení o rozdělení chyb do fází podle faktů"
         elif violation.startswith("boilerplate:"):
             hint = f"odstraň technickou nebo metodickou frázi ({token})"
+        elif violation.startswith("jargon:"):
+            hint = (
+                f"odstraň nevhodný technický výraz ({token}) a použij přirozenou šachovou češtinu"
+            )
         elif violation.startswith("self_logging:"):
             hint = f"odstraň administrativní pokyn ({token})"
         elif violation == "habit_too_specific":

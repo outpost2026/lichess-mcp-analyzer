@@ -136,10 +136,7 @@ def test_fact_pack_adds_decisive_move_piece_signal_and_pattern_caveat():
     assert "Hypotetická varianta z pozice před 23. Qxb7: Qxb7 z pole b7 (neodehraná hra)." in pack
     assert "Motorová varianta" not in pack
     assert "Motorová varianta po 23. Qxb7" not in pack
-    assert (
-        "Patterny jsou hypotézy z jedné partie: 1 z 3 flagovaných tahů mělo pojmenovaný vzorec."
-        in pack
-    )
+    assert "Vzorce z jedné partie jsou jen vodítko: 1 z 3 tahů mělo pojmenovaný vzorec." in pack
     assert validate_specificity(GOOD, pack) == []
 
 
@@ -271,8 +268,14 @@ def test_quality_gate_catches_boilerplate_terminology_and_logging():
     legal = narrative_quality_violations(legalistic)
     assert "boilerplate:uppercase_result:VÝHRA" in legal
     assert "boilerplate:zůstává hypotézou" in legal
+    assert "jargon:hypoteza" in legal
     assert "boilerplate:to je kontext, ne kauzální diagnóza" in legal
     assert "boilerplate:hypotetická větev, ne odehraná hra" in legal
+    jargon = "Bílý soubor byl silný; flagované tahy ukázaly cestu. Kontrola: ověř to."
+    jp = narrative_quality_violations(jargon)
+    assert "jargon:soubor" in jp
+    assert "jargon:flagovany" in jp
+    assert "self_logging:kontrola:" in jp
 
 
 def test_habit_generality_rejects_concrete_coordinates_in_kdyz_tak():
@@ -299,10 +302,17 @@ def test_prompts_are_coach_language_without_logging_chore():
         assert "technické" in prompt.lower()
         assert "žádné" in prompt.lower()
         assert "Cvičení (10 minut)" in prompt
+        assert "Styl vyprávění" in prompt
+        assert "kauzální oblouk" in prompt
+        assert "a potom" in prompt
     assert "Lichess" in NARRATIVE_DEEP_SYSTEM_PROMPT
     assert "Kontrola: …" not in NARRATIVE_DEEP_SYSTEM_PROMPT
     assert "zapiš" not in NARRATIVE_DEEP_SYSTEM_PROMPT.lower()
     assert "materiál na horizontu" not in NARRATIVE_DEEP_SYSTEM_PROMPT.lower()
+    assert "hypotéza" not in NARRATIVE_SYSTEM_PROMPT_V2.lower()
+    assert "hypotéza" not in NARRATIVE_DEEP_SYSTEM_PROMPT.lower()
+    assert "soubor" not in NARRATIVE_SYSTEM_PROMPT_V2.lower()
+    assert "soubor" not in NARRATIVE_DEEP_SYSTEM_PROMPT.lower()
 
 
 def test_outcome_inversion_guard_catches_ftwmk_issue():
@@ -394,6 +404,7 @@ def test_deep_prompt_builder_asks_for_3200_with_soft_margin_and_blueprint_rules(
     assert "Historie hráče" in NARRATIVE_DEEP_SYSTEM_PROMPT
     assert "tykej mu" in NARRATIVE_DEEP_SYSTEM_PROMPT
     assert "Cvičení (10 minut)" in NARRATIVE_DEEP_SYSTEM_PROMPT
+    assert "příběhové beaty" in NARRATIVE_DEEP_SYSTEM_PROMPT
 
 
 def test_deep_headings_and_habit_validators():

@@ -581,8 +581,7 @@ def _deep_report(*, bad: bool = False) -> str:
         "proč jsi zvolil 2. Qh5.\n\n"
         "## Co fungovalo\nZahájení zůstalo bez dalších chyb a kvalita tahů byla 50.0 %.\n\n"
         "## Plán na další hry\nKdyž přijde šachová taktická příležitost, tak zkontroluj "
-        "kandidáta na nejlepší tah. Cvičení (10 minut): přehraj variantu 2... Nc6 3. Bb5. "
-        "Kontrola: ověř, že nejdřív zkontroluješ šach."
+        "kandidáta na nejlepší tah. Cvičení (10 minut): přehraj variantu 2... Nc6 3. Bb5."
     )
 
 
@@ -627,7 +626,7 @@ def test_deep_build_response_retries_on_critical_claim_violation(monkeypatch):
     assert result["report"] == good
     assert result["llm"]["format_valid"] is True
     assert result["llm"]["format_violations"] == []
-    assert pipeline["blueprint_version"] == "1.0"
+    assert pipeline["blueprint_version"] == "1.1"
     assert pipeline["claim_audit"]["final"]["violations"] == []
     assert pipeline["claim_audit"]["draft"]["violations"] == []
     assert len(pipeline["claim_audit_attempts"]) == 2
