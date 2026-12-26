@@ -1115,6 +1115,7 @@ async def build_response(
                 "accuracy_warning": _accuracy_warning(flagged) or "none",
                 "what_worked": best_phase,
                 "phase_stats": phase_stats,
+                "phases_capped": capped.get("phases_capped"),
                 "repertoire_match": repertoire_match,
                 "pattern_hypotheses": [
                     {
@@ -1190,6 +1191,7 @@ async def build_response(
         "quality": quality,
         "acpl_capped": capped.get("acpl_capped"),
         "accuracy_capped": capped.get("accuracy_capped"),
+        "phases_capped": capped.get("phases_capped"),
         "clock_text": "" if clock_text == "clock_data_unavailable" else clock_text,
     }
 

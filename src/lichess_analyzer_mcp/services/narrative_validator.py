@@ -258,4 +258,7 @@ def validate_narrative_format(
             problems.append(f"missing:{heading}")
     if body and body[-1] not in ".!?":
         problems.append("truncated")
+    from lichess_analyzer_mcp.services.narrative_v2 import narrative_quality_violations
+
+    problems.extend(narrative_quality_violations(body))
     return problems

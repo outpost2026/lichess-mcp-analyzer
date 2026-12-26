@@ -337,7 +337,22 @@ def generate_structured_report(data: dict, *, input_chars: int = 0) -> tuple[str
     blunder_count = len(blunders)
     raw_phase_stats = data.get("phase_stats")
     phase_stats: dict = raw_phase_stats if isinstance(raw_phase_stats, dict) else {}
-    weak, clean = _phase_rows(phase_stats)
+    raw_phases_capped = data.get("phases_capped")
+    phases_capped: dict = raw_phases_capped if isinstance(raw_phases_capped, dict) else {}
+    display_phase_stats: dict = {}
+    capped_used = False
+    for key, value in phase_stats.items():
+        if not isinstance(value, dict):
+            continue
+        row = dict(value)
+        raw_acpl = value.get("acpl")
+        capped_acpl = phases_capped.get(key)
+        if isinstance(capped_acpl, (int, float)) and not isinstance(capped_acpl, bool):
+            if raw_acpl is None or abs(float(capped_acpl) - float(raw_acpl)) >= 0.05:
+                capped_used = True
+            row["acpl"] = capped_acpl
+        display_phase_stats[key] = row
+    weak, clean = _phase_rows(display_phase_stats)
     moments = _ranked_moments(blunders, limit=2)
     raw_quality = data.get("quality")
     quality: dict = raw_quality if isinstance(raw_quality, dict) else {}
@@ -425,7 +440,8 @@ def generate_structured_report(data: dict, *, input_chars: int = 0) -> tuple[str
         phase_line = "; ".join(_phase_text(row) for row in weak)
         if clean:
             phase_line += f" | čisté fáze: {', '.join(clean)}"
-        lines.append(f"- Fázově nejslabší: {phase_line}")
+        suffix = " (fázové ACPL s capem ±1000)" if capped_used else ""
+        lines.append(f"- Fázově nejslabší: {phase_line}{suffix}")
     elif clean:
         lines.append("- Žádná slabá fáze — všechny fáze bez chyb.")
     phase_mismatch = [

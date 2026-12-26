@@ -666,3 +666,72 @@ rozhodnutí o `NARRATIVE_FACT_PACK_VERSION` (2.9). Implementace: `config/tactica
 - R2 (narrative vector/raport z KB faktů), R3 (cross-game míry missed/allowed se
   jmenovateli, SRS tagy), R4 (Tier B/C a mate/endgame patterns) — každý jen po
   samostatném gate a rozhodnutí.
+
+## 16.10 Rozhodnutí D66 (2026-12-26) — oprava narativní pipeline po auditu Gemini
+
+Audit generace LLM narace (Gemini, 3 hry `QIhFaptE`, `1L5q27yW`, `kCOR9miT`)
+byl ověřen proti lokálním artefaktům: JSON `single_game_*_20261226_*.json` jsou
+`llm_disabled` cache s deterministickým fallbackem; skutečné LLM texty jsou
+`Downloads/chess/LLM-analytics/*_{compact,deep}_deepseek-v4.1-flash.md`.
+Korpus potvrdil strukturální vadu: deep texty (2420–3061 znaků) obsahují 13×
+materiálovou frázi o horizontu, 12× „bez matu i šachu“, 9× „otevřený soubor“,
+4× „polootevřený soubor“ a ve všech třech `zapiš/poznamenej/po hře spočítej`.
+Fakt pack pro kCOR9miT deep má 4341 znaků a neobsahuje žádný D65 taktický motiv;
+místo něj nesl staré `motif_type` jako „Opakovaný motiv chyb: braní (3×)“.
+Příčinou není model, ale renderer + prompt + chybějící fakta.
+
+**D66 změny:**
+- **D65 KB 1.1:** `hanging_piece_v2` a `discovered_attack_v2` nově vyžadují, aby
+  soupeř na tahu nemohl útočníka okamžitě vzít s SEE ≥ 0. Potvrzený false positive
+  M5CINItO 13…Nxf2 (`Kxf2` je legální, SEE bílého +3) je opraven; `config/tactical_motifs.json`
+  a gold fixture aktualizovány (starý objevený útok na nedefendovaného střelce je
+  negativní; přidán pozitivní s bráněným střelcem a M5 negativum).
+- **Fact vector 0.3 / fact pack 3.0:** `phases_capped` se ukládá jako samostatný
+  fakt `phase_profile.<fáze>.acpl_capped`; render použije capped ACPL jen když se
+  liší od raw (kCOR9miT: koncovka 114.0 místo 1399.4, raw zůstává v auditním
+  vektoru). Přidány `tactical_motifs` fakta (role `executed`/`missed`/`allowed`,
+  české věty s figurou, polem a cílem; `missed` je „Správné pokračování … by
+  vytvořilo…“, `allowed` jen „V engine variantě…“). Staré `motif_type` se už
+  nepresentuje jako motiv; `error_profile.repeated_motif` se nerenderuje. Opraveny
+  české termíny (`otevřený/polootevřený sloupec`, `volný pěšec`, `zdvojené pěšce`,
+  `král v centru`) a `king_in_center` je oddělen od pěšcové struktury. „bez matu
+  i šachu“ se defaultně nerenderuje; `materiál na horizontu` nahrazen lidskou
+  větou o materiálu na konci varianty jen při nenulovém rozdílu.
+- **Prompty 2.5 / validátor 2.5:** compact, deep i deep editor mají přirozenou
+  šachovou češtinu místo doslovných technických štítků; plán vyžaduje jeden
+  přenositelný mentální návyk „Když …, tak …“ a 10minutové cvičení na motiv/studium,
+  bez povinného „Kontrola:“ a bez administrativního zapisování. `narrative_quality_violations`
+  je součástí `validate_specificity` i `validate_narrative_format` (boilerplate a
+  logging fráze).
+- **Podmíněný editor:** `run_narrative_pipeline` po draftu pustí `narrative_claims`
+  audit + quality/format/specificity gate; čistý draft vrátí bez editoru
+  (`editor_skipped=true`, `stages` jen `draft`), jinak editor upraví. Tím se pro
+  čistý draft odstraní druhý LLM call (staré logy: kCOR9miT 86.5 s, 1L5q27yW 62.2 s,
+  QIhFaptE 147.7 s/4 pokusy). Číselný `reasoning_effort` se nemění: `llm_client.py`
+  už pro OpenCode Go posílá `reasoning_effort: "low"` a numerická hodnota 20–25
+  nemá lokální oporu; měřit až po live re-runu.
+- **Beze změny / zamítnuto:** `motif_type`/`is_tactical_motif` beze změny; compact
+  3.0, `fen_before`, `chess_phase_stats` alias, standard-mode `pv_played` probe podle
+  NAR-07 se nemění (D41/D56/D63). Sign „bug“ QIhFaptE `-1.0` nebyl bug: `_mover_balance_cp`
+  (`deep_facts.py:65-74`) už počítá POV hráče; černý začínal +1 pěšec a po 18…Ra4
+  končí 0. `deep_etl_enricher.py` v repu neexistuje.
+
+**Ověření offline na artefaktech:** nový render fact packu pro všechny tři hry
+nemá žádnou zakázanou frázi, raw 1399.4 se nevyskytuje, kCOR9miT má capped
+koncovku 114.0 a deterministický report ji použije s poznámkou „fázové ACPL
+s capem ±1000“; dostupné jsou věty např. u kCOR9miT „Správné pokračování Kb3 by
+vytvořilo motiv nechráněná figura: bílý král na b3 napadá černého jezdce na b4“,
+u 1L5q27yW „Správné pokračování Re1 … bílá věž na e1 napadá černou dámu na e4“,
+u QIhFaptE „Správné pokračování Ra4 … černá věž na a4 napadá bílého střelce na c4“.
+Live LLM re-run na stejných třech hrách a měření latence/boilerplate je další
+acceptance krok (offline gate zde neběžel proti API).
+
+**Verze a gate:** `NARRATIVE_VECTOR_VERSION` 0.2 → 0.3, `NARRATIVE_FACT_PACK_VERSION`
+2.9 → 3.0, `NARRATIVE_PROMPT_VERSION` 2.4 → 2.5, `NARRATIVE_VALIDATOR_VERSION`
+2.4 → 2.5, D65 KB 1.0 → 1.1; cache identity staré narace zneplatní. Testy:
+`tests/test_narrative_vector.py`, `test_narrative_v2.py`, `test_narrative_pipeline.py`,
+`test_narrative_claims.py`, `test_structured_report.py`, `test_pv_probe.py`,
+`test_compact_tool.py`, `test_tactical_motifs*.py` aktualizované/rozšířené;
+**983 passed / 18 deselected**. Otevřené zůstávají stejné produkční otázky jako
+v D65 (české labely `discovered_check_capture`/`promotion` a `NARRATIVE_FACT_PACK_VERSION`,
+práh zobrazení labelů, případné aditivní compact pole, R2/R3 a Tier B/C).

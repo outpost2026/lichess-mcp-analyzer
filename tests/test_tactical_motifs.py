@@ -35,7 +35,7 @@ def _hit(fen: str, uci: str, motif: str) -> dict:
 def test_kb_loads_and_matches_implemented_predicates() -> None:
     kb = tm.load_kb()
     assert kb["schema"] == tm.KB_SCHEMA
-    assert kb["kb_version"] == tm.KB_VERSION == "1.0"
+    assert kb["kb_version"] == tm.KB_VERSION == "1.1"
     assert tm.load_kb() is kb
     assert tm.validate_kb(kb) == []
     tier_a = [entry for entry in kb["motifs"] if entry["tier"] == "A"]
@@ -222,21 +222,25 @@ def test_skewer_v1_positive_and_negative() -> None:
     assert "skewer" not in _claims("4k3/8/8/8/8/8/4q3/4R1K1 w - - 0 1", "e1e2")
 
 
-def test_discovered_attack_v1() -> None:
+def test_discovered_attack_v2() -> None:
     fen = "r3q2k/8/8/8/4N3/8/8/4RK2 w - - 0 1"
     hit = _hit(fen, "e4g5", "discovered_attack")
-    assert hit["rule_id"] == "discovered_attack_v1"
+    assert hit["rule_id"] == "discovered_attack_v2"
     witness = hit["witness"]
     assert witness["slider"]["square"] == "e1"
     assert witness["target"]["square"] == "e8" and witness["target"]["piece"] == "Q"
     assert witness["moved"]["from"] == "e4" and witness["moved"]["to"] == "g5"
     assert witness["see"] == 4
 
-    fen_bishop = "7k/8/5q2/8/3N4/8/1B6/7K w - - 0 1"
+    # White king a1 defends Bb2, so ...Qxb2 loses the queen; attacker is safe.
+    fen_bishop = "7k/8/5q2/8/3N4/8/1B6/K7 w - - 0 1"
     hit = _hit(fen_bishop, "d4c6", "discovered_attack")
     assert hit["witness"]["slider"]["square"] == "b2"
     assert hit["witness"]["target"]["square"] == "f6"
 
+    # Undefended Bb2: Qxb2 simply wins the discovering slider; no threat.
+    assert "discovered_attack" not in _claims("7k/8/5q2/8/3N4/8/1B6/7K w - - 0 1", "d4c6")
+    assert "hanging_piece" not in _claims("7k/8/5q2/8/3N4/8/1B6/7K w - - 0 1", "d4c6")
     # Target is a pawn: below MATERIAL_MIN_VALUE.
     assert "discovered_attack" not in _claims("r3k3/4p3/8/8/4N3/8/8/4RK2 w - - 0 1", "e4g5")
     # Quiet king move uncovers nothing.
@@ -265,10 +269,10 @@ def test_discovered_check_and_double_check() -> None:
     assert "discovered_check" not in _claims("r3q2k/8/8/8/4N3/8/8/4RK2 w - - 0 1", "e4g5")
 
 
-def test_hanging_piece_v1() -> None:
+def test_hanging_piece_v2() -> None:
     fen = "7k/8/8/3q4/8/8/8/1N4K1 w - - 0 1"
     hit = _hit(fen, "b1c3", "hanging_piece")
-    assert hit["rule_id"] == "hanging_piece_v1"
+    assert hit["rule_id"] == "hanging_piece_v2"
     assert hit["witness"]["target"]["square"] == "d5"
     assert hit["witness"]["attacker"]["square"] == "c3"
     assert hit["witness"]["see"] == 9
@@ -283,6 +287,11 @@ def test_hanging_piece_v1() -> None:
     assert "hanging_piece" not in _claims("r3k3/4p3/8/8/4N3/8/8/4RK2 w - - 0 1", "e4g5")
     # Quiet move creates no new threat.
     assert "hanging_piece" not in _claims("7k/8/8/3q4/8/8/8/1N4K1 w - - 0 1", "g1h2")
+    # M5CINItO 13...Nxf2: Kxf2 wins the knight (SEE +3), so the fork-like threats
+    # Qd1/Rh1 are not real hanging-piece motifs.
+    assert "hanging_piece" not in _claims(
+        "r3kb1r/p1p2ppp/2q5/4P3/2p3n1/2Nb1N1P/PP1P1PP1/R1BQK2R b KQkq - 2 13", "g4f2"
+    )
 
 
 def test_back_rank_mate_v1() -> None:
@@ -372,11 +381,11 @@ def _move_doc(fen: str, uci: str) -> dict:
 def test_roles_executed_and_played_is_best() -> None:
     fen = "r3k3/8/8/1N6/8/8/8/7K w - - 0 1"
     result = tm.tactical_motifs_for_move(_move_doc(fen, "b5c7"))
-    assert result["kb_version"] == "1.0"
+    assert result["kb_version"] == "1.1"
     assert "fork" in {hit["motif"] for hit in result["executed"]}
     executed = next(hit for hit in result["executed"] if hit["motif"] == "fork")
     assert executed["role"] == "executed" and executed["basis"] == "played_move"
-    assert executed["kb_version"] == "1.0" and executed["tier"] == "A"
+    assert executed["kb_version"] == "1.1" and executed["tier"] == "A"
     assert result["missed"] == []
     assert result["unavailable"]["missed"] == "played_is_best"
     assert result["unavailable"]["allowed"] == "no_engine_lines"
@@ -467,4 +476,4 @@ def test_flagged_moves_adds_tactical_motifs_without_touching_motif() -> None:
     move = flagged[0]
     assert move["motif"] == "check"  # motif_type semantics untouched
     assert "fork" in {hit["motif"] for hit in move["tactical_motifs"]["executed"]}
-    assert move["tactical_motifs"]["kb_version"] == "1.0"
+    assert move["tactical_motifs"]["kb_version"] == "1.1"

@@ -358,3 +358,73 @@ def test_safe_llm_call_explicit_provider_without_key_does_not_use_other_provider
     assert exhausted is True
     assert source in ("deterministic", "data_dump")
     assert any(entry.get("provider") == "FakeB" and entry.get("skipped") for entry in log)
+
+
+def _clean_deep_draft() -> str:
+    return (
+        "## Hlavní diagnóza\nProhráls jako bílý; rozhodla chyba 23. Qxb7.\n\n"
+        "## Kritické momenty\nPo 23. Qxb7 bylo správně Qd2.\n\n"
+        "## Mechanismus a historie\nFakta neuvádějí další příčinu.\n\n"
+        "## Co fungovalo\nZ dat nelze prokázat konkrétní sílu.\n\n"
+        "## Plán na další hry\nKdyž přijde podobná pozice po 23. Qxb7, tak zkontroluj "
+        "kandidáta Qd2. Cvičení (10 minut): rozeber pozici po 23. Qxb7."
+    )
+
+
+def test_deep_pipeline_skips_editor_when_clean_draft_passes_gate():
+    from lichess_analyzer_mcp.services.narrative_vector import render_fact_pack_v2
+
+    calls = []
+    draft = _clean_deep_draft()
+    vector = _claim_vector()
+    result = run_narrative_pipeline(
+        "prompt",
+        "system",
+        render_fact_pack_v2(vector),
+        3200,
+        depth="deep",
+        call_stage=_fake_stage(calls, [(draft, [{"provider": "Draft"}], False, "Draft")]),
+        timeout_s=30.0,
+        vector=vector,
+    )
+    assert result["report"] == draft
+    assert result["provider"] == "Draft"
+    assert result["editor_skipped"] is True
+    assert [stage["stage"] for stage in result["stages"]] == ["draft"]
+    assert len(calls) == 1
+    assert result["claim_audit"]["violations"] == []
+
+
+def test_deep_pipeline_still_edits_draft_with_boilerplate_or_logging():
+    from lichess_analyzer_mcp.services.narrative_v2 import DEEP_HEADINGS
+    from lichess_analyzer_mcp.services.narrative_vector import render_fact_pack_v2
+
+    calls = []
+    vector = _claim_vector()
+    dirty = _clean_deep_draft().replace(
+        "Fakta neuvádějí další příčinu.", "Větev má materiál na horizontu 0.0."
+    )
+    edited = _clean_deep_draft()
+    result = run_narrative_pipeline(
+        "prompt",
+        "system",
+        render_fact_pack_v2(vector),
+        3200,
+        depth="deep",
+        call_stage=_fake_stage(
+            calls,
+            [
+                (dirty, [{"provider": "Draft"}], False, "Draft"),
+                (edited, [{"provider": "Editor"}], False, "Editor"),
+            ],
+        ),
+        timeout_s=30.0,
+        vector=vector,
+        editor_system_prompt="DEEP EDITOR",
+    )
+    assert [stage["stage"] for stage in result["stages"]] == ["draft", "editor"]
+    assert result["editor_skipped"] is False
+    assert result["report"] == edited
+    assert len(calls) == 2
+    assert calls[1][0] == "DEEP EDITOR"
+    assert all(heading in result["report"] for heading in DEEP_HEADINGS)

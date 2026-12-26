@@ -123,7 +123,7 @@ def test_deep_facts_add_atomic_entries_gaps_and_render_are_grounded():
     facts = _by_id(vector)
     assert facts["deep.45.move_label"]["value"] == "23. Qxb7"
     assert facts["deep.45.material_balance_mover_pawns"]["value"] == -3.0
-    assert facts["deep.45.pawn_structure_labels"]["value"] == ("izolovaný pěšec, prošlý pěšec")
+    assert facts["deep.45.pawn_structure_labels"]["value"] == ("izolovaný pěšec, volný pěšec")
     assert facts["deep.45.best_horizon_line"]["value"] == "23. Qd2 23... Nf3"
     assert facts["deep.45.best_material_delta_mover_pawns"]["value"] == -3.0
     assert facts["deep.45.best_terminal"]["value"] == "none"
@@ -144,11 +144,13 @@ def test_deep_facts_add_atomic_entries_gaps_and_render_are_grounded():
 
     pack = render_fact_pack_v2(vector)
     assert "Hlubší deterministická fakta k vybraným tahům" in pack
-    assert "materiálová bilance hráče (v pěšcích): -3.0" in pack
-    assert "pěšcová struktura: izolovaný pěšec, prošlý pěšec" in pack
-    assert "Pokračování nejlepšího tahu (PV větev, max 5 půltahů): 23. Qd2 23... Nf3" in pack
-    assert "materiálový rozdíl na horizontu (v pěšcích): -3.0" in pack
-    assert "Po zahrání (PV větev" not in pack
+    assert "materiálová bilance hráče: -3.0 pěšců" in pack
+    assert "pěšcová struktura: izolovaný pěšec, volný pěšec" in pack
+    assert "lepší varianta: 23. Qd2 23... Nf3" in pack
+    assert "materiál na konci varianty pro hráče: -3.0 pěšců" in pack
+    assert "materiál na horizontu" not in pack
+    assert "bez matu i šachu" not in pack
+    assert "Po zahrání" not in pack
 
 
 def test_repertoire_match_facts_and_renderer_context():
@@ -244,7 +246,7 @@ def test_deep_history_facts_render_and_unavailable_history_is_a_gap():
 def test_vector_is_atomic_with_source_and_status():
     vector = build_narrative_vector_v2(META, MOVES)
     assert vector["schema"] == "narrative_fact_vector"
-    assert vector["version"] == "0.2"
+    assert vector["version"] == "0.3"
     facts = vector["facts"]
     assert facts
     ids = [fact["id"] for fact in facts]
@@ -281,7 +283,8 @@ def test_rendered_pack_is_projection_of_the_vector():
     assert "23. Qxb7" in pack
     assert "Výsledek pro hráče: PROHRA (bílý partii prohrál)." in pack
     assert "správně bylo Qd2" in pack
-    assert "Opakovaný motiv chyb: nechráněná figura (2×)" in pack
+    assert "Opakovaný motiv chyb" not in pack
+    assert "motiv: nechráněná figura" not in pack
 
 
 def test_outcome_is_explicit_for_black_win_and_gaps_are_separate():
@@ -581,8 +584,9 @@ def test_piece_read_and_missed_opportunity_keep_provenance():
     assert facts["missed.44.45.opponent_move_label"]["value"] == "22... Qe7"
     assert facts["missed.44.45.reply_move_label"]["value"] == "23. Qxb7"
     rendered = render_fact_pack_v2(vector)
-    assert "Motorová varianta z pozice před 23. Qxb7" in rendered
-    assert "(větev PV, ne odehraná pozice)" in rendered
+    assert "Hypotetická varianta z pozice před 23. Qxb7: Qxb7 z pole b7" in rendered
+    assert "(neodehraná hra)" in rendered
+    assert "Motorová varianta" not in rendered
     assert "Soupeřovy chyby, které hráč nevyužil:" in rendered
 
 
@@ -622,3 +626,185 @@ def test_r_v_j_pattern_hypotheses_render_czech_labels():
     assert "Možné vzorce (hypotézy, ne potvrzené návyky):" in pack
     assert "chybná reakce na šach" in pack
     assert "uvolnění v koncovce" in pack
+
+
+def test_phase_profile_renders_capped_acpl_instead_of_mate_outlier():
+    meta = dict(
+        META,
+        accuracy_warning="contains_mate_level_outlier",
+        acpl=354.3,
+        acpl_capped=73.1,
+        accuracy_capped=70.2,
+        phase_stats={
+            "opening": {"acpl": 27.1, "move_count": 10, "flagged": 1},
+            "middlegame": {"acpl": 84.7, "move_count": 15, "flagged": 6},
+            "endgame": {"acpl": 1399.4, "move_count": 7, "flagged": 3},
+        },
+        phases_capped={"opening": 27.1, "middlegame": 84.7, "endgame": 114.0},
+    )
+    vector = build_narrative_vector_v2(meta, MOVES)
+    facts = _by_id(vector)
+    assert facts["phase_profile.endgame.acpl"]["value"] == 1399.4
+    assert facts["phase_profile.endgame.acpl_capped"]["value"] == 114.0
+    assert facts["phase_profile.endgame.acpl_capped"]["source"] == "analysis.phases_capped.endgame"
+    pack = render_fact_pack_v2(vector)
+    assert "koncovka (ACPL 114.0 s capem ±1000, tahů 7, chyb 3)" in pack
+    assert "1399.4" not in pack
+    assert "materiál na horizontu" not in pack
+
+
+def test_tactical_motif_facts_are_role_aware_and_rendered():
+    move = {
+        **MOVES[0],
+        "best_move_san": "Kb3",
+        "tactical_motifs": {
+            "kb_version": "1.1",
+            "executed": [
+                {
+                    "motif": "hanging_piece",
+                    "role": "executed",
+                    "rule_id": "hanging_piece_v2",
+                    "kb_version": "1.1",
+                    "basis": "played_move",
+                    "witness": {
+                        "attacker": {"square": "c3", "piece": "N", "color": "white"},
+                        "target": {"square": "d5", "piece": "Q", "color": "black"},
+                        "see": 9,
+                        "defenders": 0,
+                    },
+                }
+            ],
+            "missed": [
+                {
+                    "motif": "hanging_piece",
+                    "role": "missed",
+                    "rule_id": "hanging_piece_v2",
+                    "kb_version": "1.1",
+                    "basis": "best_move_uci",
+                    "witness": {
+                        "attacker": {"square": "b3", "piece": "K", "color": "white"},
+                        "target": {"square": "b4", "piece": "N", "color": "black"},
+                        "see": 3,
+                        "defenders": 0,
+                    },
+                }
+            ],
+            "allowed": [
+                {
+                    "motif": "fork",
+                    "role": "allowed",
+                    "rule_id": "fork_v1",
+                    "kb_version": "1.1",
+                    "basis": "engine_line_reply",
+                    "witness": {
+                        "attacker": {"square": "c2", "piece": "N", "color": "black"},
+                        "targets": [
+                            {"square": "e1", "piece": "K", "color": "white", "kind": "check"},
+                            {"square": "a1", "piece": "R", "color": "white", "kind": "threat"},
+                        ],
+                        "check": True,
+                    },
+                }
+            ],
+            "unavailable": {},
+        },
+    }
+    vector = build_narrative_vector_v2(META, [move])
+    facts = _by_id(vector)
+    executed = facts["tactic.45.executed.hanging_piece.summary"]
+    assert executed["value"] == (
+        "23. Qxb7 vytvořil motiv nechráněná figura: bílý jezdec na c3 napadá "
+        "černou dámu na d5 (materiálový zisk cca 9 pěšců)."
+    )
+    assert executed["source"] == (
+        "flagged_moves[ply=45].tactical_motifs.executed[motif=hanging_piece]"
+    )
+    assert facts["tactic.45.executed.hanging_piece.rule_id"]["value"] == "hanging_piece_v2"
+    assert facts["tactic.45.executed.hanging_piece.kb_version"]["value"] == "1.1"
+    assert facts["tactic.45.missed.hanging_piece.summary"]["value"] == (
+        "Správné pokračování Kb3 by vytvořilo motiv nechráněná figura: bílý král na b3 "
+        "napadá černého jezdce na b4 (materiálový zisk cca 3 pěšců)."
+    )
+    allowed = facts["tactic.45.allowed.fork.summary"]["value"]
+    assert allowed == (
+        "V engine variantě po 23. Qxb7 by další tah vytvořil motiv vidlička: "
+        "černý jezdec na c2 útočí na krále na e1 a bílou věž na a1."
+    )
+    pack = render_fact_pack_v2(vector)
+    assert "Taktické motivy z deterministické kontroly tahů" in pack
+    assert "Správné pokračování Kb3" in pack
+    assert "V engine variantě po 23. Qxb7" in pack
+    assert "materiál na horizontu" not in pack
+    assert "Opakovaný motiv chyb" not in pack
+
+
+def test_tactical_witness_phrases_cover_all_tier_a_motifs():
+    from lichess_analyzer_mcp.services.narrative_vector import _tactical_witness_phrase
+
+    piece = {"square": "e4", "piece": "N", "color": "white"}
+    target = {"square": "d6", "piece": "Q", "color": "black"}
+    moved = {"from": "c3", "to": "e4", "piece": "N"}
+    witnesses = {
+        "fork": {
+            "attacker": piece,
+            "targets": [
+                {"square": "d6", "piece": "Q", "color": "black", "kind": "threat"},
+                {"square": "e8", "piece": "K", "color": "black", "kind": "check"},
+            ],
+            "check": True,
+        },
+        "pin": {
+            "slider": {"square": "b5", "piece": "B", "color": "white"},
+            "front": {"square": "c6", "piece": "N", "color": "black"},
+            "back": {"square": "e8", "piece": "K", "color": "black"},
+            "subtype": "absolute",
+        },
+        "skewer": {
+            "slider": {"square": "b2", "piece": "B", "color": "white"},
+            "front": {"square": "c3", "piece": "R", "color": "black"},
+            "back": {"square": "d4", "piece": "N", "color": "black"},
+            "subtype": "value",
+        },
+        "discovered_attack": {
+            "slider": {"square": "e1", "piece": "R", "color": "white"},
+            "target": target,
+            "moved": moved,
+        },
+        "discovered_check": {
+            "slider": {"square": "e1", "piece": "R", "color": "white"},
+            "target": {"square": "e8", "piece": "K", "color": "black"},
+            "moved": moved,
+        },
+        "double_check": {"checkers": [piece, target]},
+        "hanging_piece": {"attacker": piece, "target": target, "see": 9},
+        "back_rank_mate": {
+            "king": {"square": "g8", "piece": "K", "color": "black"},
+            "mate_move": "e1e8",
+        },
+    }
+    for motif, witness in witnesses.items():
+        phrase = _tactical_witness_phrase(motif, witness)
+        assert phrase and phrase.endswith("."), motif
+        assert "?" not in phrase, (motif, phrase)
+        assert "soubor" not in phrase
+    assert "krále na e8" in _tactical_witness_phrase("fork", witnesses["fork"])
+    assert "před králem na e8" in _tactical_witness_phrase("pin", witnesses["pin"])
+    assert "přes černou věž na c3" in _tactical_witness_phrase("skewer", witnesses["skewer"])
+    assert "po tahu jezdec z pole c3 na pole e4" in _tactical_witness_phrase(
+        "discovered_attack", witnesses["discovered_attack"]
+    )
+
+
+def test_king_placement_is_separate_from_pawn_structure_labels():
+    deep = _deep_facts_sample()
+    snapshot = deep["flags"]["45"]["snapshot"]
+    snapshot["pawn_structure_tags"] = ["open_file", "king_in_center"]
+    vector = build_narrative_vector_v2(META, MOVES, deep_facts=deep, deep_fact_version="1.1")
+    facts = _by_id(vector)
+    assert facts["deep.45.pawn_structure_labels"]["value"] == "otevřený sloupec"
+    assert facts["deep.45.king_placement_label"]["value"] == "král v centru"
+    pack = render_fact_pack_v2(vector)
+    assert "pěšcová struktura: otevřený sloupec" in pack
+    assert "postavení krále: král v centru" in pack
+    assert "soubor" not in pack
+    assert "bez matu i šachu" not in pack

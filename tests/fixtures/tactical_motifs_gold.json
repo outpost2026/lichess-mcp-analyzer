@@ -119,11 +119,19 @@
     },
     {
       "id": "discovered_attack_pos_2",
-      "fen": "7k/8/5q2/8/3N4/8/1B6/7K w - - 0 1",
+      "fen": "7k/8/5q2/8/3N4/8/1B6/K7 w - - 0 1",
       "move": "d4c6",
       "motif": "discovered_attack",
       "label": "positive",
-      "note": "Nc6 uncovers Bb2 on the queen f6."
+      "note": "Nc6 uncovers Bb2 on the queen f6; Ka1 defends Bb2, so Qxb2 loses the queen."
+    },
+    {
+      "id": "discovered_attack_neg_3",
+      "fen": "7k/8/5q2/8/3N4/8/1B6/7K w - - 0 1",
+      "move": "d4c6",
+      "motif": "discovered_attack",
+      "label": "negative",
+      "note": "Undefended Bb2: after Nc6 the queen simply takes the discovering bishop (Qxb2)."
     },
     {
       "id": "discovered_attack_neg_1",
@@ -252,6 +260,14 @@
       "motif": "hanging_piece",
       "label": "negative",
       "note": "Quiet king move; no new target becomes capturable."
+    },
+    {
+      "id": "hanging_neg_4",
+      "fen": "r3kb1r/p1p2ppp/2q5/4P3/2p3n1/2Nb1N1P/PP1P1PP1/R1BQK2R b KQkq - 2 13",
+      "move": "g4f2",
+      "motif": "hanging_piece",
+      "label": "negative",
+      "note": "M5CINItO 13...Nxf2: Kxf2 wins the attacking knight, so Qd1/Rh1 are not real threats."
     },
     {
       "id": "back_rank_pos_1",

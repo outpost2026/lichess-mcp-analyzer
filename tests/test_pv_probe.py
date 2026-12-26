@@ -191,5 +191,7 @@ def test_deep_facts_and_renderer_mark_probe_basis():
     assert facts[("deep.1", "played_horizon_basis")] == "after_move_probe"
     assert ("deep.1", "best_horizon_basis") not in facts
     pack = render_fact_pack_v2(vector)
-    assert "Po zahrání (PV větev, max 5 půltahů):" in pack
+    assert "varianta po odehraném tahu: 1... e5 2. Nf3 2... Nc6" in pack
     assert "zdroj: sonda pozice po tahu (samostatný dotaz)" in pack
+    assert "materiál na horizontu" not in pack
+    assert "bez matu i šachu" not in pack

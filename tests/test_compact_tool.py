@@ -618,9 +618,12 @@ def test_deep_build_response_retries_on_critical_claim_violation(monkeypatch):
         )
     )
     pipeline = result["llm"]["narrative_pipeline"]
-    assert len(calls) == 4  # draft + editor, then retry draft + editor
+    # D66: the bad draft has a critical claim violation -> draft + editor; the
+    # retry is a clean draft that passes the deterministic gate -> editor skipped.
+    assert len(calls) == 3
     assert calls[0] == cs.NARRATIVE_DEEP_SYSTEM_PROMPT
     assert calls[1] == cs.NARRATIVE_DEEP_EDITOR_SYSTEM_PROMPT
+    assert calls[2] == cs.NARRATIVE_DEEP_SYSTEM_PROMPT
     assert result["report"] == good
     assert result["llm"]["format_valid"] is True
     assert result["llm"]["format_violations"] == []
@@ -630,7 +633,7 @@ def test_deep_build_response_retries_on_critical_claim_violation(monkeypatch):
     assert len(pipeline["claim_audit_attempts"]) == 2
     assert pipeline["claim_audit_attempts"][0]["draft"]["violations"] == ["claim_number:777"]
     assert pipeline["claim_audit_attempts"][1]["final"]["violations"] == []
-    assert len(result["cascade_log"]) == 4
+    assert len(result["cascade_log"]) == 3
 
 
 def test_deep_build_response_reports_unfixed_claim_violation_as_invalid(monkeypatch):

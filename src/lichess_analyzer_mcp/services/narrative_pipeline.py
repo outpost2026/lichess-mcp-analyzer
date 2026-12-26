@@ -1,10 +1,13 @@
 """Multi-stage narrative LLM pipeline and explicit provider/model selection.
 
 `compact` is the historical single-call path (one provider call).
-`deep` adds a second editorial stage on the same grounded facts: the draft is
-rewritten by a strict factual editor that may only keep or delete claims
-supported by the fact pack. No stage invents new chess facts; final output is
-still validated by the same narrative contract and deterministic gate.
+`deep` uses the same grounded facts; after the draft a deterministic
+claim/quality/format/specificity gate decides whether a strict factual editor
+is needed. A clean draft is returned directly (`editor_skipped=true`); only a
+draft that fails the gate is rewritten by an editor that may only keep or
+delete claims supported by the fact pack. No stage invents new chess facts;
+final output is still validated by the same narrative contract and
+deterministic gate.
 
 Provider/model selection is explicit and allowlisted by provider name; keys
 remain in the process environment (`.env`), never in prompts or responses.
@@ -109,20 +112,24 @@ faktům:
    pravda, psychologie, úmysl, domnělý mechanismus, „co hráč přehlédl“), smaž
    nebo nahraď jednou větou, že to fakta neuvádějí. Nevymýšlej nové tahy ani
    čísla.
-3. PV větve, „Motorová varianta z pozice před …“ a „Po zahrání“ jsou hypotetické
+3. PV větve, „lepší varianta“ a „varianta po odehraném tahu“ jsou hypotetické
    větve, ne odehraná hra; zachovej jejich označení a lokalizované tvrzení o
-   konci větve (mat/šach/bez matu). Materiál na horizontu je hodnota na konci
-   větve, ne výsledek partie.
+   konci větve jen při matu, šachu nebo výrazné změně. Materiál na konci
+   varianty je hodnota na konci větve, ne výsledek partie. Technické štítky
+   faktů převeď do přirozené šachové češtiny; nepoužívej technické popisky
+   materiálového rozdílu na konci větve ani hlášky o absenci matu a šachu.
 4. Historii hráče a vzorce podávej jen jako pozorování/hypotézu, nikdy jako
    diagnózu, pravděpodobnost nebo vlastnost osobnosti; pokud fakta historii
    neuvádějí, nesmíš tvrdit opakování.
 5. Zachovej užitečný koučovský obsah návrhu, pokud se opírá o fakta: hlavní
-   diagnózu, výběr kritických momentů s PV větví, pozitivní fakta, pojmenování
-   mechanismu a tréninkový plán. Obecné rady bez opory ve faktech odstraň.
+   diagnózu, výběr kritických momentů s variantou, konkrétní taktické motivy,
+   pozitivní fakta, pojmenování mechanismu a tréninkový plán. Obecné rady bez
+   opory ve faktech odstraň.
 6. V sekci ## Plán na další hry musí být věta začínající „Když “ obsahující
-   „, tak “, cvičení ve tvaru „Cvičení (10 minut): …“ proveditelné bez motoru
-   a bez odkazování na data, která hráč během hry nemá, a kontrolní bod
-   „Kontrola: …“. Pokud v návrhu chybí, doplň je jen z faktů.
+   „, tak “ a cvičení ve tvaru „Cvičení (10 minut): …“ proveditelné bez motoru
+   a bez odkazování na data, která hráč během hry nemá. Žádné administrativní
+   zápisky, počítání po hře, sledovací tabulky ani úkoly k zapisování či
+   počítání po hře; vynech povinný kontrolní bod „Kontrola:“.
 7. Vrať pouze finální text rozboru, žádný komentář, vysvětlení ani markdown blok.
 """
 
@@ -377,36 +384,68 @@ def run_narrative_pipeline(
             "violations": list(draft_audit["violations"]) if draft_audit else [],
         }
 
+    editor_skipped = False
     if (
         resolved_depth == "deep"
         and fact_pack
         and _usable(draft, draft_provider)
         and float(timeout_s if timeout_s is not None else 60.0) > (time.monotonic() - started + 1.0)
     ):
-        editor_prompt = build_editor_prompt(
-            fact_pack, str(draft), char_limit, margin=editor_char_margin
-        )
-        editor_timeout = _remaining_timeout(started, timeout_s, 1)
-        edited, editor_log, editor_exhausted, editor_provider = call_stage(
-            editor_system_prompt,
-            editor_prompt,
-            editor_selection or draft_selection,
-            editor_timeout,
-        )
-        log.extend(editor_log or [])
-        stages.append(
-            {
-                "stage": "editor",
-                "provider": editor_provider,
-                "chars": len(str(edited or "")),
-                "elapsed_s": round(time.monotonic() - started, 3),
-                "cost_usd": _log_cost_usd(editor_log),
-            }
-        )
-        if _usable(edited, editor_provider):
-            report = edited
-            provider = editor_provider
-            exhausted = bool(editor_exhausted) and not _usable(edited, editor_provider)
+        skip_clean_draft = False
+        if isinstance(vector, Mapping) and isinstance(claim_audit, dict):
+            from lichess_analyzer_mcp.services.narrative_v2 import (
+                DEEP_HEADINGS,
+                narrative_quality_violations,
+                validate_specificity,
+            )
+            from lichess_analyzer_mcp.services.narrative_validator import (
+                validate_narrative_format,
+            )
+
+            draft_text = str(draft or "")
+            draft_problems = list(claim_audit.get("violations") or [])
+            draft_problems.extend(narrative_quality_violations(draft_text))
+            draft_problems.extend(
+                validate_narrative_format(draft_text, int(char_limit), headings=DEEP_HEADINGS)
+            )
+            draft_problems.extend(
+                validate_specificity(
+                    draft_text,
+                    fact_pack,
+                    headings=DEEP_HEADINGS,
+                    habit_heading="## Plán na další hry",
+                    min_move_refs=3,
+                )
+            )
+            if not draft_problems:
+                skip_clean_draft = True
+        if skip_clean_draft:
+            editor_skipped = True
+        else:
+            editor_prompt = build_editor_prompt(
+                fact_pack, str(draft), char_limit, margin=editor_char_margin
+            )
+            editor_timeout = _remaining_timeout(started, timeout_s, 1)
+            edited, editor_log, editor_exhausted, editor_provider = call_stage(
+                editor_system_prompt,
+                editor_prompt,
+                editor_selection or draft_selection,
+                editor_timeout,
+            )
+            log.extend(editor_log or [])
+            stages.append(
+                {
+                    "stage": "editor",
+                    "provider": editor_provider,
+                    "chars": len(str(edited or "")),
+                    "elapsed_s": round(time.monotonic() - started, 3),
+                    "cost_usd": _log_cost_usd(editor_log),
+                }
+            )
+            if _usable(edited, editor_provider):
+                report = edited
+                provider = editor_provider
+                exhausted = bool(editor_exhausted) and not _usable(edited, editor_provider)
 
     if claim_audit is not None and isinstance(vector, Mapping):
         final_audit = _claim_audit_entry(report, provider, vector)
@@ -423,4 +462,5 @@ def run_narrative_pipeline(
         "elapsed_s": round(time.monotonic() - started, 3),
         "cost_usd": round(sum(float(stage.get("cost_usd") or 0) for stage in stages), 6),
         "claim_audit": claim_audit,
+        "editor_skipped": editor_skipped,
     }

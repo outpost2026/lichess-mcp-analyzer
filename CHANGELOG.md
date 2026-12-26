@@ -8,6 +8,17 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [NARRATIVE-REPAIR] - 2026-12-26
+
+D66 oprava narativní pipeline po lokálně ověřeném auditu Gemini: fact vector **0.3**, fact pack **3.0**, prompt **2.5**, validátor **2.5**; D65 KB **1.1**. Compact 3.0, UI ani bridge/extension 0.8.0 se nemění.
+
+- **D65 KB 1.1 (`config/tactical_motifs.json`, `services/tactical_motifs.py`):** `hanging_piece_v2` a `discovered_attack_v2` vyžadují, aby soupeř na tahu nemohl útočníka okamžitě vzít s SEE ≥ 0. Opraven potvrzený FP M5CINItO 13…Nxf2 (`Kxf2` legální, SEE bílého +3); gold fixture aktualizován (2 nové negativy, pozitivní objevený útok s bráněným střelcem).
+- **Fact vector 0.3 / renderer 3.0 (`services/narrative_vector.py`):** `phases_capped` → `phase_profile.<fáze>.acpl_capped`; render použije capped ACPL jen při rozdílu od raw (kCOR9miT koncovka 114.0 místo 1399.4; raw zůstává v auditním vektoru). D65 `tactical_motifs` (executed/missed/allowed) se mapují na české věty s figurou, polem a cílem; `missed` = „Správné pokračování … by vytvořilo…“, `allowed` = „V engine variantě…“. Staré `motif_type` se jako motiv nepresentuje, `repeated_motif` se nerenderuje. Terminologie: `otevřený/polootevřený sloupec`, `volný pěšec`, `zdvojené pěšce`, `král v centru`; král oddělen od pěšcové struktury. „bez matu i šachu“ se defaultně nerenderuje, „materiál na horizontu“ nahrazen lidskou větou jen při nenulovém rozdílu.
+- **Prompty 2.5 / validátor 2.5 (`narrative_v2.py`, `narrative_pipeline.py`, `narrative_validator.py`):** compact, deep i deep editor přirozeně česky bez doslovných technických štítků; plán = jeden mentální návyk „Když …, tak …“ + 10minutové cvičení na motiv/studium, bez povinného „Kontrola:“ a bez administrativního zapisování. `narrative_quality_violations` (boilerplate/terminologie/self-logging) je součástí `validate_specificity` i `validate_narrative_format`.
+- **Podmíněný editor:** `run_narrative_pipeline` pustí editor jen když draft neprojde claim auditem + quality/format/specificity gate; čistý draft vrací `editor_skipped=true` a jediný LLM call (staré logy: kCOR9miT 86.5 s, 1L5q27yW 62.2 s, QIhFaptE 147.7 s/4 pokusy). Číselný reasoning effort se nemění; OpenCode Go už má `reasoning_effort: "low"`.
+- **Odmítnuto / beze změny:** NAR-07 compact (`fen_before`, phase alias, standard-mode `pv_played` probe) odporuje D41/D56/D63; sign „bug“ QIhFaptE `-1.0` nebyl bug (`_mover_balance_cp` už POV hráče; černý +1 pěšec → 0). `motif_type`/`is_tactical_motif` beze změny.
+- **Ověření:** offline fact pack všech 3 artefaktů nemá zakázané fráze, `1399.4` se nevyskytuje, kCOR9miT capped koncovka 114.0 a deterministický report ji použije s poznámkou; D65 věty pro kCOR9miT 26.Kb3/Nb4, 1L5q27yW 11.Re1/Qe4, QIhFaptE 18…Ra4/Bc4. Live LLM re-run zůstává acceptance krok. Testy: **983 passed / 18 deselected**; ruff/mypy/docs budget/bridge-version PASS.
+
 ## [TACTICAL-MOTIFS] - 2026-12-25
 
 D65 R0+R1: verzovaná KB taktických motivů + Tier-A deterministické predikáty se SEE, důkazy a rolemi z cache; bez nového engine callu a bez změny `motif_type`/compactu/UI.

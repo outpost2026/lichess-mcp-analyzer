@@ -190,3 +190,15 @@ def test_structured_report_token_log_is_deterministic_fallback():
     assert log["degraded"] is True
     assert log["output_chars"] == len(report)
     assert log["estimated_input_tokens"] == 100
+
+
+def test_structured_report_uses_capped_phase_acpl_for_mate_outlier():
+    data = _data(
+        phase_stats={
+            "endgame": {"acpl": 1399.4, "move_count": 7, "flagged": 3},
+        },
+        phases_capped={"opening": None, "middlegame": None, "endgame": 114.0},
+    )
+    report, _ = generate_structured_report(data)
+    assert "1399.4" not in report
+    assert "Fázově nejslabší: endgame: ACPL 114.0, 3 chyb (fázové ACPL s capem ±1000)" in report

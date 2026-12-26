@@ -21,7 +21,6 @@ from typing import Any
 from lichess_analyzer_mcp.services.narrative_v2 import (
     CLASS_CS,
     COLOR_CS,
-    MOTIF_CS,
     OUTCOME_CS,
     OUTCOME_DETAIL_CS,
     PATTERN_CS,
@@ -42,16 +41,35 @@ from lichess_analyzer_mcp.services.move_quality import (  # noqa: F401
 )
 
 NARRATIVE_VECTOR_SCHEMA = "narrative_fact_vector"
-NARRATIVE_VECTOR_VERSION = "0.2"
+NARRATIVE_VECTOR_VERSION = "0.3"
 FACT_STATUSES = frozenset({"measured", "derived", "hypothesis"})
 _POSITIVE_PROFILE_KEYS = ("best", "good", "inaccuracy", "mistake", "blunder")
 _DEEP_PAWN_TAG_CS = {
     "isolated_pawn": "izolovaný pěšec",
     "doubled_pawns": "zdvojené pěšce",
-    "passed_pawn": "prošlý pěšec",
-    "open_file": "otevřený soubor",
-    "semi_open_file": "polootevřený soubor pro hráče",
-    "king_in_center": "král ve středu",
+    "passed_pawn": "volný pěšec",
+    "open_file": "otevřený sloupec",
+    "semi_open_file": "polootevřený sloupec",
+    "king_in_center": "král v centru",
+}
+_TACTICAL_MOTIF_CS = {
+    "fork": "vidlička",
+    "pin": "svázání",
+    "skewer": "napadení skrz figuru",
+    "discovered_attack": "odkrytý útok",
+    "discovered_check": "odkrytý šach",
+    "double_check": "dvojí šach",
+    "hanging_piece": "nechráněná figura",
+    "back_rank_mate": "mat na zadní řadě",
+}
+_PIECE_NAME_CS = {"K": "král", "Q": "dáma", "R": "věž", "B": "střelec", "N": "jezdec", "P": "pěšec"}
+_PIECE_ACC_CS = {
+    "K": "krále",
+    "Q": "dámu",
+    "R": "věž",
+    "B": "střelce",
+    "N": "jezdce",
+    "P": "pěšce",
 }
 _DEEP_TERMINAL_CS = {
     "mate_for_mover": "hráč na konci větve matuje",
@@ -172,6 +190,7 @@ def _add_deep_facts(
                 clean = [
                     str(tag) for tag in tags if isinstance(tag, str) and tag in _DEEP_PAWN_TAG_CS
                 ]
+                pawn_tags = [tag for tag in clean if tag != "king_in_center"]
                 _add(
                     facts,
                     entity,
@@ -185,11 +204,21 @@ def _add_deep_facts(
                     facts,
                     entity,
                     "pawn_structure_labels",
-                    ", ".join(_DEEP_PAWN_TAG_CS[tag] for tag in clean) or "žádné",
+                    ", ".join(_DEEP_PAWN_TAG_CS[tag] for tag in pawn_tags) or "žádné",
                     kind="deep_position",
                     source="derived:_DEEP_PAWN_TAG_CS(pawn_structure_tags)",
                     status="derived",
                 )
+                if "king_in_center" in clean:
+                    _add(
+                        facts,
+                        entity,
+                        "king_placement_label",
+                        _DEEP_PAWN_TAG_CS["king_in_center"],
+                        kind="deep_position",
+                        source="derived:_DEEP_PAWN_TAG_CS(king_in_center)",
+                        status="derived",
+                    )
         horizon = item.get("pv_horizon")
         if not isinstance(horizon, Mapping):
             continue
@@ -342,6 +371,215 @@ def _add_deep_facts(
                             source=f"deep_facts.history.patterns[{pid}].dominant_phase",
                             status="derived",
                         )
+
+
+def _cz_join(parts: list[str]) -> str:
+    clean = [part for part in parts if part]
+    if not clean:
+        return "?"
+    if len(clean) == 1:
+        return clean[0]
+    return ", ".join(clean[:-1]) + " a " + clean[-1]
+
+
+def _piece_phrase(info: Any, case: str = "nom") -> str:
+    if not isinstance(info, Mapping):
+        return "figura"
+    piece = str(info.get("piece") or "?").upper()
+    name = _PIECE_NAME_CS.get(piece, str(info.get("piece") or "figura"))
+    color = str(info.get("color") or "").lower()
+    if color not in ("white", "black"):
+        return name
+    feminine = name in ("dáma", "věž")
+    if case == "acc":
+        adjective = (
+            ("bílou" if color == "white" else "černou")
+            if feminine
+            else ("bílého" if color == "white" else "černého")
+        )
+        name = _PIECE_ACC_CS.get(piece, name)
+    else:
+        adjective = (
+            ("bílá" if color == "white" else "černá")
+            if feminine
+            else ("bílý" if color == "white" else "černý")
+        )
+    return f"{adjective} {name}"
+
+
+def _piece_at(info: Any, case: str = "nom") -> str:
+    if not isinstance(info, Mapping):
+        return "figura"
+    square = str(info.get("square") or "?")
+    return f"{_piece_phrase(info, case)} na {square}"
+
+
+def _moved_phrase(moved: Any) -> str:
+    if not isinstance(moved, Mapping):
+        return "přesun figury"
+    piece = str(moved.get("piece") or "?").upper()
+    name = _PIECE_NAME_CS.get(piece, str(moved.get("piece") or "figura"))
+    return f"tahu {name} z pole {moved.get('from', '?')} na pole {moved.get('to', '?')}"
+
+
+def _tactical_witness_phrase(motif: str, witness: Any) -> str:
+    if not isinstance(witness, Mapping):
+        return ""
+    if motif == "fork":
+        targets: list[str] = []
+        for target in witness.get("targets") or []:
+            if not isinstance(target, Mapping):
+                continue
+            if target.get("kind") == "check":
+                targets.append(f"krále na {target.get('square', '?')}")
+            else:
+                targets.append(_piece_at(target, "acc"))
+        return f"{_piece_at(witness.get('attacker'))} útočí na {_cz_join(targets)}."
+    if motif == "pin":
+        slider = _piece_at(witness.get("slider"))
+        front = _piece_at(witness.get("front"), "acc")
+        back_info = witness.get("back")
+        back_square = back_info.get("square", "?") if isinstance(back_info, Mapping) else "?"
+        if witness.get("subtype") == "absolute":
+            return f"{slider} váže {front} před králem na {back_square}."
+        return (
+            f"{slider} váže {front} k hodnotnější figurře na {back_square} "
+            f"({_piece_phrase(back_info)})."
+        )
+    if motif == "skewer":
+        return (
+            f"{_piece_at(witness.get('slider'))} útočí přes "
+            f"{_piece_at(witness.get('front'), 'acc')} na "
+            f"{_piece_at(witness.get('back'), 'acc')}."
+        )
+    if motif == "discovered_attack":
+        return (
+            f"{_piece_at(witness.get('slider'))} nově útočí na "
+            f"{_piece_at(witness.get('target'), 'acc')} po {_moved_phrase(witness.get('moved'))}."
+        )
+    if motif == "discovered_check":
+        target_info = witness.get("target")
+        target_square = target_info.get("square", "?") if isinstance(target_info, Mapping) else "?"
+        return (
+            f"{_piece_at(witness.get('slider'))} nově dává šach králi na {target_square} "
+            f"po {_moved_phrase(witness.get('moved'))}."
+        )
+    if motif == "double_check":
+        checkers = [
+            _piece_at(checker)
+            for checker in witness.get("checkers") or []
+            if isinstance(checker, Mapping)
+        ]
+        return f"po tahu dávají šach současně {_cz_join(checkers)}."
+    if motif == "hanging_piece":
+        phrase = (
+            f"{_piece_at(witness.get('attacker'))} napadá {_piece_at(witness.get('target'), 'acc')}"
+        )
+        see = witness.get("see")
+        if isinstance(see, (int, float)) and not isinstance(see, bool):
+            phrase += f" (materiálový zisk cca {see:g} pěšců)"
+        return phrase + "."
+    if motif == "back_rank_mate":
+        raw_king = witness.get("king")
+        king = raw_king if isinstance(raw_king, Mapping) else {}
+        return f"mat na zadní řadě proti králi na {king.get('square', '?')}."
+    return ""
+
+
+def _add_tactical_motif_facts(
+    facts: list[dict[str, Any]], moves: Iterable[Mapping[str, Any]]
+) -> None:
+    """Map D65 tactical_motifs witnesses to readable Czech facts (role-aware)."""
+    for move in moves:
+        tactics = move.get("tactical_motifs")
+        if not isinstance(tactics, Mapping):
+            continue
+        ply_raw = move.get("ply")
+        if isinstance(ply_raw, bool) or not isinstance(ply_raw, int):
+            continue
+        ply = ply_raw
+        san = str(move.get("san") or move.get("move_san") or "?")
+        best_san = str(move.get("best_move_san") or "?")
+        for role in ("executed", "missed", "allowed"):
+            raw_hits = tactics.get(role)
+            if not isinstance(raw_hits, list):
+                continue
+            grouped: dict[str, list[dict[str, Any]]] = {}
+            for hit in raw_hits:
+                if not isinstance(hit, Mapping):
+                    continue
+                motif = str(hit.get("motif") or "")
+                if motif not in _TACTICAL_MOTIF_CS:
+                    continue
+                grouped.setdefault(motif, []).append(dict(hit))
+            for motif, group in sorted(grouped.items()):
+                phrases = [
+                    phrase
+                    for phrase in (
+                        _tactical_witness_phrase(motif, hit.get("witness")) for hit in group
+                    )
+                    if phrase
+                ]
+                if not phrases:
+                    continue
+                label = _TACTICAL_MOTIF_CS[motif]
+                if role == "executed":
+                    intro = f"{move_label(ply, san)} vytvořil motiv {label}: "
+                elif role == "missed":
+                    intro = f"Správné pokračování {best_san} by vytvořilo motiv {label}: "
+                else:
+                    intro = (
+                        f"V engine variantě po {move_label(ply, san)} by další tah vytvořil "
+                        f"motiv {label}: "
+                    )
+                entity = f"tactic.{ply}.{role}.{motif}"
+                source = f"flagged_moves[ply={ply}].tactical_motifs.{role}[motif={motif}]"
+                _add(
+                    facts,
+                    entity,
+                    "summary",
+                    intro + " ".join(phrases),
+                    kind="tactical_motif",
+                    source=source,
+                    status="derived",
+                )
+                rule_ids = sorted(
+                    {str(hit.get("rule_id") or "") for hit in group if hit.get("rule_id")}
+                )
+                if rule_ids:
+                    _add(
+                        facts,
+                        entity,
+                        "rule_id",
+                        ", ".join(rule_ids),
+                        kind="tactical_motif",
+                        source=f"{source}[].rule_id",
+                        status="derived",
+                    )
+                kb_versions = sorted(
+                    {str(hit.get("kb_version") or "") for hit in group if hit.get("kb_version")}
+                )
+                if kb_versions:
+                    _add(
+                        facts,
+                        entity,
+                        "kb_version",
+                        ", ".join(kb_versions),
+                        kind="tactical_motif",
+                        source=f"{source}[].kb_version",
+                        status="derived",
+                    )
+                bases = sorted({str(hit.get("basis") or "") for hit in group if hit.get("basis")})
+                if bases:
+                    _add(
+                        facts,
+                        entity,
+                        "basis",
+                        ", ".join(bases),
+                        kind="tactical_motif",
+                        source=f"{source}[].basis",
+                        status="derived",
+                    )
 
 
 def _add_repertoire_facts(
@@ -652,6 +890,10 @@ def build_narrative_vector_v2(
         )
 
     stats = meta.get("phase_stats")
+    raw_phases_capped = meta.get("phases_capped")
+    phases_capped: Mapping[str, Any] = (
+        raw_phases_capped if isinstance(raw_phases_capped, Mapping) else {}
+    )
     if isinstance(stats, dict) and stats:
         for key in ("opening", "middlegame", "endgame"):
             item = stats.get(key)
@@ -669,6 +911,17 @@ def build_narrative_vector_v2(
                     item["acpl"],
                     kind="phase_profile",
                     source=f"analysis.phase_stats.{key}.acpl",
+                    status="derived",
+                )
+            capped_acpl = phases_capped.get(key)
+            if isinstance(capped_acpl, (int, float)) and not isinstance(capped_acpl, bool):
+                _add(
+                    facts,
+                    entity,
+                    "acpl_capped",
+                    capped_acpl,
+                    kind="phase_profile",
+                    source=f"analysis.phases_capped.{key}",
                     status="derived",
                 )
             if move_count is not None:
@@ -894,22 +1147,11 @@ def build_narrative_vector_v2(
             _add(
                 facts,
                 entity,
-                "motif",
+                "structural_motif_type",
                 str(motif_raw),
                 kind="turning_point",
-                source=f"flagged_moves[ply={ply}].motif",
+                source=f"flagged_moves[ply={ply}].motif (legacy motif_type)",
             )
-            motif_label = MOTIF_CS.get(str(motif_raw))
-            if motif_label:
-                _add(
-                    facts,
-                    entity,
-                    "motif_label",
-                    motif_label,
-                    kind="turning_point",
-                    source="derived:MOTIF_CS(flagged_moves.motif)",
-                    status="derived",
-                )
         if m.get("mate_missed"):
             _add(
                 facts,
@@ -1176,19 +1418,6 @@ def build_narrative_vector_v2(
                 source="derived:Counter(flagged_moves[].phase).most_common(1)",
                 status="derived",
             )
-        by_motif = Counter(str(m["motif"]) for m in move_list if m.get("motif"))
-        for motif, count in sorted(by_motif.items(), key=lambda kv: (-kv[1], kv[0]))[:2]:
-            if count >= 2 and motif in MOTIF_CS:
-                _add(
-                    facts,
-                    f"error_profile.repeated_motif.{motif}",
-                    "count",
-                    count,
-                    kind="error_profile",
-                    source="flagged_moves[].motif",
-                    status="hypothesis",
-                )
-
     hypotheses = meta.get("pattern_hypotheses") or []
     if isinstance(hypotheses, list):
         seen_labels: set[str] = set()
@@ -1262,6 +1491,7 @@ def build_narrative_vector_v2(
             status="derived",
         )
 
+    _add_tactical_motif_facts(facts, move_list)
     _add_repertoire_facts(facts, repertoire_match)
     _add_comeback_facts(facts, comeback_turning_points)
     _add_deep_facts(facts, gaps, deep_facts)
@@ -1354,6 +1584,7 @@ def build_narrative_vector_from_report(
         "accuracy_warning": analysis.get("accuracy_warning") or "none",
         "what_worked": best_phase,
         "phase_stats": phase_stats,
+        "phases_capped": analysis.get("phases_capped"),
         "pattern_hypotheses": pattern_hypotheses,
         "pattern_coverage": pattern_coverage,
     }
@@ -1413,6 +1644,10 @@ def narrative_vector_hash(vector: Mapping[str, Any]) -> str:
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
 
 
+def _fmt_pawns(value: float) -> str:
+    return "0.0" if abs(value) < 0.05 else f"{value:+.1f}"
+
+
 def _groups(vector: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     grouped: dict[str, dict[str, Any]] = {}
     for fact in vector.get("facts", []):
@@ -1462,8 +1697,25 @@ def render_fact_pack_v2(vector: Mapping[str, Any]) -> str:
         if not profile:
             continue
         bits: list[str] = []
-        if profile.get("acpl") is not None:
-            bits.append(f"ACPL {profile['acpl']}")
+        raw_acpl = profile.get("acpl")
+        capped_acpl = profile.get("acpl_capped")
+        capped_value = (
+            float(capped_acpl)
+            if isinstance(capped_acpl, (int, float)) and not isinstance(capped_acpl, bool)
+            else None
+        )
+        raw_value = (
+            float(raw_acpl)
+            if isinstance(raw_acpl, (int, float)) and not isinstance(raw_acpl, bool)
+            else None
+        )
+        use_capped = capped_value is not None and (
+            raw_value is None or abs(capped_value - raw_value) >= 0.05
+        )
+        if use_capped and capped_value is not None:
+            bits.append(f"ACPL {capped_value:.1f} s capem ±1000")
+        elif raw_acpl is not None:
+            bits.append(f"ACPL {raw_acpl}")
         if profile.get("move_count") is not None:
             bits.append(f"tahů {profile['move_count']}")
         if profile.get("flagged") is not None:
@@ -1588,8 +1840,6 @@ def render_fact_pack_v2(vector: Mapping[str, Any]) -> str:
             parts.append(f"správně bylo {item['best_move_san']}")
         if item.get("played_rank"):
             parts.append(f"zahraný tah byl až {item['played_rank']}. nejlepší")
-        if item.get("motif_label"):
-            parts.append(f"motiv: {item['motif_label']}")
         if item.get("mate_missed"):
             parts.append("přehlédnutý mat")
         if item.get("in_check_before"):
@@ -1612,6 +1862,21 @@ def render_fact_pack_v2(vector: Mapping[str, Any]) -> str:
         if item.get("best_move_san"):
             parts.append(f"správně bylo {item['best_move_san']}")
         out.append("- Rozhodující tah: " + ", ".join(parts))
+
+    tactic_entities = sorted(
+        (entity for entity in groups if entity.startswith("tactic.")),
+        key=lambda entity: tuple(entity.split(".")[1:2]),
+    )
+    if tactic_entities:
+        out.append(
+            "Taktické motivy z deterministické kontroly tahů (orientační; hrozby nemusí být vynucené):"
+        )
+        seen_summaries: set[str] = set()
+        for entity in tactic_entities:
+            summary = groups[entity].get("summary")
+            if isinstance(summary, str) and summary and summary not in seen_summaries:
+                seen_summaries.add(summary)
+                out.append("- " + summary)
 
     history_root = groups.get("deep.history", {})
     history_prior = history_root.get("prior_games")
@@ -1646,7 +1911,7 @@ def render_fact_pack_v2(vector: Mapping[str, Any]) -> str:
     )
     if deep_entities:
         out.append(
-            "Hlubší deterministická fakta k vybraným tahům (PV horizont je jen větev, "
+            "Hlubší deterministická fakta k vybraným tahům (varianty jsou hypotetické, "
             "ne odehraná hra):"
         )
     for entity in deep_entities:
@@ -1655,15 +1920,18 @@ def render_fact_pack_v2(vector: Mapping[str, Any]) -> str:
         snapshot_bits: list[str] = []
         balance = item.get("material_balance_mover_pawns")
         if isinstance(balance, (int, float)) and not isinstance(balance, bool):
-            snapshot_bits.append(f"materiálová bilance hráče (v pěšcích): {float(balance):.1f}")
+            snapshot_bits.append(f"materiálová bilance hráče: {_fmt_pawns(float(balance))} pěšců")
         tags_label = item.get("pawn_structure_labels")
         if isinstance(tags_label, str) and tags_label and tags_label != "žádné":
             snapshot_bits.append(f"pěšcová struktura: {tags_label}")
+        king_label = item.get("king_placement_label")
+        if isinstance(king_label, str) and king_label:
+            snapshot_bits.append(f"postavení krále: {king_label}")
         if snapshot_bits:
             out.append(f"- {label}: " + "; ".join(snapshot_bits) + ".")
         for prefix, title in (
-            ("best", "Pokračování nejlepšího tahu (PV větev, max 5 půltahů)"),
-            ("played", "Po zahrání (PV větev, max 5 půltahů)"),
+            ("best", "lepší varianta"),
+            ("played", "varianta po odehraném tahu"),
         ):
             horizon_line = item.get(f"{prefix}_horizon_line")
             if not isinstance(horizon_line, str) or not horizon_line:
@@ -1672,10 +1940,22 @@ def render_fact_pack_v2(vector: Mapping[str, Any]) -> str:
             if item.get(f"{prefix}_horizon_basis") == "after_move_probe":
                 bits.append("zdroj: sonda pozice po tahu (samostatný dotaz)")
             delta = item.get(f"{prefix}_material_delta_mover_pawns")
-            if isinstance(delta, (int, float)) and not isinstance(delta, bool):
-                bits.append(f"materiálový rozdíl na horizontu (v pěšcích): {float(delta):.1f}")
+            if (
+                isinstance(delta, (int, float))
+                and not isinstance(delta, bool)
+                and abs(float(delta)) >= 0.05
+            ):
+                bits.append(
+                    f"materiál na konci varianty pro hráče: {_fmt_pawns(float(delta))} pěšců"
+                )
+            terminal_value = item.get(f"{prefix}_terminal")
             terminal_label = item.get(f"{prefix}_terminal_label")
-            if isinstance(terminal_label, str) and terminal_label:
+            if (
+                isinstance(terminal_value, str)
+                and terminal_value != "none"
+                and isinstance(terminal_label, str)
+                and terminal_label
+            ):
                 bits.append(terminal_label)
             out.append(f"- {label} — " + "; ".join(bits) + ".")
 
@@ -1683,8 +1963,8 @@ def render_fact_pack_v2(vector: Mapping[str, Any]) -> str:
         item = groups[entity]
         square = f" z pole {item['square']}" if item.get("square") else ""
         out.append(
-            f"- Motorová varianta z pozice před {item.get('move_label', '?')} "
-            f"ukazuje {item.get('threat', '?')}{square} (větev PV, ne odehraná pozice)."
+            f"- Hypotetická varianta z pozice před {item.get('move_label', '?')}: "
+            f"{item.get('threat', '?')}{square} (neodehraná hra)."
         )
 
     missed_entities = [entity for entity in groups if entity.startswith("missed.")]
@@ -1721,15 +2001,6 @@ def render_fact_pack_v2(vector: Mapping[str, Any]) -> str:
         phase = str(most_common.get("phase", "?"))
         out.append(
             f"Nejvíc chyb ve fázi: {PHASE_CS.get(phase, phase)} ({most_common.get('count')})."
-        )
-
-    for entity in [
-        entity for entity in groups if entity.startswith("error_profile.repeated_motif.")
-    ]:
-        motif = entity.rsplit(".", 1)[-1]
-        count = groups[entity].get("count")
-        out.append(
-            f"Opakovaný motiv chyb: {MOTIF_CS[motif]} ({count}×) — hypotéza, ne potvrzený návyk."
         )
 
     labels: list[str] = []

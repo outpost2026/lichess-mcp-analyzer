@@ -59,7 +59,7 @@ def test_fact_pack_has_concrete_anchors():
     pack = build_fact_pack_v2(META, MOVES, OPP)
     assert "23. Qxb7" in pack and "správně bylo Qd2" in pack
     assert "60 % → 20 %" in pack  # 5 % steps, no false precision
-    assert "Opakovaný motiv chyb: nechráněná figura (2×)" in pack
+    assert "Opakovaný motiv chyb" not in pack
     assert "Soupeřovy chyby, které hráč nevyužil" in pack
 
 
@@ -133,10 +133,8 @@ def test_fact_pack_adds_decisive_move_piece_signal_and_pattern_caveat():
     )
     pack = build_fact_pack_v2(meta, [*MOVES, quiet_decisive])
     assert "Rozhodující tah: 17. Rc1, z vyrovnané do horší, správně bylo a4" in pack
-    assert (
-        "Motorová varianta z pozice před 23. Qxb7 ukazuje Qxb7 z pole b7"
-        " (větev PV, ne odehraná pozice)." in pack
-    )
+    assert "Hypotetická varianta z pozice před 23. Qxb7: Qxb7 z pole b7 (neodehraná hra)." in pack
+    assert "Motorová varianta" not in pack
     assert "Motorová varianta po 23. Qxb7" not in pack
     assert (
         "Patterny jsou hypotézy z jedné partie: 1 z 3 flagovaných tahů mělo pojmenovaný vzorec."
@@ -251,6 +249,39 @@ def test_narrative_contract_identity_tracks_steps_and_variant():
     assert fact_pack_variant({}) == "base"
 
 
+def test_quality_gate_catches_boilerplate_terminology_and_logging():
+    from lichess_analyzer_mcp.services.narrative_v2 import narrative_quality_violations
+
+    bad = (
+        "Větev 23... Nf3 má materiál na horizontu 0.0; na konci je bez matu i šachu. "
+        "Otevřený soubor je silný. Po hře spočítej, kolikrát jsi to zahrál."
+    )
+    problems = narrative_quality_violations(bad)
+    assert "boilerplate:materiál na horizontu" in problems
+    assert "boilerplate:bez matu i šachu" in problems
+    assert "boilerplate:otevřený soubor" in problems
+    assert "self_logging:po hře spočítej" in problems
+    pack = build_fact_pack_v2(META, MOVES, OPP)
+    assert any(p.startswith("boilerplate:") for p in validate_specificity(bad + "\n" + GOOD, pack))
+    assert narrative_quality_violations(GOOD) == []
+
+
+def test_prompts_are_coach_language_without_logging_chore():
+    from lichess_analyzer_mcp.services.narrative_v2 import (
+        NARRATIVE_DEEP_SYSTEM_PROMPT,
+        NARRATIVE_SYSTEM_PROMPT_V2,
+    )
+
+    for prompt in (NARRATIVE_SYSTEM_PROMPT_V2, NARRATIVE_DEEP_SYSTEM_PROMPT):
+        assert "technické" in prompt.lower()
+        assert "žádné" in prompt.lower()
+        assert "Cvičení (10 minut)" in prompt
+    assert "Lichess" in NARRATIVE_DEEP_SYSTEM_PROMPT
+    assert "Kontrola: …" not in NARRATIVE_DEEP_SYSTEM_PROMPT
+    assert "zapiš" not in NARRATIVE_DEEP_SYSTEM_PROMPT.lower()
+    assert "materiál na horizontu" not in NARRATIVE_DEEP_SYSTEM_PROMPT.lower()
+
+
 def test_outcome_inversion_guard_catches_ftwmk_issue():
     wrong = (
         "## Co se stalo\nProhráls jako černý v Falkbeerově protigambitu.\n\n"
@@ -336,7 +367,7 @@ def test_deep_prompt_builder_asks_for_3200_with_soft_margin_and_blueprint_rules(
     assert prompt.startswith("Napiš hlubší trenérský rozbor")
     for heading in DEEP_HEADINGS:
         assert heading in NARRATIVE_DEEP_SYSTEM_PROMPT
-    assert "PV větve jsou hypotézy" in NARRATIVE_DEEP_SYSTEM_PROMPT
+    assert "Varianty jsou hypotézy" in NARRATIVE_DEEP_SYSTEM_PROMPT
     assert "Historie hráče" in NARRATIVE_DEEP_SYSTEM_PROMPT
     assert "tykej mu" in NARRATIVE_DEEP_SYSTEM_PROMPT
     assert "Cvičení (10 minut)" in NARRATIVE_DEEP_SYSTEM_PROMPT

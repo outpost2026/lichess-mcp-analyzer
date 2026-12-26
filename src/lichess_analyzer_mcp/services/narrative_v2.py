@@ -40,9 +40,9 @@ NARRATIVE_DEEP_VERSION = "1.0"
 # that forget the manual bump, so an old DB cache row can never masquerade as
 # current output. These constants cover the v2 contract used in production.
 NARRATIVE_CONTRACT_VERSION = "v2"
-NARRATIVE_PROMPT_VERSION = "2.4"
-NARRATIVE_FACT_PACK_VERSION = "2.9"
-NARRATIVE_VALIDATOR_VERSION = "2.4"
+NARRATIVE_PROMPT_VERSION = "2.5"
+NARRATIVE_FACT_PACK_VERSION = "3.0"
+NARRATIVE_VALIDATOR_VERSION = "2.5"
 _RICH_VARIANTS = frozenset({"rich", "pv", "rich_pv"})
 
 PHASE_CS = {"opening": "zahájení", "middlegame": "střední hra", "endgame": "koncovka"}
@@ -274,15 +274,18 @@ Tvrdá pravidla:
    čísla nepočítej ani neodvozuj. Žádné centipawny, FEN, ply, engine_lines,
    confidence, support, [DATA]/[IM] ani technické názvy polí. Délku cvičení
    napiš přesně jako „10 minut“; nevymýšlej žádné další časové rozsahy.
-3. Mechanismus: u klíčového tahu řekni, co hráč přehlédl, a použij údaj
-   „motiv“ nebo „Okolnosti“ z faktů, pokud existuje. Pokud je u tahu uvedeno
-   „Pokračování nejlepšího tahu“ nebo „Po zahrání“, použij je k vysvětlení
-   mechanismu, cituj je přesně s čísly tahů z faktů a nikdy je nevydávej za
-   skutečný průběh partie. „Motorová varianta z pozice před …“ je hypotetická
-   linie začínající před odehraným tahem; její pole jsou souřadnice větve PV,
-   ne zobrazené desky před tahem. Pokud mechanismus ve faktech není, přiznej to jednou
-   větou a nedovozuj detaily o postavení (např. kde stojí král nebo konkrétní
-   pole jako f8), které ve faktech nejsou.
+3. Mechanismus: u klíčového tahu řekni, co hráč přehlédl, a použij konkrétní
+   motiv nebo okolnosti z faktů, pokud existují. Technické štítky faktů
+   nepřebírej doslovně; převeď je do přirozené šachové češtiny. Když je ve
+   faktech taktický motiv, pojmenuj ho konkrétně (figura, pole, cíl). PV větve
+   jsou hypotetické: řekni „lepší varianta“ nebo „po odehraném tahu“, nikdy je
+   nevydávej za skutečný průběh partie. Materiál na konci varianty zmiň jen
+   tehdy, když je nenulový a pomáhá vysvětlit pointu; koncový stav varianty
+   zmiň jen při matu, šachu nebo výrazné změně. Nepoužívej technické popisky
+   materiálového rozdílu na konci větve ani hlášky o absenci matu a šachu.
+   Pokud mechanismus ve faktech není, přiznej to jednou větou a nedovozuj
+   detaily o postavení (např. kde stojí král nebo konkrétní pole jako f8),
+   které ve faktech nejsou.
 4. Fáze a počty: rozložení chyb ber výhradně z řádku „Chyby podle fází“.
    Nikdy netvrď, že všechny chyby jsou v jedné fázi, pokud tam podle faktů
    nejsou; každou chybu zařaď jen do fáze uvedené u daného tahu.
@@ -291,7 +294,9 @@ Tvrdá pravidla:
    konkrétního tahu nebo motivu z faktů.
 6. „## Do další hry“ = přesně JEDEN návyk ve tvaru „Když <konkrétní situace>,
    tak <konkrétní kontrola>.“ a k tomu jedno 10minutové cvičení navázané na
-   motiv nebo tah z faktů, napsané jako „Cvičení (10 minut): …“.
+   motiv nebo tah z faktů, napsané jako „Cvičení (10 minut): …“. Žádné
+   administrativní zápisky, počítání po hře ani sledovací tabulky; kontrola
+   patří mentálně přímo do hry.
 7. Vzorce jsou hypotézy: nikdy „vždy“ / „nikdy“.
 8. Struktura přesně: ## Co se stalo, ## Klíčový moment, ## Co se povedlo,
    ## Do další hry. Žádné tabulky ani odrážky. Pouze finální text.
@@ -339,19 +344,22 @@ Tvrdá pravidla:
    FEN, ply, engine_lines, confidence, support, [DATA]/[IM] ani technické názvy
    polí. Délku cvičení napiš přesně jako „10 minut“; nevymýšlej žádné další
    časové rozsahy. Materiál uváděj jen s hodnotou a znaménkem podle faktů.
-3. PV větve jsou hypotézy: „Pokračování nejlepšího tahu (PV větev, max 5 půltahů)“,
-   „Motorová varianta z pozice před …“ a „Po zahrání“ jsou možné větve, ne
-   odehraná hra. Nikdy je nevydávej za skutečný průběh partie. „Materiálový
-   rozdíl na horizontu“ je hodnota na konci této větve, ne výsledek partie.
-   Terminální stav větve popiš lokalizovaně (např. „větev končí bez šachu“,
-   „na konci větve je mat“), nikdy netvrď, že partie skončila matem, pokud to
-   není ve výsledku nebo ukončení partie.
+3. Varianty jsou hypotézy: „lepší varianta“ a „varianta po odehraném tahu“
+   jsou možné větve, ne odehraná hra. Nikdy je nevydávej za skutečný průběh
+   partie. Materiál na konci varianty je jen hodnota na konci této větve, ne
+   výsledek partie; zmiň ho jen tehdy, když je nenulový a pomáhá vysvětlit
+   pointu. Koncový stav varianty zmiň jen při matu, šachu nebo výrazné změně;
+   nikdy netvrď, že partie skončila matem, pokud to není ve výsledku nebo
+   ukončení partie. Technické štítky faktů (materiálový rozdíl na konci větve,
+   hlášky o absenci matu a šachu apod.) nepřebírej doslovně; převeď je do
+   přirozené šachové češtiny.
 4. Motiv a pozice: používej české názvy motivů z faktů (např. „vidlička“,
-   „nechráněná figura“, „šach“). Poziční snapshot (materiálová bilance před
-   tahem, pěšcová struktura, král ve středu) je kontext, ne kauzální diagnóza.
-   Když mechanismus ve faktech není, přiznej to jednou větou a nedovozuj detaily
-   o postavení (např. kde stojí král nebo konkrétní pole jako f8), které ve
-   faktech nejsou.
+   „nechráněná figura“, „svázání“). Poziční snapshot (materiálová bilance před
+   tahem, pěšcová struktura, postavení krále) je kontext, ne kauzální diagnóza.
+   Když je ve faktech konkrétní taktický motiv, pojmenuj ho (figura, pole, cíl)
+   místo obecné fráze o chybějícím motivu. Když mechanismus ve faktech není,
+   přiznej to jednou větou a nedovozuj detaily o postavení (např. kde stojí
+   král nebo konkrétní pole jako f8), které ve faktech nejsou.
 5. Historie hráče: řádky „Historie hráče“ jsou agregovaná pozorování
    z předchozích partií téhož lokálního hráče (stejný detektor), vždy hypotéza
    o opakujícím se vzorci, ne diagnóza ani pravděpodobnost. Použij je jen když
@@ -375,17 +383,21 @@ Tvrdá pravidla:
      faktech nejsou).
    - ## Kritické momenty: 2–3 nejvýznamnější momenty podle „Zlomové tahy hráče“
      a hlubších faktů; každý moment vlastní odstavec: odehraný tah, správný tah,
-     co říká PV větev / materiál na horizontu / terminální stav, pokud to fakta
-     uvádějí. Když hlubší fakta k tahu nejsou, uveď jen to, co ve faktech je.
-   - ## Mechanismus a historie: propoj motiv/okolnosti z faktů s pozicí
-     (snapshot) a případně historií jako hypotézou; výslovně odděl, co fakta
-     neuvádějí.
+     co říká lepší varianta / varianta po odehraném tahu a její materiálový
+     důsledek, pokud to fakta uvádějí. Když hlubší fakta k tahu nejsou, uveď
+     jen to, co ve faktech je.
+   - ## Mechanismus a historie: propoj konkrétní taktické motivy a okolnosti
+     z faktů s pozicí (snapshot) a případně historií jako hypotézou; výslovně
+     odděl, co fakta neuvádějí.
    - ## Co fungovalo: pozitiva z faktů – čisté fáze, kvalita tahů, nejpevnější
      fáze, co hráč dělal dobře; bez vymyšlených tvrzení.
-   - ## Plán na další hry: přesně jeden návyk ve tvaru „Když <konkrétní
-     situace z partie>, tak <konkrétní kontrola>.“, jedno cvičení navázané na
-     motiv nebo tah z faktů ve tvaru „Cvičení (10 minut): …“ a krátký měřitelný
-     kontrolní bod „Kontrola: …“ vycházející z faktů.
+   - ## Plán na další hry: přesně jeden přenositelný mentální návyk ve tvaru
+     „Když <konkrétní typ situace z partie>, tak <konkrétní kontrola před tahem>.“
+     a jedno konkrétní 10minutové cvičení navázané na motiv nebo tah z faktů ve
+     tvaru „Cvičení (10 minut): …“ (Lichess Puzzles/Study podle tématu partie).
+     Žádné administrativní zápisky, počítání po hře, sledovací tabulky ani
+     úkoly k zapisování či počítání po hře; žádný povinný kontrolní bod typu
+     „Kontrola:“.
 11. Délka: dodrž LIMIT ze zadání; cíl je 2400–3000 znaků. Každou sekci drž
     ve 2–4 větách, Kritické momenty jako 2–3 odstavce; neopakuj stejná čísla
     napříč sekcemi. Coaching: pokud se stejný typ chyby opakuje, pojmenuj ho
@@ -535,6 +547,37 @@ GENERIC_PHRASES = (
     "snaž se",
     "zlepšit své",
 )
+NARRATIVE_BOILERPLATE_PHRASES = (
+    "materiál na horizontu",
+    "materiálový rozdíl na horizontu",
+    "bez matu i šachu",
+    "otevřený soubor",
+    "polootevřený soubor",
+    "motorová varianta",
+    "větev pv",
+)
+NARRATIVE_LOGGING_PHRASES = (
+    "zapiš",
+    "poznamenej",
+    "po hře spočítej",
+    "po hře spočti",
+    "spočítej kolik",
+)
+
+
+def narrative_quality_violations(text: str) -> list[str]:
+    """Deterministic anti-boilerplate / anti-chore gate (D66)."""
+    lowered = (text or "").lower()
+    problems: list[str] = []
+    for phrase in NARRATIVE_BOILERPLATE_PHRASES:
+        if phrase in lowered:
+            problems.append(f"boilerplate:{phrase}")
+    for phrase in NARRATIVE_LOGGING_PHRASES:
+        if phrase in lowered:
+            problems.append(f"self_logging:{phrase}")
+    return problems
+
+
 MOVE_RE = re.compile(
     r"\b(\d{1,3})(\.{1,3})\s?"
     r"((?:O-O(?:-O)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)[+#]?)"
@@ -630,6 +673,7 @@ def validate_specificity(
     for phrase in GENERIC_PHRASES:
         if phrase in low:
             problems.append(f"generic:{phrase}")
+    problems.extend(narrative_quality_violations(body))
     tail = body.split(habit_heading)[-1] if habit_heading in body else ""
     if not IFTHEN_RE.search(tail):
         problems.append("no_if_then_habit")

@@ -27,7 +27,7 @@ from typing import Any
 import chess
 
 KB_SCHEMA = "tactical_motifs"
-KB_VERSION = "1.0"
+KB_VERSION = "1.1"
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 DEFAULT_KB_PATH = os.path.join(ROOT, "config", "tactical_motifs.json")
 ROLES = ("executed", "missed", "allowed")
@@ -510,6 +510,23 @@ def _skewer_v1(board: chess.Board, move: chess.Move) -> list[Hit]:
     return [hit for hit in _line_hits(board, move) if hit["motif"] == "skewer"]
 
 
+def _opponent_can_win_attacker(after: chess.Board, attacker: chess.Square, me: chess.Color) -> bool:
+    """True when the side to move can capture ``attacker`` with SEE >= 0.
+
+    A threat-based motif is not a real threat when the opponent simply takes
+    the attacking piece (e.g. M5CINItO 13...Nxf2 Kxf2). Fork/line motifs check
+    the same safety inside their reply loops; threat motifs ask this once.
+    """
+    if after.turn == me:
+        after = _with_turn(after, not me)
+    occupied = after.occupied
+    for source in chess.scan_forward(after.attackers_mask(not me, attacker, occupied) & occupied):
+        see = _capture(after, source, attacker)
+        if see is not None and see >= 0:
+            return True
+    return False
+
+
 def _discovery_hits(board: chess.Board, move: chess.Move) -> list[Hit]:
     """Odkryté útoky: tah uvolnil linii vlastního slideru na soupeřovu figuru."""
     me = board.turn
@@ -531,6 +548,7 @@ def _discovery_hits(board: chess.Board, move: chess.Move) -> list[Hit]:
     for slider in chess.scan_forward(sliders):
         before_attacks = board.attacks_mask(slider) & board.occupied_co[opp]
         after_attacks = after.attacks_mask(slider) & after.occupied_co[opp]
+        slider_safe: bool | None = None
         for target in chess.scan_forward(after_attacks & ~before_attacks):
             if not chess.between(slider, target) & origin:
                 continue
@@ -549,6 +567,10 @@ def _discovery_hits(board: chess.Board, move: chess.Move) -> list[Hit]:
                 continue
             if _value(piece.piece_type) < MATERIAL_MIN_VALUE:
                 continue
+            if slider_safe is None:
+                slider_safe = not _opponent_can_win_attacker(after, slider, me)
+            if not slider_safe:
+                continue
             if me_view is None:
                 me_view = _with_turn(after, me)
             see = _capture(me_view, slider, target)
@@ -561,7 +583,7 @@ def _discovery_hits(board: chess.Board, move: chess.Move) -> list[Hit]:
                 "see": see,
             }
             hits.append(
-                _hit("discovered_attack", "discovered_attack_v1", "discovery", attack_witness)
+                _hit("discovered_attack", "discovered_attack_v2", "discovery", attack_witness)
             )
     return hits
 
@@ -571,7 +593,7 @@ def _piece_type_at(board: chess.Board, square: chess.Square) -> int:
     return piece.piece_type if piece is not None else chess.PAWN
 
 
-def _discovered_attack_v1(board: chess.Board, move: chess.Move) -> list[Hit]:
+def _discovered_attack_v2(board: chess.Board, move: chess.Move) -> list[Hit]:
     return [hit for hit in _discovery_hits(board, move) if hit["motif"] == "discovered_attack"]
 
 
@@ -607,23 +629,29 @@ def _hanging_map(board: chess.Board) -> dict[chess.Square, tuple[chess.Square, i
     return result
 
 
-def _hanging_v1(board: chess.Board, move: chess.Move) -> list[Hit]:
+def _hanging_v2(board: chess.Board, move: chess.Move) -> list[Hit]:
     me = board.turn
     before = _hanging_map(board)
-    after = _with_turn(_after(board, move), me)
+    real_after = _after(board, move)
+    after = _with_turn(real_after, me)
     after_map = _hanging_map(after)
     hits: list[Hit] = []
+    safe_cache: dict[chess.Square, bool] = {}
     for target in sorted(after_map):
         if target in before:
             continue
         attacker, see = after_map[target]
+        if attacker not in safe_cache:
+            safe_cache[attacker] = not _opponent_can_win_attacker(real_after, attacker, me)
+        if not safe_cache[attacker]:
+            continue
         witness = {
             "target": _describe(after, target),
             "attacker": _describe(after, attacker),
             "see": see,
             "defenders": len(chess.SquareSet(after.attackers_mask(not me, target, after.occupied))),
         }
-        hits.append(_hit("hanging_piece", "hanging_piece_v1", "hanging", witness))
+        hits.append(_hit("hanging_piece", "hanging_piece_v2", "hanging", witness))
     return hits
 
 
@@ -657,10 +685,10 @@ _PREDICATES: dict[str, Predicate] = {
     "fork_v1": _fork_v1,
     "pin_v1": _pin_v1,
     "skewer_v1": _skewer_v1,
-    "discovered_attack_v1": _discovered_attack_v1,
+    "discovered_attack_v2": _discovered_attack_v2,
     "discovered_check_v1": _discovered_check_v1,
     "double_check_v1": _double_check_v1,
-    "hanging_piece_v1": _hanging_v1,
+    "hanging_piece_v2": _hanging_v2,
     "back_rank_mate_v1": _back_rank_mate_v1,
 }
 
