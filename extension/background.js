@@ -42,7 +42,8 @@ async function api(path, init = {}) {
   }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(data.error || `HTTP ${response.status}`);
+    const base = data.error || `HTTP ${response.status}`;
+    throw new Error(data.detail ? `${base}: ${data.detail}` : base);
   }
   return data;
 }
@@ -239,16 +240,16 @@ async function narrativeJob(message) {
   const created = await api("/jobs", { method: "POST", body: JSON.stringify(payload) });
   if (created.state === "done" && created.result) return created.result;
   const jobId = created.job_id;
-  const deadline = Date.now() + 180000;
+  const deadline = Date.now() + 240000;
   while (Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 1500));
     const job = await api(`/jobs/${encodeURIComponent(jobId)}`);
     if (job.state === "done") return job.result;
     if (job.state === "error") {
-      throw new Error(job.error?.message || "Generování hlubokého rozboru selhalo.");
+      throw new Error(job.error?.message || "Generování rozboru selhalo.");
     }
   }
-  throw new Error("Generování hlubokého rozboru překročilo 180 s.");
+  throw new Error("Generování rozboru překročilo 240 s.");
 }
 
 async function positionDeepDive(message) {
@@ -295,7 +296,9 @@ async function narrative(message) {
       ? String(message.narrativeDepth)
       : stored.narrativeDepth;
   const wantsGeneration = Boolean(message.generate || message.refresh);
-  if (wantsGeneration && narrativeDepth === "deep") {
+  if (wantsGeneration) {
+    // Both compact and deep generation run as async /jobs tasks: compact can
+    // take 30-80 s with a validation retry and must not hit the MV3 fetch limit.
     return narrativeJob({ ...message, narrativeDepth });
   }
   const params = new URLSearchParams();

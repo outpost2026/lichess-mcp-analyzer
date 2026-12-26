@@ -782,3 +782,20 @@ skutečné vady od falešných poplachů:
   docs budget/bridge-version PASS. Live LLM re-run po D67 se v tomto kroku
   záměrně nespouštěl (citlivost na tokeny/čas); očekávaný přínos je hlavně
   odstranění falešných retry a timeoutů editoru.
+
+## 16.12 Oprava D68 (2026-12-26) — cache identita, budgety, async compact
+
+GT analogie: GT-114/P106 (identita přes popisek), GT-113/P104 (dvě pravdy),
+GT-074/P58, GT-049/P34, GT-087/P13, GT-005/P5, GT-002/P2.
+
+- **Identita (single source):** `narrative_engine_policy_key` je kanonický token
+  `d14n150k` místo provenance labelu; `narrative_profile_cache_key` sjednocuje
+  `|hist=` na obou stranách; deep expected neporovnává `input_facts_hash` (deep
+  facts nejsou v reportu); `analysis_run_id` přijímá report fast/deep policy.
+- **Async a budgety:** extension posílá compact i deep jako `/jobs`; bridge
+  timeouty 95/150 s, frontend 240 s; deep coach `--mode deep` (120 s deadline),
+  compact LLM budget = zbytek deadline místo 25 s.
+- **Diagnostika:** chybová odpověď nese `detail` a degraded `reason`/provider
+  chyby; selhané pokusy na JSONL sidecaru vedle `analytics.db`; per-game locky;
+  `env_extra` i pro default compact GET. Bridge/extension 0.8.1; **990 passed /
+  18 deselected**; ruff/mypy/docs budget/bridge-version PASS.

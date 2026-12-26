@@ -1032,10 +1032,11 @@ def test_narrative_endpoint_generates_when_only_deterministic(bridge, monkeypatc
     with open(os.path.join(str(bridge["dir"]), name), "w", encoding="utf-8") as fh:
         json.dump(doc, fh)
 
-    monkeypatch.setattr(
-        bridge_module,
-        "generate_narrative",
-        lambda reports_dir, db_path, game_id, color, **kwargs: {
+    seen: dict = {}
+
+    def fake_generate(reports_dir, db_path, game_id, color, **kwargs):
+        seen.update(kwargs)
+        return {
             "game_id": game_id,
             "color": color,
             "report": "## Co se stalo\nVygenerovaný narativ.",
@@ -1044,14 +1045,20 @@ def test_narrative_endpoint_generates_when_only_deterministic(bridge, monkeypatc
             "status": "ok",
             "source": "generated",
             "cache_hit": False,
-        },
-    )
+        }
+
+    monkeypatch.setattr(bridge_module, "generate_narrative", fake_generate)
     status, body, _ = call(
         bridge["base"], "/games/abcd1234/narrative?color=black&generate=1", token=TOKEN
     )
     assert status == 200
     assert body["provider"] == "Pollinations"
     assert body["source"] == "generated"
+    # Default-profile GET generation must still pass UI keys and the resolved
+    # selection to the subprocess (previously only non-default did).
+    assert "env_extra" in seen
+    assert seen["draft_selection"]["profile"] == "default"
+    assert seen["narrative_depth"] == "compact"
 
 
 def test_narrative_refresh_forces_generation_and_skips_stale_report(bridge, monkeypatch):
@@ -1064,7 +1071,7 @@ def test_narrative_refresh_forces_generation_and_skips_stale_report(bridge, monk
 
     calls: list[dict] = []
 
-    def fake_generate(reports_dir, db_path, game_id, color, *, force=False, depth=None):
+    def fake_generate(reports_dir, db_path, game_id, color, *, force=False, depth=None, **kwargs):
         calls.append({"color": color, "force": force, "depth": depth})
         return {
             "game_id": game_id,
@@ -1124,7 +1131,7 @@ def test_narrative_fallback_respects_color_and_depth(bridge, monkeypatch):
 
     seen: list[dict] = []
 
-    def fake_generate(reports_dir, db_path, game_id, color, *, force=False, depth=None):
+    def fake_generate(reports_dir, db_path, game_id, color, *, force=False, depth=None, **kwargs):
         seen.append({"color": color, "depth": depth})
         return {
             "game_id": game_id,
@@ -1211,7 +1218,6 @@ def test_depth_validation_and_job(bridge):
 
 def _cache_identity(directory, game_id, color="white", depth=14):
     identity = bridge_module._expected_narrative_identity(directory, game_id, color, depth)
-    identity["engine_policy"] = "d14n150k_h64_live"
     identity.setdefault("input_facts_hash", "b" * 16)
     return identity
 
@@ -1230,7 +1236,7 @@ def test_narrative_endpoint_rejects_stale_db_cache_and_regenerates(bridge, monke
     )
     calls: list[dict] = []
 
-    def fake_generate(reports_dir, db_path, game_id, color, *, force=False, depth=None):
+    def fake_generate(reports_dir, db_path, game_id, color, *, force=False, depth=None, **kwargs):
         calls.append({"color": color, "force": force, "depth": depth})
         return {
             "game_id": game_id,
@@ -1311,7 +1317,7 @@ def test_narrative_fact_pack_variant_change_invalidates_cache(bridge, monkeypatc
     monkeypatch.setenv("NARRATIVE_FACT_VARIANT", "rich")
     calls: list[str] = []
 
-    def fake_generate(reports_dir, db_path, game_id, color, *, force=False, depth=None):
+    def fake_generate(reports_dir, db_path, game_id, color, *, force=False, depth=None, **kwargs):
         calls.append(color)
         return {
             "game_id": game_id,
@@ -1350,7 +1356,7 @@ def test_narrative_report_fallback_rejects_unversioned_stale_report(bridge, monk
 
     calls: list[str] = []
 
-    def fake_generate(reports_dir, db_path, game_id, color, *, force=False, depth=None):
+    def fake_generate(reports_dir, db_path, game_id, color, *, force=False, depth=None, **kwargs):
         calls.append(color)
         return {
             "game_id": game_id,
@@ -1424,7 +1430,7 @@ def test_generate_narrative_persists_identity_and_reuses_current_cache(tmp_path,
     first = bridge_module.generate_narrative(reports, db, "abcd1234", "white", depth=14)
     assert first["source"] == "generated"
     assert first["analysis_run_id"] == "134de57d58c889ad"
-    assert first["engine_policy"] == "d14n150k_h128_live"
+    assert first["engine_policy"] == "d14n150k"
     assert first["depth"] == 14
     assert first["fact_pack_variant"] == contract["fact_pack_variant"]
     assert first["prompt_version"] == contract["prompt_version"]
@@ -1476,6 +1482,192 @@ def test_deep_cache_profile_key_includes_history_switch():
     assert bridge_module._body_bool("false") is False
     assert bridge_module._body_bool("1") is True
     assert bridge_module._body_bool(None) is True
+
+
+def _write_identity_report(directory, game_id="abcd1234", color="white", depth=14, facts="c" * 16):
+    doc = {
+        "detailed": {
+            "color": color,
+            "depth": depth,
+            "engine": {"depth": depth},
+            "analysis": {
+                "run_id": "134de57d58c889ad",
+                "eval_provenance": {"eval_source": {"stockfish_d14_n150000_h128_live": 2}},
+            },
+            "llm": {
+                "status": "degraded",
+                "provider": "deterministic",
+                "narrative_vector": {"hash": facts},
+            },
+        }
+    }
+    name = f"single_game_{game_id}_20261226_150000.json"
+    with open(os.path.join(str(directory), name), "w", encoding="utf-8") as fh:
+        json.dump(doc, fh)
+
+
+def _coach_doc(
+    *,
+    facts="c" * 16,
+    narrative_depth="compact",
+    profile=None,
+    eval_key="stockfish_d14_n150000_hash_unknown_cache_run_134de57d58c889ad",
+):
+    contract = narrative_contract_identity()
+    identity = {**contract, "input_facts_hash": facts, "narrative_depth": narrative_depth}
+    if profile:
+        identity["narrative_profile"] = profile
+    return {
+        "schema_version": "1.2",
+        "game_id": "abcd1234",
+        "color": "white",
+        "depth": 14,
+        "engine": {"depth": 14},
+        "analysis": {
+            "run_id": "134de57d58c889ad",
+            "eval_provenance": {"eval_source": {eval_key: 3}},
+        },
+        "llm": {
+            "status": "ok",
+            "provider": "OpenCode Go",
+            "format_valid": True,
+            "format_violations": [],
+            "attempts": [{"provider": "OpenCode Go", "model": "deepseek-v4.1-flash"}],
+            "narrative_identity": identity,
+            "narrative_vector": {"hash": facts, "version": "0.4"},
+        },
+        "report": "## Hlavní diagnóza\nText.",
+    }
+
+
+class _FakeProc:
+    returncode = 0
+    stderr = ""
+
+
+def _install_doc_run(monkeypatch, doc, calls):
+    def fake_run(cmd, **kwargs):
+        calls.append((cmd, kwargs))
+        out_path = cmd[cmd.index("--out") + 1]
+        with open(out_path, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh)
+        return _FakeProc()
+
+    monkeypatch.setattr(bridge_module.subprocess, "run", fake_run)
+
+
+def test_compact_identity_roundtrips_with_cache_loaded_engine_label(tmp_path, monkeypatch):
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    db = str(tmp_path / "analytics.db")
+    _write_identity_report(reports)
+    calls: list = []
+    _install_doc_run(monkeypatch, _coach_doc(), calls)
+    first = bridge_module.generate_narrative(str(reports), db, "abcd1234", "white", depth=14)
+    assert first["engine_policy"] == "d14n150k"
+    expected = bridge_module._expected_narrative_identity(str(reports), "abcd1234", "white", 14)
+    assert bridge_module.narrative_identity_matches(first, expected)
+    second = bridge_module.generate_narrative(str(reports), db, "abcd1234", "white", depth=14)
+    assert second["source"] == "cache" and second["cache_hit"] is True
+    assert len(calls) == 1
+    cmd, kwargs = calls[0]
+    assert cmd[cmd.index("--mode") + 1] == "fast"
+    assert kwargs["timeout"] == bridge_module.NARRATIVE_TIMEOUT_S == 95.0
+
+
+def test_deep_identity_roundtrips_with_history_profile_and_cached_label(tmp_path, monkeypatch):
+    from lichess_analyzer_mcp.services.narrative_pipeline import (
+        narrative_identity_signature,
+        narrative_profile_cache_key,
+    )
+
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    db = str(tmp_path / "analytics.db")
+    _write_identity_report(reports)
+    draft = {
+        "profile": "deepseek",
+        "provider": "OpenCode Go",
+        "model": "deepseek-v4.1-flash",
+    }
+    editor = {"profile": "big_pickle", "provider": "OpenCode Zen", "model": "big-pickle"}
+    profile = narrative_profile_cache_key(
+        "deep", narrative_identity_signature("deep", draft, editor), True
+    )
+    calls: list = []
+    doc = _coach_doc(facts="d" * 16, narrative_depth="deep", profile=profile)
+    _install_doc_run(monkeypatch, doc, calls)
+    first = bridge_module.generate_narrative(
+        str(reports),
+        db,
+        "abcd1234",
+        "white",
+        depth=14,
+        narrative_depth="deep",
+        draft_selection=draft,
+        editor_selection=editor,
+        include_history=True,
+    )
+    assert first["narrative_profile"] == profile and profile.endswith("|hist=1")
+    expected = bridge_module._expected_narrative_identity(
+        str(reports),
+        "abcd1234",
+        "white",
+        14,
+        narrative_depth="deep",
+        narrative_profile=profile,
+    )
+    assert "input_facts_hash" not in expected
+    assert bridge_module.narrative_identity_matches(first, expected)
+    second = bridge_module.generate_narrative(
+        str(reports),
+        db,
+        "abcd1234",
+        "white",
+        depth=14,
+        narrative_depth="deep",
+        draft_selection=draft,
+        editor_selection=editor,
+        include_history=True,
+    )
+    assert second["source"] == "cache" and second["cache_hit"] is True
+    assert len(calls) == 1
+    cmd, kwargs = calls[0]
+    assert cmd[cmd.index("--mode") + 1] == "deep"
+    assert kwargs["timeout"] == bridge_module.NARRATIVE_DEEP_TIMEOUT_S == 150.0
+
+
+def test_generate_narrative_degraded_error_keeps_reason(tmp_path, monkeypatch):
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    doc = {
+        "game_id": "abcd1234",
+        "color": "white",
+        "depth": 14,
+        "llm": {
+            "status": "degraded",
+            "provider": "deterministic",
+            "reason": "all_providers_failed",
+            "attempts": [{"provider": "OpenCode Go", "error": "read timeout"}],
+        },
+        "report": "# deterministic",
+    }
+    _install_doc_run(monkeypatch, doc, [])
+    with pytest.raises(RuntimeError, match="all_providers_failed") as excinfo:
+        bridge_module.generate_narrative(
+            str(reports), str(tmp_path / "analytics.db"), "abcd1234", "white", depth=14
+        )
+    assert "OpenCode Go: read timeout" in str(excinfo.value)
+
+
+def test_narrative_failure_log_is_jsonl_sidecar(tmp_path):
+    analytics = str(tmp_path / "analytics.db")
+    bridge_module._log_narrative_failure(analytics, "abcd1234", "white", 14, "deep", "boom")
+    path = tmp_path / "narrative_failures.jsonl"
+    entry = json.loads(path.read_text(encoding="utf-8").strip())
+    assert entry["game_id"] == "abcd1234"
+    assert entry["narrative_depth"] == "deep"
+    assert entry["error"] == "boom"
 
 
 def test_llm_config_redacts_key_and_stores_selection(bridge, monkeypatch):

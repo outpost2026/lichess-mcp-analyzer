@@ -65,6 +65,7 @@ from lichess_analyzer_mcp.services.narrative_pipeline import (
     NARRATIVE_DEEP_EDITOR_SYSTEM_PROMPT,
     NARRATIVE_EDITOR_SYSTEM_PROMPT,
     narrative_identity_signature,
+    narrative_profile_cache_key,
     normalize_narrative_depth,
     resolve_narrative_selection,
     run_narrative_pipeline,
@@ -1175,8 +1176,10 @@ async def build_response(
         **narrative_identity,
         "input_facts_hash": input_facts_hash,
         "narrative_depth": narrative_depth,
-        "narrative_profile": narrative_identity_signature(
-            narrative_depth, draft_selection, editor_selection
+        "narrative_profile": narrative_profile_cache_key(
+            narrative_depth,
+            narrative_identity_signature(narrative_depth, draft_selection, editor_selection),
+            narrative_include_history,
         ),
     }
     prompt = _make_prompt(char_limit)
@@ -1204,17 +1207,14 @@ async def build_response(
     }
 
     elapsed = time.perf_counter() - call_started
-    llm_timeout = min(
-        float(budget_for_mode(mode)["llm_s"]),
-        max(0.5, deadline_s - elapsed - float(budget_for_mode(mode)["reserve_s"])),
+    # Both depths are narrative stages: compact can also need a retry after the
+    # deterministic gate, so it must not be capped at the old single-call 25 s.
+    # The whole game deadline bounds engine + LLM; the retry shares the rest.
+    llm_timeout = max(
+        2.0,
+        deadline_s - elapsed - float(budget_for_mode(mode)["reserve_s"]),
     )
     deep_budget = llm_timeout
-    if narrative_depth == "deep":
-        # Deep drafts + edits in two sequential calls; use the remaining game
-        # deadline instead of the single-call fast cap. The bridge's 28 s sync
-        # limit is a transport limit, so deep is an explicit CLI/async choice.
-        deep_budget = max(2.0, deadline_s - elapsed - float(budget_for_mode(mode)["reserve_s"]))
-        llm_timeout = deep_budget
     t_llm = time.perf_counter()
 
     def _run_narrative_llm(user_prompt: str, system_prompt: str, budget_s: float) -> dict:

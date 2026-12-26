@@ -230,6 +230,37 @@ def narrative_identity_signature(
     return f"{draft_key}>{editor_key}"
 
 
+def narrative_profile_cache_key(
+    depth: str,
+    profile_key: str,
+    include_history: bool = True,
+) -> str:
+    """Single source for the cache identity of a narrative profile.
+
+    Deep facts may include local history; the history switch is part of the
+    profile key on both sides (produced row and bridge expected identity).
+    GT-113/P104: two implementations of the same key were a permanent miss.
+    """
+    if normalize_narrative_depth(depth) == "deep":
+        return f"{profile_key}|hist={1 if include_history else 0}"
+    return str(profile_key)
+
+
+def narrative_engine_policy_key(depth: int, nodes_cap: int | None = None) -> str:
+    """Canonical engine-policy identity token, independent of provenance labels.
+
+    The report keeps display labels like `d14n150k_h128_live`, while a cached
+    re-analysis produces `d14n150k_hash_unknown_cache`; using that label as a
+    cache key made every narrative cache lookup miss (GT-114/P106).
+    """
+    from lichess_analyzer_mcp.config.depth import NODE_CAPS
+
+    resolved_depth = int(depth)
+    nodes = int(nodes_cap if nodes_cap is not None else (NODE_CAPS.get(resolved_depth) or 0))
+    nodes_label = f"{nodes // 1000}k" if nodes >= 1000 and nodes % 1000 == 0 else str(nodes)
+    return f"d{resolved_depth}n{nodes_label}"
+
+
 def narrative_profile_options() -> list[dict[str, Any]]:
     """Profiles for UI selection; reveals only provider/model availability."""
     from lichess_analyzer_mcp.services.llm_client import list_available_providers

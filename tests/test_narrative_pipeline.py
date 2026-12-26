@@ -7,12 +7,23 @@ import pytest
 from lichess_analyzer_mcp.services import coaching_base, llm_client
 from lichess_analyzer_mcp.services.narrative_pipeline import (
     NARRATIVE_EDITOR_SYSTEM_PROMPT,
+    narrative_engine_policy_key,
+    narrative_profile_cache_key,
     narrative_profile_options,
     normalize_narrative_depth,
     resolve_narrative_selection,
     run_narrative_pipeline,
 )
 from lichess_analyzer_mcp.services.narrative_vector import build_narrative_vector_v2
+
+
+def test_shared_cache_identity_helpers_are_single_source():
+    assert narrative_profile_cache_key("compact", "deepseek", False) == "deepseek"
+    assert narrative_profile_cache_key("deep", "a>b", True) == "a>b|hist=1"
+    assert narrative_profile_cache_key("deep", "a>b", False) == "a>b|hist=0"
+    # Display provenance labels change on cache hit; the identity token must not.
+    assert narrative_engine_policy_key(14) == "d14n150k"
+    assert narrative_engine_policy_key(18) == narrative_engine_policy_key(18)
 
 
 def test_profile_selection_is_allowlisted_and_canonical():

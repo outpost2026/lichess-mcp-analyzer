@@ -8,6 +8,16 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [EXT-NARRATIVE-FIX] - 2026-12-26
+
+D68 oprava narativní generace v extension (bridge/extension **0.8.1**); kontrakt prompt/validátor zůstává 2.6, vector 0.4, fact pack 3.1. GT analogie: GT-114/P106 (identita přes popisek), GT-113/P104 (dvě pravdy), GT-074/P58, GT-049/P34, GT-087/P13, GT-005/P5, GT-002/P2.
+
+- **Příčina „funguje jen někdy“ (root cause):** cache identita se nikdy neshodovala. `engine_policy` v DB byl vždy `d14n150k_hash_unknown_cache` (cache-loaded coach výstup), kdežto expected z reportu `d14n150k_h128_live`; deep navíc `narrative_profile` bez `|hist=1` a `input_facts_hash` z deep faktů vs reportového vektoru; pro depth ≥16 `analysis_run_id` počítal `mode=fast` proti reportu z `mode=deep`. Generování tedy mohlo uspět, ale po reloadu GET vrátil `not_generated` a další kliknutí platilo nové LLM volání.
+- **Fix identity (jeden zdroj):** `narrative_engine_policy_key` → kanonický token `d14n150k` (bez provenance labelu); `narrative_profile_cache_key` (`|hist=` pro deep) používají bridge i `coaching_single_game`; deep expected neporovnává `input_facts_hash` (deep facts/history v reportu nejsou); `analysis_run_id` bere run_id reportu a přijímá fast/deep policy.
+- **Compact async + budgety:** extension routuje **compact i deep** přes `/jobs` (žádný synchronní fetch s 28 s limitem); bridge subprocess timeouty 95 s (compact) / 150 s (deep), frontend poll 240 s; deep coach `--mode deep` (deadline 120 s), compact LLM budget = zbytek deadline místo 25 s (retry se vejde); editor cap 60 s zůstává. DB před opravou: od promptu 2.5/2.6 nula compact narací, jen 3 deep.
+- **Diagnostika:** `background.js api()` přenáší `detail`; degraded coach hlásí `reason` + provider errors; selhané pokusy (worker i GET) se zapisují do JSONL sidecaru `narrative_failures.jsonl` vedle `analytics.db`; README chyby v UI ukáže důvod; `_narrative_locks` je per-game místo globálního; GET compact dostává `env_extra` i pro default profil.
+- **Testy/gates:** `tests/test_bridge.py`, `test_narrative_pipeline.py`, `test_extension_background.py` rozšířeny (roundtrip identity compact/deep, timeouty, chybový detail, JSONL log); **990 passed / 18 deselected**; ruff/mypy/docs budget/bridge-version PASS.
+
 ## [NARRATIVE-PERF] - 2026-12-26
 
 D67 po analýze 3 D66 výstupů: opraven falešný claim audit `prev_move`, editor timeout/retry a prompt **2.6**; vector **0.4**, fact pack **3.1**, validátor **2.6**. Compact 3.0, UI ani bridge/extension 0.8.0 se nemění.

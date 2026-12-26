@@ -68,9 +68,12 @@ COACH = os.path.join(ROOT, "scripts", "coach_single.py")
 COACH_FULL = os.path.join(ROOT, "scripts", "coach.py")
 POSITION_SCRIPT = os.path.join(ROOT, "scripts", "analyze_position.py")
 
-VERSION = "0.8.0"
-NARRATIVE_TIMEOUT_S = 28.0  # MV3 fetch ceiling is 30 s
-NARRATIVE_DEEP_TIMEOUT_S = 120.0  # deep is run as an async /jobs task
+VERSION = "0.8.1"
+# Narrative generation always runs as an async /jobs task in the extension.
+# These are subprocess ceilings, above the coach budget (fast 75 s, deep 120 s)
+# plus interpreter/startup margin; the frontend job deadline is 180 s.
+NARRATIVE_TIMEOUT_S = 95.0
+NARRATIVE_DEEP_TIMEOUT_S = 150.0
 POSITION_TIMEOUT_S = 240.0  # single-position MultiPV deep-dive (d20-d24)
 POSITION_DEPTHS = (16, 18, 20, 22, 24)
 DEFAULT_NARRATIVE_DEPTH = "compact"
@@ -309,10 +312,10 @@ def _body_bool(value: Any, *, default: bool = True) -> bool:
 
 
 def _cache_profile_key(profile_key: str, narrative_depth: str, include_history: bool = True) -> str:
-    """Deep cache identity includes the history-context switch."""
-    if narrative_depth == "deep":
-        return f"{profile_key}|hist={1 if include_history else 0}"
-    return profile_key
+    """Deep cache identity includes the history-context switch (shared key)."""
+    from lichess_analyzer_mcp.services.narrative_pipeline import narrative_profile_cache_key
+
+    return narrative_profile_cache_key(narrative_depth, profile_key, include_history)
 
 
 def _doc_depth(doc: dict[str, Any]) -> int | None:
@@ -378,20 +381,64 @@ def _doc_analysis_run_id(doc: dict[str, Any], color: str = "") -> str:
     return str(((detailed.get("analysis") or {}).get("run_id") or "")).strip()
 
 
-def _expected_analysis_run_id(depth: int) -> str:
-    """Policy fingerprint for the `coach.py --mode fast --format detailed` run."""
+def _analysis_run_id_for_mode(depth: int, mode: str) -> str:
     from lichess_analyzer_mcp.config.depth import ENGINE_THREADS, NODE_CAPS
     from lichess_analyzer_mcp.models.analysis import DETECTOR_VERSION
     from lichess_analyzer_mcp.services.eval_provenance import run_id as policy_run_id
 
     return policy_run_id(
         depth=int(depth),
-        mode="fast",
+        mode=str(mode),
         nodes_cap=int(NODE_CAPS.get(int(depth)) or 0),
         threads=ENGINE_THREADS,
         detector_version=DETECTOR_VERSION,
         schema_version="1.2",
     )
+
+
+def _expected_analysis_run_id(depth: int) -> str:
+    """Policy fingerprint for the `coach.py --mode fast --format detailed` run."""
+    return _analysis_run_id_for_mode(depth, "fast")
+
+
+def _expected_analysis_run_ids(depth: int) -> tuple[str, ...]:
+    """Accepted analysis policy fingerprints for one depth (fast and deep modes)."""
+    return tuple(
+        dict.fromkeys(
+            (
+                _analysis_run_id_for_mode(depth, "fast"),
+                _analysis_run_id_for_mode(depth, "deep"),
+            )
+        )
+    )
+
+
+def _report_analysis_run_id(reports_dir: str, game_id: str, color: str, depth: int) -> str:
+    """Analysis run_id of the newest current report for this perspective/depth."""
+    if not os.path.isdir(reports_dir):
+        return ""
+    prefix = f"single_game_{game_id}_"
+    hits = [
+        os.path.join(reports_dir, name)
+        for name in os.listdir(reports_dir)
+        if name.startswith(prefix) and name.endswith(".json")
+    ]
+    accepted = _expected_analysis_run_ids(depth)
+    for path in sorted(hits, key=os.path.getmtime, reverse=True):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(doc, dict) or _doc_depth(doc) != depth:
+            continue
+        detailed, _found = _detailed_block(doc, color)
+        if not detailed:
+            continue
+        run_id = str(((detailed.get("analysis") or {}).get("run_id") or "")).strip()
+        if run_id in accepted:
+            return run_id
+    return ""
 
 
 def _narrative_contract() -> dict[str, str]:
@@ -460,7 +507,7 @@ def _report_input_facts_hash(reports_dir: str, game_id: str, color: str, depth: 
         if not detailed:
             continue
         run_id = str(((detailed.get("analysis") or {}).get("run_id") or "")).strip()
-        if run_id and run_id != _expected_analysis_run_id(depth):
+        if run_id and run_id not in _expected_analysis_run_ids(depth):
             continue
         digest = _llm_narrative_facts_hash(detailed.get("llm"))
         if digest:
@@ -489,7 +536,7 @@ def _report_engine_policy(reports_dir: str, game_id: str, color: str, depth: int
         if not detailed:
             continue
         run_id = str(((detailed.get("analysis") or {}).get("run_id") or "")).strip()
-        if run_id and run_id != _expected_analysis_run_id(depth):
+        if run_id and run_id not in _expected_analysis_run_ids(depth):
             # Report from an older analysis policy: its engine_policy must not
             # make the freshly generated narrative cache miss forever.
             continue
@@ -509,17 +556,23 @@ def _expected_narrative_identity(
     narrative_profile: str = DEFAULT_NARRATIVE_PROFILE,
 ) -> dict[str, Any]:
     """Identity a cached narrative must have to be served for this request."""
+    from lichess_analyzer_mcp.services.narrative_pipeline import narrative_engine_policy_key
+
     identity: dict[str, Any] = dict(_narrative_contract())
-    identity["analysis_run_id"] = _expected_analysis_run_id(depth)
+    identity["analysis_run_id"] = _report_analysis_run_id(
+        reports_dir, game_id, color, depth
+    ) or _expected_analysis_run_id(depth)
+    identity["engine_policy"] = narrative_engine_policy_key(depth)
     identity["depth"] = int(depth)
     identity["narrative_depth"] = str(narrative_depth)
     identity["narrative_profile"] = str(narrative_profile)
-    policy = _report_engine_policy(reports_dir, game_id, color, depth)
-    if policy:
-        identity["engine_policy"] = policy
-    facts_hash = _report_input_facts_hash(reports_dir, game_id, color, depth)
-    if facts_hash:
-        identity["input_facts_hash"] = facts_hash
+    if narrative_depth != "deep":
+        # Deep fact packs add derived PV/history facts that the stored compact
+        # report vector does not contain; deep identity relies on the stable
+        # contract + run_id + depth + history-aware profile instead.
+        facts_hash = _report_input_facts_hash(reports_dir, game_id, color, depth)
+        if facts_hash:
+            identity["input_facts_hash"] = facts_hash
     return identity
 
 
@@ -548,7 +601,9 @@ def _generated_narrative_identity(
     doc_depth = _doc_depth(doc)
     actual_depth = doc_depth if doc_depth is not None else (int(depth) if depth is not None else 14)
     run_id = _doc_analysis_run_id(doc, color) or _expected_analysis_run_id(actual_depth)
-    policy = _doc_engine_policy(doc, color) or f"d{actual_depth}"
+    from lichess_analyzer_mcp.services.narrative_pipeline import narrative_engine_policy_key
+
+    policy = narrative_engine_policy_key(actual_depth)
     identity.update(
         {
             "analysis_run_id": run_id,
@@ -580,7 +635,9 @@ def _report_narrative_identity(
     if doc_depth is None or (depth is not None and doc_depth != depth):
         return None
     run_id = _doc_analysis_run_id(doc, found or color)
-    policy = _doc_engine_policy(doc, found or color)
+    from lichess_analyzer_mcp.services.narrative_pipeline import narrative_engine_policy_key
+
+    policy = narrative_engine_policy_key(doc_depth)
     facts_hash = _llm_narrative_facts_hash(llm)
     if not run_id or not policy or not facts_hash:
         return None
@@ -696,6 +753,33 @@ def narrative_color(reports_dir: str, game_id: str, preferred: str = "") -> str:
     return "white"
 
 
+def _log_narrative_failure(
+    analytics_path: str,
+    game_id: str,
+    color: str,
+    depth: int | None,
+    narrative_depth: str,
+    error: Any,
+) -> None:
+    """Append failed narrative attempts to a JSONL sidecar for diagnostics (P5)."""
+    try:
+        target = os.path.join(
+            os.path.dirname(os.path.abspath(analytics_path)), "narrative_failures.jsonl"
+        )
+        entry = {
+            "ts": datetime.now(UTC).isoformat(),
+            "game_id": game_id,
+            "color": color,
+            "depth": depth,
+            "narrative_depth": narrative_depth,
+            "error": str(error)[:500],
+        }
+        with open(target, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
 def generate_narrative(
     reports_dir: str,
     db_path: str,
@@ -762,7 +846,7 @@ def generate_narrative(
             "--color",
             color,
             "--mode",
-            "fast",
+            "deep" if nd == "deep" else "fast",
             "--format",
             "detailed",
             "--out",
@@ -825,7 +909,16 @@ def generate_narrative(
     report = str(doc.get("report") or "").strip()
     provider = str(llm.get("provider") or "")
     if not report or provider in ("", "deterministic", "data_dump", "none"):
-        raise RuntimeError("no LLM narrative produced")
+        reason = str(llm.get("reason") or "unknown")
+        provider_errors: list[str] = []
+        for entry in llm.get("attempts") or []:
+            if isinstance(entry, dict) and entry.get("error"):
+                provider_errors.append(
+                    f"{entry.get('provider') or entry.get('model') or '?'}: {entry.get('error')}"
+                )
+        detail = "; ".join(dict.fromkeys(provider_errors))
+        suffix = f"; {detail[:240]}" if detail else ""
+        raise RuntimeError(f"no LLM narrative produced (reason={reason}{suffix})")
     if llm.get("format_valid") is False:
         violations = [str(v) for v in (llm.get("format_violations") or [])]
         soft_prefixes = ("too_long", "ungrounded_number:", "generic:")
@@ -1372,6 +1465,14 @@ def worker_loop(
                 result["elapsed_s"] = round(time.time() - started, 1)
                 store.set_state(job_id, "done", result=result)
             except Exception as exc:  # noqa: BLE001 - report, never crash the worker
+                _log_narrative_failure(
+                    analytics_path,
+                    game_id,
+                    str(request.get("color") or "white"),
+                    request.get("depth"),
+                    str(request.get("narrative_depth") or DEFAULT_NARRATIVE_DEPTH),
+                    exc,
+                )
                 store.set_state(
                     job_id,
                     "error",
@@ -1453,7 +1554,8 @@ class BridgeServer(ThreadingHTTPServer):
         self._timeline_run_lock = threading.Lock()
         self._timeline_cache: dict[tuple[str, int], tuple[float, dict[str, Any]]] = {}
         self._file_tickets: dict[str, tuple[str, float]] = {}
-        self._narrative_lock = threading.Lock()
+        self._narrative_locks: dict[tuple[str, str], threading.Lock] = {}
+        self._narrative_locks_guard = threading.Lock()
         self._worker = threading.Thread(
             target=worker_loop,
             args=(self.store, self.runner, self.reports_dir, self.analytics_path),
@@ -1467,6 +1569,16 @@ class BridgeServer(ThreadingHTTPServer):
 
     def _run_position_job(self, fen: str, depth: int, multipv: int) -> dict[str, Any]:
         return self.position_runner(fen, depth, multipv)
+
+    def narrative_lock(self, game_id: str, color: str) -> threading.Lock:
+        """Per-perspective lock: one game's narrative must not block other games."""
+        key = (str(game_id), str(color))
+        with self._narrative_locks_guard:
+            lock = self._narrative_locks.get(key)
+            if lock is None:
+                lock = threading.Lock()
+                self._narrative_locks[key] = lock
+            return lock
 
     # -- local LLM profile/key store (redacted from every response) ----------
 
@@ -2007,7 +2119,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             include_history = _query_bool(query, "include_history", default=True)
             profile_key = _cache_profile_key(selection["profile_key"], nd, include_history)
             non_default = nd != DEFAULT_NARRATIVE_DEPTH or profile_key != DEFAULT_NARRATIVE_PROFILE
-            with self.server._narrative_lock:
+            with self.server.narrative_lock(game_id, chosen):
                 narrative: dict[str, Any] | None = None
                 if not refresh:
                     cached = get_narrative(self.server.analytics_path, game_id, chosen)
@@ -2072,16 +2184,16 @@ class BridgeHandler(BaseHTTPRequestHandler):
                         )
                         return
                     try:
-                        gen_kwargs: dict[str, Any] = {"force": refresh, "depth": depth}
+                        gen_kwargs: dict[str, Any] = {
+                            "force": refresh,
+                            "depth": depth,
+                            "narrative_depth": nd,
+                            "draft_selection": draft_sel,
+                            "editor_selection": editor_sel,
+                            "env_extra": self.server.environment_overrides(),
+                        }
                         if nd == "deep":
                             gen_kwargs["include_history"] = include_history
-                        if non_default:
-                            gen_kwargs.update(
-                                narrative_depth=nd,
-                                draft_selection=draft_sel,
-                                editor_selection=editor_sel,
-                                env_extra=self.server.environment_overrides(),
-                            )
                         narrative = generate_narrative(
                             self.server.reports_dir,
                             self.server.analytics_path,
@@ -2090,6 +2202,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
                             **gen_kwargs,
                         )
                     except Exception as exc:  # noqa: BLE001 - report-only fallback
+                        _log_narrative_failure(
+                            self.server.analytics_path, game_id, chosen, depth, nd, exc
+                        )
                         if not refresh:
                             existing = find_narrative(
                                 self.server.reports_dir,

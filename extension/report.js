@@ -2368,10 +2368,13 @@ async function loadNarrative(id, mode = "cached") {
       return;
     }
     if (!response?.ok || !data?.report) {
+      const reason = response?.ok
+        ? "LLM provider nevrátil text rozboru"
+        : response?.error || "bez odpovědi";
       narrativeNote(
         box,
         "nv-empty",
-        "Rozbor teď není dostupný (LLM provider neodpověděl). Data a grafy níže zůstávají platné — zkus „Vygenerovat znovu“."
+        `Rozbor se nepodařilo vygenerovat: ${reason}. Data a grafy níže zůstávají platné — zkus „Vygenerovat znovu“.`
       );
       if (optedIn) {
         retry.textContent = "Vygenerovat znovu";

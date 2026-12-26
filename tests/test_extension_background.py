@@ -89,3 +89,14 @@ def test_all_message_handlers_receive_message_in_background():
     # Direct handlers that take the message object are defined with it in scope.
     for name in ("narrative", "narrativeJob", "positionDeepDive", "analyze", "status", "timeline"):
         assert f"function {name}(message" in BACKGROUND or f"function {name}({{" in BACKGROUND
+
+
+def test_narrative_generation_always_uses_jobs_and_surfaces_error_detail():
+    params, body = _function_body(BACKGROUND, "narrative")
+    assert "message" in params
+    assert "if (wantsGeneration) {" in body
+    assert 'wantsGeneration && narrativeDepth === "deep"' not in body
+    assert "return narrativeJob({ ...message, narrativeDepth });" in body
+    assert "data.detail" in BACKGROUND
+    assert "throw new Error(data.detail ? `${base}: ${data.detail}` : base);" in BACKGROUND
+    assert "Rozbor se nepodařilo vygenerovat: ${reason}" in REPORT
