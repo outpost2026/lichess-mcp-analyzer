@@ -143,7 +143,7 @@ def test_deep_facts_add_atomic_entries_gaps_and_render_are_grounded():
             assert fact["source"].startswith("deep_facts.") or fact["source"].startswith("derived:")
 
     pack = render_fact_pack_v2(vector)
-    assert "Hlubší deterministická fakta k vybraným tahům" in pack
+    assert "Hlubší ověřená fakta k vybraným tahům" in pack
     assert "materiálová bilance hráče: -3.0 pěšců" in pack
     assert "pěšcová struktura: izolovaný pěšec, volný pěšec" in pack
     assert "lepší varianta: 23. Qd2 23... Nf3" in pack
@@ -173,7 +173,7 @@ def test_repertoire_match_facts_and_renderer_context():
     assert facts["repertoire.key_squares_text"]["value"] == "f7, e5"
     pack = render_fact_pack_v2(vector)
     assert (
-        "Repertoár (teorie zahájení z gambit KB; kontext, ne omluva jiných chyb): Královský gambit"
+        "Repertoár (teorie zahájení z knihovny gambitů; kontext, ne omluva jiných chyb): Královský gambit"
         in pack
     )
     assert "gambitový tah na tahu 3 je kniha, ne chyba" in pack
@@ -228,10 +228,10 @@ def test_deep_history_facts_render_and_unavailable_history_is_a_gap():
     pack = render_fact_pack_v2(vector)
     assert "Historie hráče (jen pozorování z předchozích her):" in pack
     assert (
-        "vzorec takticky vypadající tah se skrytou chybou; v 12 předchozích hrách; nejčastěji ve fázi střední hra"
+        "vzorec takticky vypadající tah se skrytou chybou; počet předchozích her se vzorcem: 12; nejčastěji ve fázi střední hra"
         in pack
     )
-    assert "Hlubší deterministická fakta k vybraným tahům" in pack
+    assert "Hlubší ověřená fakta k vybraným tahům" in pack
 
     unavailable = _deep_facts_sample()
     unavailable["history"] = {"used": True, "available": False, "prior_games": 0, "patterns": []}
@@ -281,7 +281,7 @@ def test_rendered_pack_is_projection_of_the_vector():
     pack = render_fact_pack_v2(vector)
     assert pack == build_fact_pack_v2(META, MOVES)
     assert "23. Qxb7" in pack
-    assert "Výsledek pro hráče: PROHRA (bílý partii prohrál)." in pack
+    assert "Výsledek pro hráče: prohra (bílý partii prohrál)." in pack
     assert "správně bylo Qd2" in pack
     assert "Opakovaný motiv chyb" not in pack
     assert "motiv: nechráněná figura" not in pack
@@ -381,7 +381,7 @@ def test_capped_acpl_facts_render_with_mate_warning():
     assert facts["game.accuracy_capped"]["value"] == 95.0
     pack = render_fact_pack_v2(vector)
     assert "ACPL je zkreslená matovou odchylkou" in pack
-    assert "ACPL s capem ±1000: 33.6 (accuracy 95.0 %)." in pack
+    assert "ACPL po omezení matových skoků: 33.6 (accuracy 95.0 %)." in pack
 
 
 def test_prev_move_reaches_fact_pack_and_render():
@@ -610,7 +610,7 @@ def test_piece_read_and_missed_opportunity_keep_provenance():
     assert facts["missed.44.45.opponent_move_label"]["value"] == "22... Qe7"
     assert facts["missed.44.45.reply_move_label"]["value"] == "23. Qxb7"
     rendered = render_fact_pack_v2(vector)
-    assert "Hypotetická varianta z pozice před 23. Qxb7: Qxb7 z pole b7" in rendered
+    assert "Možná hrozba z pozice před 23. Qxb7: Qxb7 z pole b7" in rendered
     assert "(neodehraná hra)" in rendered
     assert "Motorová varianta" not in rendered
     assert "Soupeřovy chyby, které hráč nevyužil:" in rendered
@@ -674,7 +674,7 @@ def test_phase_profile_renders_capped_acpl_instead_of_mate_outlier():
     assert facts["phase_profile.endgame.acpl_capped"]["value"] == 114.0
     assert facts["phase_profile.endgame.acpl_capped"]["source"] == "analysis.phases_capped.endgame"
     pack = render_fact_pack_v2(vector)
-    assert "koncovka (ACPL 114.0 s capem ±1000, tahů 7, chyb 3)" in pack
+    assert "koncovka (ACPL 114.0 po omezení matových skoků, tahů 7, chyb 3)" in pack
     assert "1399.4" not in pack
     assert "materiál na horizontu" not in pack
 
@@ -739,7 +739,7 @@ def test_tactical_motif_facts_are_role_aware_and_rendered():
     facts = _by_id(vector)
     executed = facts["tactic.45.executed.hanging_piece.summary"]
     assert executed["value"] == (
-        "23. Qxb7 — motiv nechráněná figura: bílý jezdec na c3 napadá "
+        "Tvůj tah 23. Qxb7 vytvořil motiv nechráněná figura: bílý jezdec na c3 napadá "
         "černou dámu na d5 (hrozba braní, ne vynucený zisk)."
     )
     assert executed["source"] == (
@@ -748,18 +748,18 @@ def test_tactical_motif_facts_are_role_aware_and_rendered():
     assert facts["tactic.45.executed.hanging_piece.rule_id"]["value"] == "hanging_piece_v2"
     assert facts["tactic.45.executed.hanging_piece.kb_version"]["value"] == "1.1"
     assert facts["tactic.45.missed.hanging_piece.summary"]["value"] == (
-        "Správné pokračování Kb3 — motiv nechráněná figura: bílý král na b3 "
+        "Správný tah 23. Kb3 by vytvořil motiv nechráněná figura: bílý král na b3 "
         "napadá černého jezdce na b4 (hrozba braní, ne vynucený zisk)."
     )
     allowed = facts["tactic.45.allowed.fork.summary"]["value"]
     assert allowed == (
-        "V engine variantě po 23. Qxb7 — motiv vidlička: "
-        "černý jezdec na c2 útočí na krále na e1 a bílou věž na a1."
+        "Po tvém tahu 23. Qxb7 může soupeř (možné pokračování) vytvořit motiv vidlička: "
+        "černý jezdec na c2 útočí současně na krále na e1 a bílou věž na a1."
     )
     pack = render_fact_pack_v2(vector)
-    assert "Taktické motivy z deterministické kontroly tahů" in pack
-    assert "Správné pokračování Kb3" in pack
-    assert "V engine variantě po 23. Qxb7" in pack
+    assert "Taktické motivy ověřené z postavení" in pack
+    assert "Správný tah 23. Kb3" in pack
+    assert "Po tvém tahu 23. Qxb7 může soupeř" in pack
     assert "materiál na horizontu" not in pack
     assert "Opakovaný motiv chyb" not in pack
 
@@ -815,8 +815,8 @@ def test_tactical_witness_phrases_cover_all_tier_a_motifs():
         assert "soubor" not in phrase
     assert "krále na e8" in _tactical_witness_phrase("fork", witnesses["fork"])
     assert "před králem na e8" in _tactical_witness_phrase("pin", witnesses["pin"])
-    assert "přes černou věž na c3" in _tactical_witness_phrase("skewer", witnesses["skewer"])
-    assert "po tahu jezdec z pole c3 na pole e4" in _tactical_witness_phrase(
+    assert "napadá černou věž na c3" in _tactical_witness_phrase("skewer", witnesses["skewer"])
+    assert "po tahu jezdce z c3 na e4" in _tactical_witness_phrase(
         "discovered_attack", witnesses["discovered_attack"]
     )
 

@@ -806,3 +806,8 @@ ACPL (fCC endgame 7.2), epistemic disclaimer banned, `generic` jen bez anchoru,
 `soft_warning_only`, `output_diagnostics`, explicit provider mimo soft cache,
 deep 150 s/bridge 180 s/editor 90 s. Rerun 6/6 OK (valid, 0 epistemic,
 deep skip 3/3; Ø wall 43,1→36,2 s); MD/gold D69+D70.
+
+### D71: revize vrstvy LLM narace
+
+Ověřeno testy a D71 rerunem (6/6 OK, valid true, claim 0, deep skip 3/3, Ø wall 45,3 s).
+

@@ -8,6 +8,17 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [NARRATIVE-REVIEW] D71: outcome gate, motif roles, clean fact pack (prompt 3.2, fact pack 3.4, validator 2.9)
+
+- Fixed: inverted result in natural word order ("partii jsi prohrál") passed the gate; "vyhrál jsi věž" was read as a game result.
+- Fixed: fact pack carried tokens the validator rejects (Flagované, Hypotetická, uppercase result); typo "figurře"; tie shown as "most errors".
+- Fixed: motif lines now carry role and numbered move; fork lists only check/winning targets; defended target is not "nechráněná"; max 6 motif lines.
+- Fixed: editor output is rejected when it adds hard violations; retry compares (hard, total) and keeps the full limit unless too_long.
+- Added: Czech piece notation gate, violation hints for the editor, vector/claims in the contract source hash.
+- Cache: all v2 narrative cache rows are invalidated by the version bump.
+- Integration follow-up: empty `best_move_san` no longer produces „Správný tah správný tah“; editor is accepted only when its hard-violation set is a subset of the draft's (cannot swap one hard error for another); `pyproject.toml` pins `mcp>=1.0.0,<2`; D71 docs trimmed to keep docs budget PASS.
+- Live D71 verification (same 3 games × compact/deep, OpenCode Go / deepseek-v4.1-flash, deep 150 s, max_tokens 12000): **6/6 OK**, all `format_valid: true`, `claim_violations: []`, deep `editor_skipped: true` 3/3, Ø wall 45,3 s. First run exposed one fCC deep reasoning exhaustion (12 000 reasoning tokens, empty content, twice); prompt rule "nejvýše jeden tah a jedno číslo na větu" was too rigid and was relaxed to short clear sentences without needless repetition, after which fCC deep passed in 34,3 s. Outputs: `*_d71_20261226.md` in LLM-analytics, `data/narrative_gold_submissions_d71_20261226.json` + `data/gold_d71_20261226/`; D66/D69/D70 artifacts untouched.
+
 ## [STORYTELLING-PATCH] - 2026-12-26
 
 D70 handoff patch po D69 evaluaci (navazuje na live fix commit `9ab9cf6`): prompt **3.1**, fact pack **3.3**, validátor **2.8**, blueprint 1.1, vector 0.4; bridge/extension 0.8.1. Bez změny deterministických dat, engine, compact 3.0, UI kontraktu.

@@ -14,6 +14,7 @@ from typing import Any, Mapping
 
 from lichess_analyzer_mcp.services.narrative_v2 import (
     MOVE_RE,
+    RANK_ORDINAL_RE,
     _OUTCOME_DRAW_RE,
     _OUTCOME_LOSS_RE,
     _OUTCOME_WIN_RE,
@@ -43,6 +44,8 @@ _SQUARE_RE = re.compile(
     re.IGNORECASE,
 )
 _PHASE_UNIVERSAL_RE = re.compile(r"všech\w*\s+chyb", re.IGNORECASE)
+# Only "most errors" is checkable; "nejvíc tě bolel tah" is not a count claim.
+_MOST_ERRORS_RE = re.compile(r"nejvíce?\s+(?:\w+\s+){0,2}chyb|chyb\w*\s+(?:\w+\s+){0,2}nejvíce?")
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
 
 
@@ -338,7 +341,7 @@ def audit_narrative_claims(text: str, vector: Mapping[str, Any]) -> dict[str, An
                         phase_evidence,
                         f"phase counts {counts} do not sum to {total}",
                     )
-        elif "nejvíc" in lowered or "nejvíce" in lowered:
+        elif _MOST_ERRORS_RE.search(lowered):
             if not isinstance(most_common_fact, Mapping):
                 add(
                     "phase_distribution",
@@ -408,6 +411,7 @@ def audit_narrative_claims(text: str, vector: Mapping[str, Any]) -> dict[str, An
     masked = _BEST_MOVE_RE.sub(lambda match: " " * len(match.group(0)), masked)
     masked = _POLICY_DURATION_RE.sub(lambda match: " " * len(match.group(0)), masked)
     masked = _SQUARE_RE.sub(lambda match: " " * len(match.group(0)), masked)
+    masked = RANK_ORDINAL_RE.sub(lambda match: " " * len(match.group(0)), masked)
     for match in _RANK_RE.finditer(masked):
         raw = match.group(0)
         normalized = raw.replace(",", ".")

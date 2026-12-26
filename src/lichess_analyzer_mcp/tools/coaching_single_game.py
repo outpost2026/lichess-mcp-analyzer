@@ -58,6 +58,8 @@ from lichess_analyzer_mcp.services.narrative_v2 import (
     narrative_v2_enabled,
     validate_outcome_claim,
     validate_specificity,
+    hard_violations,
+    violation_hints,
 )
 from lichess_analyzer_mcp.services.narrative_pipeline import (
     DEEP_EDITOR_CHAR_MARGIN,
@@ -641,9 +643,6 @@ def _deep_history_facts(
     return build_history_facts(patterns, history)
 
 
-_SOFT_VIOLATION_PREFIXES = ("too_long", "ungrounded_number:", "generic:")
-
-
 def _has_hard_violations(violations: list[str]) -> bool:
     """Structural/factual errors block publishing; minor style ones do not.
 
@@ -652,69 +651,17 @@ def _has_hard_violations(violations: list[str]) -> bool:
     over the soft length, a generic phrase) therefore must not turn an
     otherwise grounded narrative into a hard failure.
     """
-    return any(not v.startswith(_SOFT_VIOLATION_PREFIXES) for v in violations)
+    return bool(hard_violations(violations))
+
+
+def _violation_score(violations: list[str]) -> tuple[int, int]:
+    """(hard, total) on deduplicated tokens; lower is better."""
+    return len(hard_violations(violations)), len(set(violations))
 
 
 def _contract_retry_note(violations: list[str], char_limit: int | None = None) -> str:
     """Actionable Czech retry note instead of a generic 'make it shorter'."""
-    hints: list[str] = []
-    for violation in violations:
-        token = violation.split(":", 1)[1] if ":" in violation else ""
-        if violation.startswith("missing:"):
-            hint = f"přidej sekci {token}"
-        elif violation.startswith("forbidden:"):
-            hint = f"odstraň zakázaný token '{token}'"
-        elif violation.startswith("ungrounded_move:"):
-            hint = f"odstraň nepodložený tah {token}"
-        elif violation.startswith("ungrounded_number:"):
-            hint = f"odstraň nepodložené číslo {token}"
-        elif violation.startswith("generic:"):
-            hint = f"nahraď frázi '{token}' konkrétní radou"
-        elif violation.startswith("outcome_mismatch:"):
-            if token == "expected_win":
-                hint = "oprav výsledek: hráč partii VYHRÁL (nepiš, že prohrál)"
-            elif token == "expected_loss":
-                hint = "oprav výsledek: hráč partii PROHRÁL (nepiš, že vyhrál)"
-            else:
-                hint = "oprav výsledek: partie skončila remízou"
-        elif violation.startswith("too_long"):
-            actual = f" z {token}" if token else ""
-            target = f" na max {char_limit}" if char_limit else ""
-            hint = f"zkrať text{actual}{target} znaků"
-        elif violation == "truncated":
-            hint = "ukonči poslední větu tečkou"
-        elif violation == "too_few_move_refs":
-            hint = "cituj alespoň 2–3 tahy přesně podle faktů"
-        elif violation == "no_if_then_habit":
-            hint = "napiš návyk ve tvaru 'Když ..., tak ...'"
-        elif violation == "empty":
-            hint = "napiš celý rozbor"
-        elif violation.startswith("claim_number:"):
-            hint = f"odstraň nepodložené číslo {token} (není ve faktech)"
-        elif violation.startswith("claim_move:"):
-            hint = f"odstraň nepodložený tah {token} (není ve faktech)"
-        elif violation.startswith("claim_best_move:"):
-            hint = f"oprav tvrzení o nejlepším tahu {token} (není ve faktech)"
-        elif violation.startswith("claim_outcome:"):
-            hint = "oprav výsledkové tvrzení podle faktů"
-        elif violation.startswith("claim_phase:"):
-            hint = "oprav tvrzení o rozdělení chyb do fází podle faktů"
-        elif violation.startswith("boilerplate:"):
-            hint = f"odstraň technickou nebo metodickou frázi ({token})"
-        elif violation.startswith("jargon:"):
-            hint = (
-                f"odstraň nevhodný technický výraz ({token}) a použij přirozenou šachovou češtinu"
-            )
-        elif violation.startswith("self_logging:"):
-            hint = f"odstraň administrativní pokyn ({token})"
-        elif violation == "habit_too_specific":
-            hint = (
-                "návyk napiš obecně bez konkrétních polí a tahů; konkrétní tahy dej jen do cvičení"
-            )
-        else:
-            hint = violation
-        if hint not in hints:
-            hints.append(hint)
+    hints = violation_hints(violations, char_limit)
     return (
         "Předchozí odpověď porušila kontrakt: "
         + "; ".join(hints[:4])
@@ -1339,9 +1286,13 @@ async def build_response(
         # otherwise the total exceeds the 28 s bridge timeout (MV3 fetch).
         retry_budget = llm_timeout - (time.perf_counter() - t_llm)
         if retry_budget >= 2.0:
+            # Shrink only after an overrun: a fixed 65 % limit contradicted the
+            # deep target length and the limit quoted in the retry note.
+            too_long = any(v.startswith("too_long") for v in combined_violations)
+            retry_limit = int(char_limit * 0.85) if too_long else char_limit
             retry_prompt = _make_prompt(
-                max(600, int(char_limit * 0.65)),
-                _contract_retry_note(combined_violations, char_limit),
+                retry_limit,
+                _contract_retry_note(combined_violations, retry_limit),
             )
             retry_result = _run_narrative_llm(
                 retry_prompt,
@@ -1360,7 +1311,9 @@ async def build_response(
                     retry_claim_violations = [
                         str(v) for v in (retry_claim_audit.get("violations") or [])
                     ]
-                if len(retry_violations) + len(retry_claim_violations) < len(combined_violations):
+                if _violation_score(retry_violations + retry_claim_violations) < _violation_score(
+                    combined_violations
+                ):
                     report = retry_report
                     report_source = retry_source
                     format_violations = retry_violations

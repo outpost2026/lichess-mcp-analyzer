@@ -100,6 +100,8 @@ aby obstál před hráčem i před kontrolou vůči faktům:
    na data, která hráč během hry nemá. Žádné počítání po hře, sledovací tabulky
    ani administrativní zápisky.
 6. Vrať pouze finální text rozboru, žádný komentář, vysvětlení ani markdown blok.
+Motivy: zachovej, komu patří (tvůj tah / správný tah / možnost soupeře po tvém
+tahu), a nikdy z hrozby nedělej zisk materiálu. Tahy piš v notaci z faktů.
 """
 
 EDITOR_MAX_TIMEOUT_S = 90.0
@@ -142,6 +144,8 @@ faktům:
    která hráč během hry nemá. Žádné administrativní zápisky, počítání po hře,
    sledovací tabulky ani úkoly k zapisování či počítání po hře.
 8. Vrať pouze finální text rozboru, žádný komentář, vysvětlení ani markdown blok.
+Motivy: zachovej, komu patří (tvůj tah / správný tah / možnost soupeře po tvém
+tahu), a nikdy z hrozby nedělej zisk materiálu. Tahy piš v notaci z faktů.
 """
 
 
@@ -293,13 +297,19 @@ def build_editor_prompt(
     char_limit: int = 1600,
     *,
     margin: int = 120,
+    problems: list[str] | None = None,
 ) -> str:
+    from lichess_analyzer_mcp.services.narrative_v2 import violation_hints
+
     soft_limit = max(400, int(char_limit) - int(margin))
+    hints = violation_hints(problems or [], soft_limit)[:6]
+    found = "OPRAV PŘEDEVŠÍM: " + "; ".join(hints) + ".\n\n" if hints else ""
     return (
         "OVĚŘENÁ FAKTA:\n"
         f"{fact_pack}\n\n"
         "NÁVRH ROZBORU (uprav podle systémových pravidel):\n"
         f"{draft}\n\n"
+        f"{found}"
         f"LIMIT: nejvýše {soft_limit} znaků. Vrať pouze finální text rozboru."
     )
 
@@ -362,6 +372,33 @@ def _claim_audit_entry(
         "summary": dict(audit.get("summary") or {}),
         "violations": claim_violations(audit),
     }
+
+
+def _deep_gate_problems(
+    text: str, fact_pack: str, char_limit: int, vector: Mapping[str, Any], provider: str
+) -> list[str]:
+    """Claim audit + format + specificity problems of one deep-stage text."""
+    from lichess_analyzer_mcp.services.narrative_v2 import DEEP_HEADINGS, validate_specificity
+    from lichess_analyzer_mcp.services.narrative_validator import validate_narrative_format
+
+    audit = _claim_audit_entry(text, provider, vector)
+    problems = list(audit["violations"]) if audit else []
+    problems.extend(validate_narrative_format(text, int(char_limit), headings=DEEP_HEADINGS))
+    problems.extend(
+        validate_specificity(
+            text,
+            fact_pack,
+            headings=DEEP_HEADINGS,
+            habit_heading="## Plán na další hry",
+            min_move_refs=3,
+        )
+    )
+    return list(dict.fromkeys(problems))
+
+
+def _editor_can_replace(edited_hard: list[str], draft_hard: list[str]) -> bool:
+    """Editor must not trade a hard violation for a different one."""
+    return set(edited_hard) <= set(draft_hard)
 
 
 def run_narrative_pipeline(
@@ -444,42 +481,17 @@ def run_narrative_pipeline(
         and float(timeout_s if timeout_s is not None else 60.0) > (time.monotonic() - started + 1.0)
     ):
         skip_clean_draft = False
-        if isinstance(vector, Mapping) and isinstance(claim_audit, dict):
-            from lichess_analyzer_mcp.services.narrative_v2 import (
-                DEEP_HEADINGS,
-                narrative_quality_violations,
-                validate_specificity,
-            )
-            from lichess_analyzer_mcp.services.narrative_validator import (
-                validate_narrative_format,
-            )
+        draft_problems: list[str] = []
+        gated = isinstance(vector, Mapping) and isinstance(claim_audit, dict)
+        if isinstance(vector, Mapping) and gated:
+            from lichess_analyzer_mcp.services.narrative_v2 import hard_violations
 
-            draft_text = str(draft or "")
-            draft_problems = list(claim_audit.get("violations") or [])
-            draft_problems.extend(narrative_quality_violations(draft_text))
-            draft_problems.extend(
-                validate_narrative_format(draft_text, int(char_limit), headings=DEEP_HEADINGS)
+            draft_problems = _deep_gate_problems(
+                str(draft or ""), fact_pack, char_limit, vector, draft_provider
             )
-            draft_problems.extend(
-                validate_specificity(
-                    draft_text,
-                    fact_pack,
-                    headings=DEEP_HEADINGS,
-                    habit_heading="## Plán na další hry",
-                    min_move_refs=3,
-                )
-            )
-            # Only hard factual/contract problems justify a second LLM pass;
-            # soft style deviations (length margin, derived number, generic
-            # phrase) are accepted by the final contract anyway and used to
-            # trigger the expensive editor needlessly.
-            soft_prefixes = ("too_long", "ungrounded_number:", "generic:")
-            hard_problems = [
-                problem for problem in draft_problems if not str(problem).startswith(soft_prefixes)
-            ]
-            editor_gate_violations = list(dict.fromkeys(hard_problems))
-            if not hard_problems:
-                skip_clean_draft = True
+            # Only hard factual/contract problems justify a second LLM pass.
+            editor_gate_violations = hard_violations(draft_problems)
+            skip_clean_draft = not editor_gate_violations
         if skip_clean_draft:
             editor_skipped = True
             editor_skip_reason = "soft_warning_only" if draft_problems else "clean_draft"
@@ -488,7 +500,11 @@ def run_narrative_pipeline(
                 "draft_gate_failed" if isinstance(vector, Mapping) else "no_vector_gate"
             )
             editor_prompt = build_editor_prompt(
-                fact_pack, str(draft), char_limit, margin=editor_char_margin
+                fact_pack,
+                str(draft),
+                char_limit,
+                margin=editor_char_margin,
+                problems=editor_gate_violations,
             )
             editor_timeout = _remaining_timeout(started, timeout_s, 1)
             if editor_timeout is not None:
@@ -509,7 +525,19 @@ def run_narrative_pipeline(
                     "cost_usd": _log_cost_usd(editor_log),
                 }
             )
-            if _usable(edited, editor_provider):
+            accepted = _usable(edited, editor_provider)
+            if accepted and isinstance(vector, Mapping) and gated:
+                from lichess_analyzer_mcp.services.narrative_v2 import hard_violations
+
+                edited_hard = hard_violations(
+                    _deep_gate_problems(str(edited), fact_pack, char_limit, vector, editor_provider)
+                )
+                # An editor that truncates, breaks the contract or trades one
+                # hard violation for a different one must not win. The set must
+                # be a subset of the draft's hard violations.
+                accepted = _editor_can_replace(edited_hard, editor_gate_violations)
+                stages[-1]["accepted"] = accepted
+            if accepted:
                 report = edited
                 provider = editor_provider
                 exhausted = bool(editor_exhausted) and not _usable(edited, editor_provider)

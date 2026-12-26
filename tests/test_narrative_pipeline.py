@@ -173,7 +173,7 @@ def test_deep_pipeline_audits_draft_and_final_against_vector():
     result = run_narrative_pipeline(
         "prompt",
         "system",
-        "FACTS",
+        "FACTS\n23. Qxb7\n23. Qd2",
         1600,
         depth="deep",
         call_stage=_fake_stage(

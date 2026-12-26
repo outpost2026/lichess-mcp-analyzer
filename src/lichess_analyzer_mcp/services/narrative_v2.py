@@ -40,9 +40,9 @@ NARRATIVE_DEEP_VERSION = "1.1"
 # that forget the manual bump, so an old DB cache row can never masquerade as
 # current output. These constants cover the v2 contract used in production.
 NARRATIVE_CONTRACT_VERSION = "v2"
-NARRATIVE_PROMPT_VERSION = "3.1"
-NARRATIVE_FACT_PACK_VERSION = "3.3"
-NARRATIVE_VALIDATOR_VERSION = "2.8"
+NARRATIVE_PROMPT_VERSION = "3.2"
+NARRATIVE_FACT_PACK_VERSION = "3.4"
+NARRATIVE_VALIDATOR_VERSION = "2.9"
 _RICH_VARIANTS = frozenset({"rich", "pv", "rich_pv"})
 
 PHASE_CS = {"opening": "zahájení", "middlegame": "střední hra", "endgame": "koncovka"}
@@ -53,7 +53,7 @@ MOTIF_CS = {
     "pin": "svázání",
     "skewer": "napadení skrz figuru",
     "hanging_piece": "nechráněná figura",
-    "back_rank": "slabá první řada",
+    "back_rank": "slabá základní řada",
     "discovered_attack": "odkrytý útok",
     "check": "šach",
     "capture": "braní",
@@ -261,14 +261,17 @@ vedle sebe grafy; tvůj text musí přidat to, co graf neřekne: PROČ se to sta
 co to znamená a CO udělat příště jinak. Mluv přímo k hráči a tykej mu (např.
 „zahrál jsi“, „mohl jsi“), nikdy nevykej.
 
-Styl vyprávění: vyprávěj partii jako krátký příběh o jedné příčině a jejím
-následku. Drž kauzální oblouk stav → protože/tudíž následek → ale komplikace
-nebo zlom → tudíž výsledek. Vyhýbej se chronologickému výčtu tahů spojovanému
-jen přes „a potom“; začni pointou, která čtenáře vtáhne, ale každou větu dolož
-fakty. Stylový vzor (jen ilustrace kauzálního toku, ne fakta; nikdy z něj
-neopisuj konkrétní tahy ani čísla): místo „Zahrál jsi A, potom B a potom C“
-piš „A vypadalo aktivně, ale otevřelo soupeři protiútok; protože B přišlo
-pozdě, jediná obrana byla C.“
+Styl vyprávění: jedna příčina a její následek. Drž kauzální oblouk: stav → protože
+následek → zlom → tudíž výsledek. Spojky „protože“, „a tak“, „jenže“ použij jen
+tam, kde fakta příčinu dokládají; jinak řekni, co se stalo potom. Nevypisuj tahy
+řetězem „a potom“. Piš přirozenou češtinou: kratší věty, činný rod, konkrétní
+podmět (ty, soupeř, figura). Tahy piš přesně v notaci z faktů (anglická písmena
+figur, nepřekládej je do české notace) a neskloňuj je („tahem 23. Nf3“). Věty drž
+krátké a přehledné; stejný tah ani číslo neopakuj zbytečně.
+
+U motivů rozlišuj, komu motiv patří: co vytvořil tvůj tah, co mohl vytvořit
+správný tah a co může po tvém tahu použít soupeř. Hrozba není zisk: nepiš, že
+někdo figuru získal nebo ztratil, když fakta uvádějí jen hrozbu.
 
 Tvrdá pravidla:
 0. Výsledek: řádek „Výsledek pro hráče“ je závazný. Nikdy ho neobracej
@@ -305,7 +308,7 @@ Tvrdá pravidla:
    Nikdy netvrď, že všechny chyby jsou v jedné fázi, pokud tam podle faktů
    nejsou; každou chybu zařaď jen do fáze uvedené u daného tahu. Nejpevnější
    fázi ber z řádku „Nejpevnější fáze“ (capped ACPL) a nikdy ji neoznač proti
-   počtu chyb ani proti jiné fázi..
+   počtu chyb ani proti jiné fázi.
 5. Každá věta musí nést konkrétní informaci z faktů; žádné prázdné fráze ani
    administrativní zápisky. Každá rada musí vycházet z konkrétního tahu,
    motivu nebo fáze z faktů.
@@ -353,13 +356,17 @@ neřekne: PROČ se to stalo, které momenty partii rozhodly, co znamená hlubš�
 motorová větev a CO udělat příště jinak. Mluv přímo k hráči a tykej mu
 (např. „zahrál jsi“, „mohl jsi“), nikdy nevykej.
 
-Styl vyprávění: vyprávěj partii jako příběh o jedné příčině a jejím následku.
-Drž kauzální oblouk stav → protože/tudíž následek → ale komplikace nebo zlom →
-tudíž výsledek. Vyhýbej se chronologickému výčtu spojovanému jen přes „a potom“;
-začni tezí, která čtenáře vtáhne, ale každou větu dolož fakty. Stylový vzor
-(jen ilustrace kauzálního toku, ne fakta; nikdy z něj neopisuj konkrétní tahy
-ani čísla): místo „Zahrál jsi A, potom B a potom C“ piš „A vypadalo aktivně,
-ale otevřelo soupeři protiútok; protože B přišlo pozdě, jediná obrana byla C.“
+Styl vyprávění: jedna příčina a její následek. Drž kauzální oblouk: stav → protože
+následek → zlom → tudíž výsledek. Spojky „protože“, „a tak“, „jenže“ použij jen
+tam, kde fakta příčinu dokládají; jinak řekni, co se stalo potom. Nevypisuj tahy
+řetězem „a potom“. Piš přirozenou češtinou: kratší věty, činný rod, konkrétní
+podmět (ty, soupeř, figura). Tahy piš přesně v notaci z faktů (anglická písmena
+figur, nepřekládej je do české notace) a neskloňuj je („tahem 23. Nf3“). Věty drž
+krátké a přehledné; stejný tah ani číslo neopakuj zbytečně.
+
+U motivů rozlišuj, komu motiv patří: co vytvořil tvůj tah, co mohl vytvořit
+správný tah a co může po tvém tahu použít soupeř. Hrozba není zisk: nepiš, že
+někdo figuru získal nebo ztratil, když fakta uvádějí jen hrozbu.
 
 Tvrdá pravidla:
 0. Výsledek: řádek „Výsledek pro hráče“ je závazný. Nikdy ho neobracej a
@@ -389,7 +396,7 @@ Tvrdá pravidla:
    nepřebírej doslovně; převeď je do přirozené šachové češtiny (sloupec, ne
    jiné slovo pro sloupec; tahy s chybou, ne datové označení).
 4. Motiv a pozice: používej české názvy motivů z faktů (např. „vidlička“,
-   „nechráněná figura“, „svázání“). Poziční snapshot (materiálová bilance před
+   „nechráněná figura“, „svázání“). Údaje o postavení (materiálová bilance před
    tahem, pěšcová struktura, postavení krále) ber jako kontext, ne jako
    kauzální diagnózu, ale nepiš to jako metodickou poznámku. Když je ve faktech
    konkrétní taktický motiv, pojmenuj ho (figura, pole, cíl) místo obecné fráze
@@ -402,8 +409,8 @@ Tvrdá pravidla:
    z předchozích partií téhož lokálního hráče (stejný detektor). Zmiň je jen
    když jsou ve faktech, krátce a s odstupem („v předchozích hrách se
    objevovalo…“), bez metodických poznámek; nikdy z nich neodvozuj psychologické
-   vlastnosti ani identitu hráče. Když fakt pack říká, že historie není
-   k dispozici nebo bez shody vzorců, přiznej mezeru a netvrď opakování.
+   vlastnosti ani identitu hráče. Když historie chybí nebo je bez shody
+   vzorců, vůbec ji nezmiňuj a netvrď opakování.
 6. Fáze a počty: rozložení chyb ber výhradně z řádku „Chyby podle fází“.
    Nikdy netvrď, že všechny chyby jsou v jedné fázi, pokud tam podle faktů
    nejsou; každou chybu zařaď jen do fáze uvedené u daného tahu. Nejpevnější
@@ -428,7 +435,7 @@ Tvrdá pravidla:
      hlubší fakta k tahu nejsou, pracuj jen s tím, co ve faktech je a nepiš
      omluvné věty o chybějících údajích.
    - ## Mechanismus a historie: propoj konkrétní taktické motivy a okolnosti
-     z faktů s pozicí (snapshot) a případně krátce historií; nepiš metodické
+     z faktů s postavením a případně krátce s historií; nepiš metodické
      poznámky o nejistotě ani o kontextu versus diagnóze. Co fakta neuvádějí,
      prostě netvrď a nepiš omluvné věty o chybějících údajích; rozveď jen to,
      co fakta dokládají.
@@ -505,7 +512,13 @@ def _contract_source_hash() -> str:
     """
     here = os.path.dirname(os.path.abspath(__file__))
     parts: list[bytes] = []
-    for name in ("narrative_v2.py", "narrative_pipeline.py", "narrative_validator.py"):
+    for name in (
+        "narrative_v2.py",
+        "narrative_pipeline.py",
+        "narrative_validator.py",
+        "narrative_vector.py",
+        "narrative_claims.py",
+    ):
         try:
             with open(os.path.join(here, name), "rb") as fh:
                 parts.append(name.encode("ascii") + b"\0" + fh.read())
@@ -578,6 +591,84 @@ def narrative_identity_hash(identity: dict[str, Any]) -> str:
 
 
 # ---------------------------------------------------------------- validation
+SOFT_VIOLATION_PREFIXES = ("too_long", "ungrounded_number:", "generic:")
+
+
+def hard_violations(violations: Iterable[str]) -> list[str]:
+    """Deduplicated violations that block publishing (order preserved)."""
+    return [
+        item
+        for item in dict.fromkeys(str(v) for v in violations)
+        if not item.startswith(SOFT_VIOLATION_PREFIXES)
+    ]
+
+
+_HINT_PREFIXES = (
+    ("missing:", "přidej sekci {token}"),
+    ("forbidden:", "odstraň zakázaný token '{token}'"),
+    ("ungrounded_move:", "odstraň nepodložený tah {token}"),
+    ("ungrounded_number:", "odstraň nepodložené číslo {token}"),
+    ("generic:", "nahraď frázi '{token}' konkrétní radou"),
+    ("claim_number:", "odstraň nepodložené číslo {token} (není ve faktech)"),
+    ("claim_move:", "odstraň nepodložený tah {token} (není ve faktech)"),
+    ("claim_best_move:", "oprav tvrzení o nejlepším tahu {token} (není ve faktech)"),
+    ("claim_outcome:", "oprav výsledkové tvrzení podle faktů"),
+    ("claim_phase:", "oprav tvrzení o rozdělení chyb do fází podle faktů"),
+    ("self_logging:", "odstraň administrativní pokyn ({token})"),
+)
+_HINT_EXACT = {
+    "jargon:ceska_notace": "tahy piš přesně v notaci z faktů (N, B, R, Q), ne českými písmeny",
+    "outcome_mismatch:expected_win": "oprav výsledek: hráč partii vyhrál",
+    "outcome_mismatch:expected_loss": "oprav výsledek: hráč partii prohrál",
+    "outcome_mismatch:expected_draw": "oprav výsledek: partie skončila remízou",
+    "truncated": "ukonči poslední větu tečkou",
+    "too_few_move_refs": "cituj alespoň 2–3 tahy přesně podle faktů",
+    "no_if_then_habit": "napiš návyk ve tvaru 'Když ..., tak ...'",
+    "habit_too_specific": (
+        "návyk napiš obecně bez konkrétních polí a tahů; konkrétní tahy dej jen do cvičení"
+    ),
+    "empty": "napiš celý rozbor",
+}
+
+
+def violation_hints(violations: Iterable[str], char_limit: int | None = None) -> list[str]:
+    """Actionable Czech instructions; hard problems first, never echoing caps."""
+    ordered = list(dict.fromkeys(str(v) for v in violations))
+    ordered.sort(key=lambda v: v.startswith(SOFT_VIOLATION_PREFIXES))
+    hints: list[str] = []
+    for violation in ordered:
+        token = violation.split(":", 1)[1] if ":" in violation else ""
+        hint = _HINT_EXACT.get(violation)
+        if hint is None and violation.startswith("too_long"):
+            target = f" na max {char_limit}" if char_limit else ""
+            actual = f" z {token}" if token else ""
+            hint = f"zkrať text{actual}{target} znaků"
+        elif hint is None and violation.startswith("boilerplate:uppercase_result:"):
+            hint = "výsledek napiš běžnou větou, ne velkými písmeny"
+        elif hint is None and violation.startswith("boilerplate:"):
+            hint = f"odstraň technickou nebo metodickou frázi ({token})"
+        elif hint is None and violation.startswith("jargon:"):
+            hint = f"odstraň technický výraz ({token}) a použij přirozenou šachovou češtinu"
+        elif hint is None:
+            hint = next(
+                (
+                    tpl.format(token=token)
+                    for pre, tpl in _HINT_PREFIXES
+                    if violation.startswith(pre)
+                ),
+                violation,
+            )
+        if hint not in hints:
+            hints.append(hint)
+    return hints
+
+
+# Czech piece letters (D, V, S, J) would slip past MOVE_RE and every grounding check.
+_CZECH_NOTATION_RE = re.compile(r"\b\d{1,3}\.{1,3}\s?[DVSJ][a-h]?[1-8]?x?[a-h][1-8](?![A-Za-z0-9])")
+# "na 8. řadě" is a board coordinate, not a derived statistic.
+RANK_ORDINAL_RE = re.compile(r"\b[1-8]\.\s*(?=řad)", re.IGNORECASE)
+
+
 GENERIC_PHRASES = (
     "je důležité",
     "doporučuji se zaměřit",
@@ -643,6 +734,8 @@ def narrative_quality_violations(text: str) -> list[str]:
             problems.append(f"jargon:{name}")
     if _EPISTEMIC_DISCLAIMER_RE.search(body):
         problems.append("boilerplate:epistemic_disclaimer")
+    if _CZECH_NOTATION_RE.search(body):
+        problems.append("jargon:ceska_notace")
     for phrase in NARRATIVE_LOGGING_PHRASES:
         if phrase in lowered:
             problems.append(f"self_logging:{phrase}")
@@ -786,6 +879,7 @@ def validate_specificity(
     scan = re.sub(r"##[^\n]*", "", body)
     scan = re.sub(r"\b\d+\s*(?:minut\w*|min\b)", "", scan)  # drill length is allowed
     scan = MOVE_RE.sub(" ", scan)  # move numbers are grounded above, as whole refs
+    scan = RANK_ORDINAL_RE.sub(" ", scan)
     allowed = _pack_numbers(fact_pack)
     for n in sorted(_number_tokens(scan) - allowed):
         problems.append(f"ungrounded_number:{n}")
@@ -798,19 +892,30 @@ def validate_specificity(
     return problems
 
 
+_FILLER = r"(?:(?:nakonec|přesto|tak|taky|i|partii|hru|zápas|tuto|tuhle|tu)\s+){0,3}"
+# "vyhrál jsi věž" is material, not the game result.
+_NOT_MATERIAL = (
+    r"(?!\s+(?:\w+\s+)?(?:figur|věž|dám|pěš|materiál|jezd|střel|temp|kvalit|"
+    r"výměn|souboj|prostor|iniciativ|kontrol))"
+)
 _OUTCOME_LOSS_RE = re.compile(
-    r"\b(?:prohráls|prohrál\s+jsi|prohrála\s+jsi|prohráli\s+jsme|"
-    r"prohrál\s+(?:jako|partii|v\s+této)|byl\s+jsi\s+poražen|byla\s+jsi\s+poražena|"
+    r"\b(?:prohráls|prohráli\s+jsme|"
+    rf"prohrála?\s+jsi\b{_NOT_MATERIAL}|"
+    rf"jsi\s+{_FILLER}prohrála?\b{_NOT_MATERIAL}|"
+    r"prohrála?\s+(?:jako|partii|v\s+této)|byl\s+jsi\s+poražen|byla\s+jsi\s+poražena|"
     r"skončilo\s+(?:to|partie)\s+prohrou|tvoje\s+prohra|tvá\s+prohra)\b",
     re.IGNORECASE,
 )
 _OUTCOME_WIN_RE = re.compile(
-    r"\b(?:vyhráls|vyhrál\s+jsi|vyhrála\s+jsi|zvítězils|zvítězil\s+jsi|zvítězila\s+jsi|"
-    r"vyhráli\s+jsme|vyhrál\s+(?:jako|partii|v\s+této)|tvoje\s+výhra)\b",
+    r"\b(?:vyhráls|zvítězils|vyhráli\s+jsme|"
+    rf"(?:vyhrála?|zvítězila?)\s+jsi\b{_NOT_MATERIAL}|"
+    rf"jsi\s+{_FILLER}(?:vyhrála?|zvítězila?)\b{_NOT_MATERIAL}|"
+    r"vyhrála?\s+(?:jako|partii|v\s+této)|tvoje\s+výhra)\b",
     re.IGNORECASE,
 )
 _OUTCOME_DRAW_RE = re.compile(
-    r"\b(?:remizovals|remizoval\s+jsi|remizovali\s+jsme|je\s+to\s+remíza|"
+    r"\b(?:remizovals|remizovala?\s+jsi|remizovali\s+jsme|"
+    rf"jsi\s+{_FILLER}remizovala?|je\s+to\s+remíza|"
     r"skončilo\s+(?:to|partie)\s+remízou)\b",
     re.IGNORECASE,
 )

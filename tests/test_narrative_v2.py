@@ -88,7 +88,7 @@ def test_fact_pack_has_no_cp_and_full_best_move_label():
     assert not re.search(r"(?<![a-z0-9])cp(?![a-z0-9])", pack.lower())
     assert "Hráč hraje za: bílý" in pack
     assert "Profil fází: zahájení (ACPL 20.0, tahů 10, chyb 1)" in pack
-    assert "Flagované tahy celkem: 2" in pack
+    assert "Tahy s chybou celkem: 2" in pack
     assert "správně bylo Qd2" in pack
     assert "Pozice byla v šachu" in pack
     # Redundant / English boilerplate is not repeated in the pack.
@@ -133,7 +133,7 @@ def test_fact_pack_adds_decisive_move_piece_signal_and_pattern_caveat():
     )
     pack = build_fact_pack_v2(meta, [*MOVES, quiet_decisive])
     assert "Rozhodující tah: 17. Rc1, z vyrovnané do horší, správně bylo a4" in pack
-    assert "Hypotetická varianta z pozice před 23. Qxb7: Qxb7 z pole b7 (neodehraná hra)." in pack
+    assert "Možná hrozba z pozice před 23. Qxb7: Qxb7 z pole b7 (neodehraná hra)." in pack
     assert "Motorová varianta" not in pack
     assert "Motorová varianta po 23. Qxb7" not in pack
     assert "Vzorce z jedné partie jsou jen vodítko: 1 z 3 tahů mělo pojmenovaný vzorec." in pack
@@ -195,12 +195,12 @@ def test_prompt_v2_asks_for_margin_below_hard_limit():
 
 def test_fact_pack_states_outcome_explicitly_for_black_win():
     pack = build_fact_pack_v2(dict(META, result="0-1", color="black"), MOVES)
-    assert "Výsledek pro hráče: VÝHRA" in pack
+    assert "Výsledek pro hráče: výhra" in pack
     assert "černý partii vyhrál" in pack
     pack_loss = build_fact_pack_v2(dict(META, result="1-0", color="black"), MOVES)
-    assert "Výsledek pro hráče: PROHRA" in pack_loss
+    assert "Výsledek pro hráče: prohra" in pack_loss
     pack_draw = build_fact_pack_v2(dict(META, result="1/2-1/2", color="white"), MOVES)
-    assert "Výsledek pro hráče: REMÍZA" in pack_draw
+    assert "Výsledek pro hráče: remíza" in pack_draw
     assert player_outcome("0-1", "black") == "win"
     assert player_outcome("0-1", "white") == "loss"
 
