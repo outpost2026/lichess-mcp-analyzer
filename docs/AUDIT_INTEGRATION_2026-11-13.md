@@ -789,8 +789,8 @@ GT analogie: GT-114/P106, GT-113/P104, GT-074/P58, GT-049/P34, GT-087/P13, GT-00
 
 - **Identita (jeden zdroj):** kanonický engine token `d14n150k`, `|hist=` na
   obou stranách, deep bez deep-facts hashe, `analysis_run_id` dle reportu.
-- **Async a budgety:** compact i deep jako `/jobs`; bridge timeouty 95/150 s,
-  frontend 240 s; deep `--mode deep` (120 s), compact LLM budget = zbytek deadline.
+- **Async a budgety:** compact i deep jako `/jobs`; bridge timeout 150 s,
+  frontend 240 s; oba režimy `--mode deep` (120 s, LLM budget = zbytek deadline).
 - **Diagnostika:** `detail` a degraded `reason` v chybě, JSONL sidecar selhání
   vedle `analytics.db`, per-game lock, `env_extra` i pro default compact GET.
   Bridge/extension 0.8.1; **990 passed**; gates PASS.
@@ -801,4 +801,7 @@ Handoff třetího modelu ověřen: D66 nálezy už řešily D67/D68. Nově promp
 + blueprint 1.1 (kauzální oblouk, stylový vzor bez tahů, bez negativních výčtů),
 fact pack 3.2 bez „hypotéza/flagovaných“, validátor 2.7 (`jargon:soubor|flagovany|hypoteza`,
 `kontrola:`) a editor gate jen na tvrdé chyby. **991 passed / 18 deselected**;
-gates PASS; live LLM run otevřený.
+gates PASS; live LLM run otevřený. D70 live běh 3 nových her (6 narací, 6/6 OK)
+opravil: `max_tokens` 5000 → 12000 (reasoning), soft negative cache 60 → 15 s,
+retry bez půlení budgetu, deep draft 60 %, `deadline_s` dle zadání; MD v
+LLM-analytics, gold submissions D69.

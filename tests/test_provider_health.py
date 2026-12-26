@@ -12,6 +12,6 @@ def test_permanent_and_payment_statuses_are_not_retried_every_minute():
         snap = provider_health.snapshot()
         assert snap["provider-a"]["retry_in_s"] >= 86000  # 24 h, not 35-58 s
         assert snap["provider-b"]["retry_in_s"] >= 3500  # 1 h
-        assert snap["provider-c"]["retry_in_s"] <= 60  # transient stays short
+        assert snap["provider-c"]["retry_in_s"] <= 15  # transient stays short (D69)
     finally:
         provider_health.reset()

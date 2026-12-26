@@ -8,6 +8,20 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [LIVE-D69-TEST] - 2026-12-26
+
+D70 živý test D69 narací na 3 nových Lichess hrách (`fCCfpmUi` black, `l0jWCLVt` white, `62QbFGNH` white) × compact/deep; během běhu odhalené bugy opraveny (bridge/extension zůstává 0.8.1, prompt 3.0 / fact pack 3.2 / validátor 2.7 beze změny).
+
+- **Výsledek:** **6/6 OK** (formát, claim audit deep bez violations; `l0jWCLVt` deep jen soft `generic:celkově` → `format_warning`, bridge publikuje). Časy LLM 14,7–78,8 s (62QbFGNH compact reasoning 9 314 output tokenů), 5/6 bez editoru (`editor_skipped=true`), celý test ~4 min. Nové MD v `C:\\Users\\PC\\Downloads\\chess\\LLM-analytics\\*_d69_20261226.md` (metadata), gold `data/narrative_gold_submissions_d69_20261226.json` + `data/gold_d69_20261226/*.gold.json` (self_corrections SC-1..SC-6). Staré D66 soubory netknuté.
+- **SC-1 reasoning:** `deepseek-v4.1-flash` spálil `max_tokens=5000` na reasoning (3/6 prázdný obsah, 30 s wasted) → default `LLM_MAX_TOKENS` **12000** (`llm_client.py`).
+- **SC-2 cold cache:** `l0jWCLVt` (110 půltahů) v `--mode fast` engine 40 s partial (necachuje se), pak narace znovu engine 40–57 s a bez LLM budgetu → bridge narativní subprocess vždy `--mode deep` (120 s/85 s engine), timeout **150 s** pro oba; kompletní analýza sezacachuje.
+- **SC-3 negative cache:** timeout v compact retry zablokoval deep na 60 s (`negative_cache`) → `SOFT_TTL_S` 60 → **15 s** (hard 4xx/402/410 beze změny).
+- **SC-4 budget:** retry timeout se půlil (`llm_timeout/2`) a deep draft měl jen 50 % → retry čerpá celý zbývající budget, deep draft **60 %** zbývajícího času.
+- **SC-5 metadata:** `timings.deadline_s` bral cached analysis deadline (75) místo požadovaného (120) → používá předané `deadline_s`.
+- **SC-6 harness:** runner po DONE visel kvůli persistent engine vláknům → `close_engine()` v `finally`/atexit.
+- **Artefakty:** `data/narrative_gold_submissions_d69_20261226.json` (schema `narrative_gold_submissions`, 6 narratives, `self_corrections`), 6× `data/gold_d69_20261226/d69-0X_{game}_{color}_{depth}.gold.json`, raw snapshoty `data/gold_d69_20261226/raw/`; runner `data/run_d69_3games_2026-12-26.py` (gitignored).
+- **Testy/gates:** upraveny `test_bridge.py` (150 s/deep mode oba), `test_provider_health.py` (soft TTL ≤15 s); **991 passed / 18 deselected**; ruff/mypy/docs budget/bridge-version PASS.
+
 ## [STORYTELLING] - 2026-12-26
 
 D69 implementace storytelling handoffu po ověření proti kódu (část nálezů byla z D66 už opravena D67/D68): kauzální vyprávění v promptu **3.0**, fact pack **3.2**, validátor **2.7**, deep blueprint **1.1**; vector **0.4**, bridge/extension **0.8.1** beze změny.

@@ -391,9 +391,17 @@ def run_narrative_pipeline(
     """
     resolved_depth = normalize_narrative_depth(depth)
     started = time.monotonic()
-    draft_timeout = (
-        _remaining_timeout(started, timeout_s, 2) if resolved_depth == "deep" else timeout_s
-    )
+    if resolved_depth == "deep":
+        # The draft carries most of the value and clean drafts skip the editor;
+        # give it 60% of the remaining budget so a reasoning draft is not cut
+        # off at half before the editor can even be considered (D69 live test).
+        if timeout_s is not None:
+            remaining = float(timeout_s) - (time.monotonic() - started)
+            draft_timeout = max(1.0, remaining * 0.6)
+        else:
+            draft_timeout = None
+    else:
+        draft_timeout = timeout_s
     draft, draft_log, draft_exhausted, draft_provider = call_stage(
         system_prompt, prompt, draft_selection, draft_timeout
     )

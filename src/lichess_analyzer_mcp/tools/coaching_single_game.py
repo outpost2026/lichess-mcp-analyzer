@@ -1349,7 +1349,7 @@ async def build_response(
             retry_result = _run_narrative_llm(
                 retry_prompt,
                 narrative_system,
-                max(1.0, min(llm_timeout / 2, retry_budget)),
+                max(1.0, retry_budget),
             )
             retry_report = retry_result["report"]
             cascade_log.extend(retry_result["cascade_log"])
@@ -1405,7 +1405,7 @@ async def build_response(
         "llm_s": round(llm_s, 3),
         "overhead_s": round(overhead_s, 3),
         "total_s": round(total_s, 3),
-        "deadline_s": round(float(analysis.get("deadline_s") or deadline_s), 3),
+        "deadline_s": round(float(deadline_s), 3),
         "budget_used": round(total_s / deadline_s, 3) if deadline_s else None,
         "engine_calls": engine_calls,
         "engine_timeouts": engine_timeouts,

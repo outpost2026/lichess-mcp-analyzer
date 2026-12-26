@@ -70,9 +70,10 @@ POSITION_SCRIPT = os.path.join(ROOT, "scripts", "analyze_position.py")
 
 VERSION = "0.8.1"
 # Narrative generation always runs as an async /jobs task in the extension.
-# These are subprocess ceilings, above the coach budget (fast 75 s, deep 120 s)
-# plus interpreter/startup margin; the frontend job deadline is 180 s.
-NARRATIVE_TIMEOUT_S = 95.0
+# Both depths use the deep coach budget (120 s total, 85 s engine) so a cold
+# long-game analysis can complete and be cached instead of leaving only a few
+# seconds for the LLM. Subprocess ceiling 150 s; frontend job deadline 240 s.
+NARRATIVE_TIMEOUT_S = 150.0
 NARRATIVE_DEEP_TIMEOUT_S = 150.0
 POSITION_TIMEOUT_S = 240.0  # single-position MultiPV deep-dive (d20-d24)
 POSITION_DEPTHS = (16, 18, 20, 22, 24)
@@ -846,7 +847,7 @@ def generate_narrative(
             "--color",
             color,
             "--mode",
-            "deep" if nd == "deep" else "fast",
+            "deep",
             "--format",
             "detailed",
             "--out",

@@ -112,7 +112,11 @@ def _resolve_pinned_provider() -> str:
 
 PINNED_PROVIDER = _resolve_pinned_provider()
 
-LLM_MAX_TOKENS = int(os.environ.get("LLM_MAX_TOKENS", "5000"))
+# D69 live test (2026-12-26): deepseek-v4.1-flash spent the whole 5000-token
+# cap on reasoning on 3 of 6 realistic narratives (empty content, 30 s wasted,
+# deterministic fallback). 12000 gives the reasoning model room to finish; the
+# cap is not a target for models that answer normally.
+LLM_MAX_TOKENS = int(os.environ.get("LLM_MAX_TOKENS", "12000"))
 LLM_TEMPERATURE = float(os.environ.get("LLM_TEMPERATURE", "0.0"))
 LLM_TIMEOUT = float(os.environ.get("LLM_TIMEOUT", "60.0"))
 # N4: one short retry on 5xx (within the same call timeout) and explicit

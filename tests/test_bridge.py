@@ -1571,8 +1571,8 @@ def test_compact_identity_roundtrips_with_cache_loaded_engine_label(tmp_path, mo
     assert second["source"] == "cache" and second["cache_hit"] is True
     assert len(calls) == 1
     cmd, kwargs = calls[0]
-    assert cmd[cmd.index("--mode") + 1] == "fast"
-    assert kwargs["timeout"] == bridge_module.NARRATIVE_TIMEOUT_S == 95.0
+    assert cmd[cmd.index("--mode") + 1] == "deep"
+    assert kwargs["timeout"] == bridge_module.NARRATIVE_TIMEOUT_S == 150.0
 
 
 def test_deep_identity_roundtrips_with_history_profile_and_cached_label(tmp_path, monkeypatch):

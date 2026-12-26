@@ -11,7 +11,11 @@ import threading
 import time
 
 HARD_TTL_S = 600.0
-SOFT_TTL_S = 60.0
+# D69 live test: a single transient timeout used to block the explicitly
+# selected provider for 60 s, so an immediate retry (or the next deep job after
+# a long engine phase) was skipped and fell back to deterministic. Keep the
+# transient guard brief; hard 4xx/402/410 TTLs are unchanged.
+SOFT_TTL_S = 15.0
 # P1-6: 410 Gone means the endpoint was permanently removed — retrying every
 # minute is pure waste. 402 means credits are exhausted; retrying within the
 # hour cannot succeed without a human/top-up either.
