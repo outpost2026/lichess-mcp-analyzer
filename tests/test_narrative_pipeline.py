@@ -235,8 +235,9 @@ def test_deep_editor_prompt_keeps_blueprint_and_caveats():
 
     for heading in DEEP_HEADINGS:
         assert heading in NARRATIVE_DEEP_EDITOR_SYSTEM_PROMPT
-    assert "PV větve" in NARRATIVE_DEEP_EDITOR_SYSTEM_PROMPT
-    assert "hypotézu" in NARRATIVE_DEEP_EDITOR_SYSTEM_PROMPT
+    assert "možné" in NARRATIVE_DEEP_EDITOR_SYSTEM_PROMPT
+    assert "pokračování" in NARRATIVE_DEEP_EDITOR_SYSTEM_PROMPT
+    assert "obecný návyk" in NARRATIVE_DEEP_EDITOR_SYSTEM_PROMPT
     assert "Cvičení (10 minut)" in NARRATIVE_DEEP_EDITOR_SYSTEM_PROMPT
 
 
@@ -366,8 +367,8 @@ def _clean_deep_draft() -> str:
         "## Kritické momenty\nPo 23. Qxb7 bylo správně Qd2.\n\n"
         "## Mechanismus a historie\nFakta neuvádějí další příčinu.\n\n"
         "## Co fungovalo\nZ dat nelze prokázat konkrétní sílu.\n\n"
-        "## Plán na další hry\nKdyž přijde podobná pozice po 23. Qxb7, tak zkontroluj "
-        "kandidáta Qd2. Cvičení (10 minut): rozeber pozici po 23. Qxb7."
+        "## Plán na další hry\nKdyž přijde podobná taktická příležitost, tak zkontroluj "
+        "kandidáta na nejlepší tah. Cvičení (10 minut): rozeber pozici po 23. Qxb7."
     )
 
 
@@ -390,6 +391,8 @@ def test_deep_pipeline_skips_editor_when_clean_draft_passes_gate():
     assert result["report"] == draft
     assert result["provider"] == "Draft"
     assert result["editor_skipped"] is True
+    assert result["editor_skip_reason"] == "clean_draft"
+    assert result["editor_gate_violations"] == []
     assert [stage["stage"] for stage in result["stages"]] == ["draft"]
     assert len(calls) == 1
     assert result["claim_audit"]["violations"] == []
@@ -424,6 +427,8 @@ def test_deep_pipeline_still_edits_draft_with_boilerplate_or_logging():
     )
     assert [stage["stage"] for stage in result["stages"]] == ["draft", "editor"]
     assert result["editor_skipped"] is False
+    assert result["editor_skip_reason"] == "draft_gate_failed"
+    assert "boilerplate:materiál na horizontu" in result["editor_gate_violations"]
     assert result["report"] == edited
     assert len(calls) == 2
     assert calls[1][0] == "DEEP EDITOR"

@@ -97,6 +97,7 @@ aby obstál před hráčem i před kontrolou vůči faktům:
 5. Vrať pouze finální text rozboru, žádný komentář, vysvětlení ani markdown blok.
 """
 
+EDITOR_MAX_TIMEOUT_S = 60.0
 DEEP_EDITOR_CHAR_MARGIN = 200
 NARRATIVE_DEEP_EDITOR_SYSTEM_PROMPT = """Jsi přísný faktický redaktor českého
 šachového trenérského rozboru (deep dossier). Dostaneš OVĚŘENÁ FAKTA a NÁVRH
@@ -106,30 +107,34 @@ faktům:
 1. Zachovej přesně těchto pět nadpisů v tomto pořadí:
    ## Hlavní diagnóza, ## Kritické momenty, ## Mechanismus a historie,
    ## Co fungovalo, ## Plán na další hry – český jazyk, tykání (nikdy nevykej)
-   a limit znaků ze zadání.
+   a limit znaků ze zadání. Výsledek piš přirozeně („partii jsi vyhrál“), nikdy
+   nekopíruj technické velké nápisy výsledku z faktů.
 2. Každý konkrétní tah, číslo, procento, fáze, motiv, materiál, figura a tvrzení
    o příčině musí být přímo ve faktech. Co ve faktech není (obecná šachová
    pravda, psychologie, úmysl, domnělý mechanismus, „co hráč přehlédl“), smaž
-   nebo nahraď jednou větou, že to fakta neuvádějí. Nevymýšlej nové tahy ani
+   nebo nahraď krátkou větou, že to fakta neuvádějí. Nevymýšlej nové tahy ani
    čísla.
-3. PV větve, „lepší varianta“ a „varianta po odehraném tahu“ jsou hypotetické
-   větve, ne odehraná hra; zachovej jejich označení a lokalizované tvrzení o
-   konci větve jen při matu, šachu nebo výrazné změně. Materiál na konci
-   varianty je hodnota na konci větve, ne výsledek partie. Technické štítky
-   faktů převeď do přirozené šachové češtiny; nepoužívej technické popisky
-   materiálového rozdílu na konci větve ani hlášky o absenci matu a šachu.
-4. Historii hráče a vzorce podávej jen jako pozorování/hypotézu, nikdy jako
+3. Varianty („lepší varianta“, „varianta po odehraném tahu“) jsou možné
+   pokračování, ne odehraná hra; materiál na konci varianty je hodnota na konci
+   větve, ne výsledek partie. Technické štítky faktů převeď do přirozené
+   šachové češtiny; nepoužívej technické popisky materiálového rozdílu na konci
+   větve ani hlášky o absenci matu a šachu. Nepiš metodické poznámky o tom, že
+   je něco hypotéza nebo kontext versus diagnóza.
+4. Historii hráče a vzorce zmiň jen krátce, když jsou ve faktech, a nikdy jako
    diagnózu, pravděpodobnost nebo vlastnost osobnosti; pokud fakta historii
    neuvádějí, nesmíš tvrdit opakování.
 5. Zachovej užitečný koučovský obsah návrhu, pokud se opírá o fakta: hlavní
-   diagnózu, výběr kritických momentů s variantou, konkrétní taktické motivy,
-   pozitivní fakta, pojmenování mechanismu a tréninkový plán. Obecné rady bez
-   opory ve faktech odstraň.
-6. V sekci ## Plán na další hry musí být věta začínající „Když “ obsahující
-   „, tak “ a cvičení ve tvaru „Cvičení (10 minut): …“ proveditelné bez motoru
-   a bez odkazování na data, která hráč během hry nemá. Žádné administrativní
-   zápisky, počítání po hře, sledovací tabulky ani úkoly k zapisování či
-   počítání po hře; vynech povinný kontrolní bod „Kontrola:“.
+   diagnózu, výběr kritických momentů s variantou, konkrétní taktické motivy
+   (u nejlepšího tahu co napadá nebo co je svázané), pozitivní fakta,
+   pojmenování mechanismu a tréninkový plán. Obecné rady bez opory ve faktech
+   odstraň.
+6. V sekci ## Plán na další hry musí být obecný návyk začínající „Když “
+   obsahující „, tak “ bez konkrétních polí a názvů tahů z této partie
+   (konkrétní pole a tahy patří jen do cvičení) a cvičení ve tvaru
+   „Cvičení (10 minut): …“ proveditelné bez motoru a bez odkazování na data,
+   která hráč během hry nemá. Žádné administrativní zápisky, počítání po hře,
+   sledovací tabulky ani úkoly k zapisování či počítání po hře; vynech povinný
+   kontrolní bod „Kontrola:“.
 7. Vrať pouze finální text rozboru, žádný komentář, vysvětlení ani markdown blok.
 """
 
@@ -385,6 +390,8 @@ def run_narrative_pipeline(
         }
 
     editor_skipped = False
+    editor_skip_reason: str | None = None
+    editor_gate_violations: list[str] = []
     if (
         resolved_depth == "deep"
         and fact_pack
@@ -417,15 +424,22 @@ def run_narrative_pipeline(
                     min_move_refs=3,
                 )
             )
+            editor_gate_violations = list(dict.fromkeys(draft_problems))
             if not draft_problems:
                 skip_clean_draft = True
         if skip_clean_draft:
             editor_skipped = True
+            editor_skip_reason = "clean_draft"
         else:
+            editor_skip_reason = (
+                "draft_gate_failed" if isinstance(vector, Mapping) else "no_vector_gate"
+            )
             editor_prompt = build_editor_prompt(
                 fact_pack, str(draft), char_limit, margin=editor_char_margin
             )
             editor_timeout = _remaining_timeout(started, timeout_s, 1)
+            if editor_timeout is not None:
+                editor_timeout = min(editor_timeout, EDITOR_MAX_TIMEOUT_S)
             edited, editor_log, editor_exhausted, editor_provider = call_stage(
                 editor_system_prompt,
                 editor_prompt,
@@ -463,4 +477,6 @@ def run_narrative_pipeline(
         "cost_usd": round(sum(float(stage.get("cost_usd") or 0) for stage in stages), 6),
         "claim_audit": claim_audit,
         "editor_skipped": editor_skipped,
+        "editor_skip_reason": editor_skip_reason,
+        "editor_gate_violations": editor_gate_violations,
     }

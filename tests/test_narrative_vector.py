@@ -246,7 +246,7 @@ def test_deep_history_facts_render_and_unavailable_history_is_a_gap():
 def test_vector_is_atomic_with_source_and_status():
     vector = build_narrative_vector_v2(META, MOVES)
     assert vector["schema"] == "narrative_fact_vector"
-    assert vector["version"] == "0.3"
+    assert vector["version"] == "0.4"
     facts = vector["facts"]
     assert facts
     ids = [fact["id"] for fact in facts]
@@ -387,13 +387,22 @@ def test_capped_acpl_facts_render_with_mate_warning():
 def test_prev_move_reaches_fact_pack_and_render():
     import copy
 
+    from lichess_analyzer_mcp.services.narrative_claims import (
+        audit_narrative_claims,
+        claim_violations,
+    )
+
     moves = copy.deepcopy(MOVES)
     target = next(m for m in moves if int(m.get("ply", 0)) == 45)
     target["prev_move"] = "Qe7"
     vector = build_narrative_vector_v2(META, moves)
     facts = _by_id(vector)
     assert facts["turning.45.prev_move"]["value"] == "Qe7"
-    assert "po předchozím tahu soupeře Qe7" in render_fact_pack_v2(vector)
+    assert facts["turning.45.prev_move_label"]["value"] == "22... Qe7"
+    pack = render_fact_pack_v2(vector)
+    assert "po předchozím tahu soupeře 22... Qe7" in pack
+    audit = audit_narrative_claims("Po 22... Qe7 přišel 23. Qxb7.", vector)
+    assert claim_violations(audit) == []
 
 
 def test_quality_meta_renders_player_and_derived_opponent_quality():
@@ -713,8 +722,8 @@ def test_tactical_motif_facts_are_role_aware_and_rendered():
     facts = _by_id(vector)
     executed = facts["tactic.45.executed.hanging_piece.summary"]
     assert executed["value"] == (
-        "23. Qxb7 vytvořil motiv nechráněná figura: bílý jezdec na c3 napadá "
-        "černou dámu na d5 (materiálový zisk cca 9 pěšců)."
+        "23. Qxb7 — motiv nechráněná figura: bílý jezdec na c3 napadá "
+        "černou dámu na d5 (hrozba braní, ne vynucený zisk)."
     )
     assert executed["source"] == (
         "flagged_moves[ply=45].tactical_motifs.executed[motif=hanging_piece]"
@@ -722,12 +731,12 @@ def test_tactical_motif_facts_are_role_aware_and_rendered():
     assert facts["tactic.45.executed.hanging_piece.rule_id"]["value"] == "hanging_piece_v2"
     assert facts["tactic.45.executed.hanging_piece.kb_version"]["value"] == "1.1"
     assert facts["tactic.45.missed.hanging_piece.summary"]["value"] == (
-        "Správné pokračování Kb3 by vytvořilo motiv nechráněná figura: bílý král na b3 "
-        "napadá černého jezdce na b4 (materiálový zisk cca 3 pěšců)."
+        "Správné pokračování Kb3 — motiv nechráněná figura: bílý král na b3 "
+        "napadá černého jezdce na b4 (hrozba braní, ne vynucený zisk)."
     )
     allowed = facts["tactic.45.allowed.fork.summary"]["value"]
     assert allowed == (
-        "V engine variantě po 23. Qxb7 by další tah vytvořil motiv vidlička: "
+        "V engine variantě po 23. Qxb7 — motiv vidlička: "
         "černý jezdec na c2 útočí na krále na e1 a bílou věž na a1."
     )
     pack = render_fact_pack_v2(vector)

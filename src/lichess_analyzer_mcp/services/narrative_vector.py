@@ -41,7 +41,7 @@ from lichess_analyzer_mcp.services.move_quality import (  # noqa: F401
 )
 
 NARRATIVE_VECTOR_SCHEMA = "narrative_fact_vector"
-NARRATIVE_VECTOR_VERSION = "0.3"
+NARRATIVE_VECTOR_VERSION = "0.4"
 FACT_STATUSES = frozenset({"measured", "derived", "hypothesis"})
 _POSITIVE_PROFILE_KEYS = ("best", "good", "inaccuracy", "mistake", "blunder")
 _DEEP_PAWN_TAG_CS = {
@@ -455,7 +455,8 @@ def _tactical_witness_phrase(motif: str, witness: Any) -> str:
     if motif == "discovered_attack":
         return (
             f"{_piece_at(witness.get('slider'))} nově útočí na "
-            f"{_piece_at(witness.get('target'), 'acc')} po {_moved_phrase(witness.get('moved'))}."
+            f"{_piece_at(witness.get('target'), 'acc')} po {_moved_phrase(witness.get('moved'))}; "
+            f"jde o hrozbu braní, ne o vynucený zisk."
         )
     if motif == "discovered_check":
         target_info = witness.get("target")
@@ -475,10 +476,7 @@ def _tactical_witness_phrase(motif: str, witness: Any) -> str:
         phrase = (
             f"{_piece_at(witness.get('attacker'))} napadá {_piece_at(witness.get('target'), 'acc')}"
         )
-        see = witness.get("see")
-        if isinstance(see, (int, float)) and not isinstance(see, bool):
-            phrase += f" (materiálový zisk cca {see:g} pěšců)"
-        return phrase + "."
+        return phrase + " (hrozba braní, ne vynucený zisk)."
     if motif == "back_rank_mate":
         raw_king = witness.get("king")
         king = raw_king if isinstance(raw_king, Mapping) else {}
@@ -524,14 +522,11 @@ def _add_tactical_motif_facts(
                     continue
                 label = _TACTICAL_MOTIF_CS[motif]
                 if role == "executed":
-                    intro = f"{move_label(ply, san)} vytvořil motiv {label}: "
+                    intro = f"{move_label(ply, san)} — motiv {label}: "
                 elif role == "missed":
-                    intro = f"Správné pokračování {best_san} by vytvořilo motiv {label}: "
+                    intro = f"Správné pokračování {best_san} — motiv {label}: "
                 else:
-                    intro = (
-                        f"V engine variantě po {move_label(ply, san)} by další tah vytvořil "
-                        f"motiv {label}: "
-                    )
+                    intro = f"V engine variantě po {move_label(ply, san)} — motiv {label}: "
                 entity = f"tactic.{ply}.{role}.{motif}"
                 source = f"flagged_moves[ply={ply}].tactical_motifs.{role}[motif={motif}]"
                 _add(
@@ -1045,6 +1040,15 @@ def build_narrative_vector_v2(
                 m["prev_move"],
                 kind="turning_point",
                 source=f"flagged_moves[ply={ply}].prev_move",
+            )
+            _add(
+                facts,
+                entity,
+                "prev_move_label",
+                move_label(ply - 1, m["prev_move"]),
+                kind="turning_point",
+                source="derived:move_label(ply-1, prev_move)",
+                status="derived",
             )
         before = _pct(m.get("win_prob_before"))
         after = _pct(m.get("win_prob_after"))
@@ -1822,8 +1826,9 @@ def render_fact_pack_v2(vector: Mapping[str, Any]) -> str:
     for entity in turning_entities:
         item = groups[entity]
         parts = [str(item.get("move_label", "?"))]
-        if item.get("prev_move"):
-            parts.append(f"po předchozím tahu soupeře {item['prev_move']}")
+        prev_label = item.get("prev_move_label") or item.get("prev_move")
+        if prev_label:
+            parts.append(f"po předchozím tahu soupeře {prev_label}")
         before = item.get("win_prob_before_pct")
         after = item.get("win_prob_after_pct")
         if before is not None and after is not None:

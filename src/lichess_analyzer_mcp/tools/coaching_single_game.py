@@ -695,6 +695,14 @@ def _contract_retry_note(violations: list[str], char_limit: int | None = None) -
             hint = "oprav výsledkové tvrzení podle faktů"
         elif violation.startswith("claim_phase:"):
             hint = "oprav tvrzení o rozdělení chyb do fází podle faktů"
+        elif violation.startswith("boilerplate:"):
+            hint = f"odstraň technickou nebo metodickou frázi ({token})"
+        elif violation.startswith("self_logging:"):
+            hint = f"odstraň administrativní pokyn ({token})"
+        elif violation == "habit_too_specific":
+            hint = (
+                "návyk napiš obecně bez konkrétních polí a tahů; konkrétní tahy dej jen do cvičení"
+            )
         else:
             hint = violation
         if hint not in hints:
@@ -1356,6 +1364,7 @@ async def build_response(
                     report_source = retry_source
                     format_violations = retry_violations
                     claim_violations = retry_claim_violations
+                    pipeline_result = retry_result
                     if isinstance(retry_claim_audit, dict):
                         claim_audit = retry_claim_audit
     format_violations = format_violations + claim_violations
@@ -1554,6 +1563,9 @@ async def build_response(
                 "editor_provider": editor_selection.get("provider", ""),
                 "editor_model": editor_selection.get("model", ""),
                 "stages": (pipeline_result or {}).get("stages", []),
+                "editor_skipped": bool((pipeline_result or {}).get("editor_skipped", False)),
+                "editor_skip_reason": (pipeline_result or {}).get("editor_skip_reason"),
+                "editor_gate_violations": (pipeline_result or {}).get("editor_gate_violations", []),
                 **({"claim_audit": claim_audit} if claim_audit is not None else {}),
                 **({"claim_audit_attempts": claim_audit_attempts} if claim_audit_attempts else {}),
             },

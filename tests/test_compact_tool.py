@@ -580,8 +580,8 @@ def _deep_report(*, bad: bool = False) -> str:
         "## Mechanismus a historie\nMotivem byl šach; hlubší fakta neuvádějí, "
         "proč jsi zvolil 2. Qh5.\n\n"
         "## Co fungovalo\nZahájení zůstalo bez dalších chyb a kvalita tahů byla 50.0 %.\n\n"
-        "## Plán na další hry\nKdyž přijde šach po 2. Qh5, tak zkontroluj 2. Nf3. "
-        "Cvičení (10 minut): přehraj variantu 2... Nc6 3. Bb5. "
+        "## Plán na další hry\nKdyž přijde šachová taktická příležitost, tak zkontroluj "
+        "kandidáta na nejlepší tah. Cvičení (10 minut): přehraj variantu 2... Nc6 3. Bb5. "
         "Kontrola: ověř, že nejdřív zkontroluješ šach."
     )
 

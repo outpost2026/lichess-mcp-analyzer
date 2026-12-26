@@ -264,6 +264,29 @@ def test_quality_gate_catches_boilerplate_terminology_and_logging():
     pack = build_fact_pack_v2(META, MOVES, OPP)
     assert any(p.startswith("boilerplate:") for p in validate_specificity(bad + "\n" + GOOD, pack))
     assert narrative_quality_violations(GOOD) == []
+    legalistic = (
+        "Výsledek pro hráče je VÝHRA. Varianta zůstává hypotézou; to je kontext, "
+        "ne kauzální diagnóza. Je to hypotetická větev, ne odehraná hra."
+    )
+    legal = narrative_quality_violations(legalistic)
+    assert "boilerplate:uppercase_result:VÝHRA" in legal
+    assert "boilerplate:zůstává hypotézou" in legal
+    assert "boilerplate:to je kontext, ne kauzální diagnóza" in legal
+    assert "boilerplate:hypotetická větev, ne odehraná hra" in legal
+
+
+def test_habit_generality_rejects_concrete_coordinates_in_kdyz_tak():
+    pack = build_fact_pack_v2(META, MOVES, OPP)
+    specific = GOOD.replace(
+        "Když bereš pěšce dámou, tak nejdřív zkontroluj únikové pole.",
+        "Když soupeřova dáma vstoupí na e4, tak zkontroluj Re1 nebo Nd2.",
+    )
+    assert "habit_too_specific" in validate_specificity(specific, pack)
+    general = GOOD.replace(
+        "Když bereš pěšce dámou, tak nejdřív zkontroluj únikové pole.",
+        "Když soupeř brzy vytáhne dámu do centra, tak zkontroluj, čím ji můžeš napadnout.",
+    )
+    assert "habit_too_specific" not in validate_specificity(general, pack)
 
 
 def test_prompts_are_coach_language_without_logging_chore():
@@ -367,7 +390,7 @@ def test_deep_prompt_builder_asks_for_3200_with_soft_margin_and_blueprint_rules(
     assert prompt.startswith("Napiš hlubší trenérský rozbor")
     for heading in DEEP_HEADINGS:
         assert heading in NARRATIVE_DEEP_SYSTEM_PROMPT
-    assert "Varianty jsou hypotézy" in NARRATIVE_DEEP_SYSTEM_PROMPT
+    assert "Varianty popisuj jako možné pokračování" in NARRATIVE_DEEP_SYSTEM_PROMPT
     assert "Historie hráče" in NARRATIVE_DEEP_SYSTEM_PROMPT
     assert "tykej mu" in NARRATIVE_DEEP_SYSTEM_PROMPT
     assert "Cvičení (10 minut)" in NARRATIVE_DEEP_SYSTEM_PROMPT

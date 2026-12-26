@@ -735,3 +735,50 @@ acceptance krok (offline gate zde neběžel proti API).
 **983 passed / 18 deselected**. Otevřené zůstávají stejné produkční otázky jako
 v D65 (české labely `discovered_check_capture`/`promotion` a `NARRATIVE_FACT_PACK_VERSION`,
 práh zobrazení labelů, případné aditivní compact pole, R2/R3 a Tier B/C).
+
+## 16.11 Rozhodnutí D67 (2026-12-26) — grounding `prev_move`, náklady na volání a prompt 2.6
+
+Analýza tří D66 výstupů a Gemini komentářů (lokální metadata + kód) oddělila
+skutečné vady od falešných poplachů:
+
+- **Potvrzeno — falešné `claim_move` na `prev_move`:** audit deep v 1L5q27yW
+  nahlásil `claim_move:10... Qxe4` a `claim_move:11... Be7`, ačkoli jsou to
+  reálné předchozí tahy soupeře z `flagged_moves[].prev_move`. `narrative_claims`
+  whitelistoval jen `move_label`/`best_move_san` a nenačetl číslovaný `prev_move`.
+  Následek: druhé LLM volání u compactu, editor a jeho timeout/fallback u deep.
+  Fix: vektor přidává `turning.<ply>.prev_move_label` (`move_label(ply-1, prev_move)`),
+  render ho používá a `_allowed_moves` ho přidá do whitelistu (i fallback z
+  `prev_move` + `move_label`). Ověřeno na D66 datech: `10... Qxe4`, `11... Be7`,
+  `13... bxc3` už nepadají jako nepodložené.
+- **Tokenová/časová exploze byla součet opakovaných volání, ne jednoho callu:**
+  1L5q27yW compact 2 volání / 12 247 out tokens / 84,8 s; deep 181,2 s (draft
+  28 s + editor timeout); kCOR9miT compact 42,9 s / 2 volání; kCOR9miT deep 3
+  volání (editor + retry). Jednorázový QIhFaptE měl 1 call: compact 2 663
+  out tokens / 21 s, deep 4 601 / 35,6 s. Fix: `prev_move` grounding, editor
+  timeout cap **60 s** (`EDITOR_MAX_TIMEOUT_S`), `editor_skipped`,
+  `editor_skip_reason` a `editor_gate_violations` v `llm.narrative_pipeline`
+  (dříve chyběly; po retry se ukládají i stages přijatého běhu). Prompt 2.6
+  navíc zakazuje konkrétní pole/tahy v návyku a metodické fráze, aby drafty
+  nepadaly na style gate.
+- **Zamítnuto:** sign „bug“ QIhFaptE `-1.0` není bug — černý začínal +1 pěšec
+  a po `18...Ra4 ... Bxb3` končí 0 (POV hráče = −1,0; `_mover_balance_cp` už
+  počítá POV hráče). `reasoning_effort: "low"` už OpenCode Go posílá
+  (`llm_client.py`); číselné 10–35 nemá lokální oporu a `max_tokens: 12000`
+  byl jen one-off override starého srovnávacího běhu (default je 5 000).
+  Max_tokens se proto plošně nesnižuje (u reasoning modelu by hrozilo prázdné
+  content); numerický effort se nezavádí.
+- **Prompt 2.6 / validátor 2.6:** výsledek přirozeně bez velkých technických
+  nápisů; žádné metodické poznámky o hypotézách/kontextu; plán = obecný
+  přenositelný návyk bez konkrétních polí a názvů tahů (konkrétní tahy jen ve
+  cvičení); u nejlepšího tahu pojmenovat konkrétní taktický motiv. Validátor
+  nově chytá `VÝHRA/PROHRA/REMÍZA` uppercase, fráze „zůstává hypotézou“,
+  „to je kontext, ne kauzální diagnóza“, „hypotetická větev, ne odehraná hra“
+  a `habit_too_specific`. D65 fakt phráze měněna: „— motiv …“ místo „vytvořilo
+  motiv“, `hanging_piece`/`discovered_attack` už netvrdí číselný „zisk cca 9
+  pěšců“, ale „hrozba braní, ne vynucený zisk“.
+- **Verze a gate:** `NARRATIVE_VECTOR_VERSION` 0.3 → 0.4, `NARRATIVE_FACT_PACK_VERSION`
+  3.0 → 3.1, `NARRATIVE_PROMPT_VERSION` 2.5 → 2.6, `NARRATIVE_VALIDATOR_VERSION`
+  2.5 → 2.6; KB D65 zůstává 1.1. Testy **984 passed / 18 deselected**; ruff/mypy/
+  docs budget/bridge-version PASS. Live LLM re-run po D67 se v tomto kroku
+  záměrně nespouštěl (citlivost na tokeny/čas); očekávaný přínos je hlavně
+  odstranění falešných retry a timeoutů editoru.

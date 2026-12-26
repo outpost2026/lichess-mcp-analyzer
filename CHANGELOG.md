@@ -8,6 +8,16 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [NARRATIVE-PERF] - 2026-12-26
+
+D67 po analýze 3 D66 výstupů: opraven falešný claim audit `prev_move`, editor timeout/retry a prompt **2.6**; vector **0.4**, fact pack **3.1**, validátor **2.6**. Compact 3.0, UI ani bridge/extension 0.8.0 se nemění.
+
+- **Příčina falešných retry (potvrzeno):** `narrative_claims` whitelistoval `move_label`/`best_move_san`, ale ne číslovaný `prev_move`; deep 1L5q27yW hlásil `claim_move:10... Qxe4`, `claim_move:11... Be7`. To spustilo druhá LLM volání (compact 84,8 s / 12 247 out tokens), editor a timeout (deep 181,2 s). Fix: `turning.<ply>.prev_move_label` (`10... Qxe4`), render a `_allowed_moves` fallback; ověřeno, že `10... Qxe4`, `11... Be7`, `13... bxc3` už nepadají.
+- **Nákladové guardy:** `EDITOR_MAX_TIMEOUT_S = 60`; `run_narrative_pipeline` vrací `editor_skipped`, `editor_skip_reason`, `editor_gate_violations`; coaching je publikuje v `llm.narrative_pipeline` a po přijatém retry ukládá stages z retry pokusu. Tokenové extrémy byly součtem opakovaných volání, ne jednoho callu (jednorázový QIhFaptE: compact 2 663 tokenů/21 s, deep 4 601/35,6 s). `max_tokens=12000` byl one-off override starého srovnávacího běhu (default 5 000); OpenCode Go už posílá `reasoning_effort: "low"`. Plošné snižování max_tokens ani numerický effort se nezavádí.
+- **Prompt 2.6 / validátor 2.6:** výsledek přirozeně bez uppercase `VÝHRA/PROHRA/REMÍZA`; bez metodických frází („zůstává hypotézou“, „to je kontext, ne kauzální diagnóza“, „hypotetická větev, ne odehraná hra“); plán = obecný návyk bez konkrétních polí a názvů tahů (`habit_too_specific`); u nejlepšího tahu pojmenovat konkrétní taktický motiv. D65 fakt phráze: „— motiv …“ místo „vytvořilo motiv“, `hanging_piece`/`discovered_attack` bez číselného „zisk cca 9 pěšců“ („hrozba braní, ne vynucený zisk“).
+- **Zamítnuto:** sign bug QIhFaptE `-1.0` není bug (černý +1 pěšec → 0 po `18...Ra4…Bxb3`, POV hráče = −1,0); numerické reasoning effort 10–35 nemá oporu v kódu/API.
+- **Docs/tests/gates:** `AUDIT_INTEGRATION_2026-11-13.md` §16.11 D67, `05_LLM_NARRATIVE_COACHING.md`; **984 passed / 18 deselected**; ruff/mypy/docs budget/bridge-version PASS. Live LLM re-run po D67 se záměrně nespouštěl.
+
 ## [NARRATIVE-REPAIR] - 2026-12-26
 
 D66 oprava narativní pipeline po lokálně ověřeném auditu Gemini: fact vector **0.3**, fact pack **3.0**, prompt **2.5**, validátor **2.5**; D65 KB **1.1**. Compact 3.0, UI ani bridge/extension 0.8.0 se nemění.

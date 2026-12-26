@@ -94,6 +94,21 @@ def _allowed_moves(
             prefix = str(label.get("value", "")).split(" ", 1)[0]
             if prefix:
                 add(f"{prefix} {best['value']}", best.get("id"))
+        prev = claims.get("prev_move")
+        prev_label = claims.get("prev_move_label")
+        if prev_label and isinstance(prev_label.get("value"), str):
+            add(str(prev_label["value"]), prev_label.get("id"))
+        elif label and prev and isinstance(prev.get("value"), str):
+            match = MOVE_RE.match(str(label.get("value", "")))
+            if match:
+                num = int(match.group(1))
+                dots = match.group(2)
+                if len(dots) == 1:
+                    prev_num, prev_dots = num - 1, "..."
+                else:
+                    prev_num, prev_dots = num, "."
+                if prev_num > 0:
+                    add(_norm_ref(str(prev_num), prev_dots, str(prev["value"])), prev.get("id"))
         for label_key, san_key in (
             ("opponent_move_label", None),
             ("reply_move_label", "reply_best_move_san"),
