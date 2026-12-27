@@ -7,7 +7,7 @@ audited_head: d4d91a6 + audit-fix 2026-12-27 (bridge/extension 0.8.2)
 audited_date: 2026-12-27
 contracts: compact 3.0 | detailed 1.2 | cross-game 1.4 | game_full 1.0
 bridge_version: 0.8.2
-extension_version: 0.8.5
+extension_version: 0.8.6
 narrative: v2 / prompt 3.2 / fact pack 3.4 / validator 3.0 / vector 0.4 / deep blueprint 1.1 / claim audit 0.3
 detector: DBCL-20261117-dev
 tests: 1024 passed / 18 deselected
@@ -28,7 +28,7 @@ verzemi kontraktů**; ostatní aktivní docs na něj odkazují, ne duplikují č
 | Vrstva | Aktuální hodnota | Zdroj v kódu |
 |---|---|---|
 | Balíček / nástroje | `0.1.0` / 18 MCP toolů | `pyproject.toml`, `src/lichess_analyzer_mcp/server.py` |
-| Bridge / extension | **0.8.2 / 0.8.5** | `scripts/bridge.py:71`, `extension/manifest.json` |
+| Bridge / extension | **0.8.2 / 0.8.6** | `scripts/bridge.py:71`, `extension/manifest.json` |
 | Report kontrakty | compact **3.0** (legacy read 2.6–2.9) / detailed **1.2** / cross-game **1.4** / `game_full` **1.0** | `services/compact_serializer.py:140`, `schemas/` |
 | Detektor | `DBCL-20261117-dev` | `models/analysis.py:6` |
 | Narace | contract `v2`, prompt **3.2**, fact pack **3.4**, validátor **3.0**, vector **0.4**, deep blueprint **1.1**, deep **1.1**, deep facts **1.1**, claim audit **0.3** | `services/narrative_v2.py:43-45`, `narrative_vector.py:44`, `deep_facts.py:24`, `narrative_claims.py:25` |

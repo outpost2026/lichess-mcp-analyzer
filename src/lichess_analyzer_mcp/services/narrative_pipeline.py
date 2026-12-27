@@ -24,58 +24,9 @@ NARRATIVE_DEPTHS = ("compact", "deep")
 DEFAULT_NARRATIVE_DEPTH = "compact"
 DEFAULT_PROFILE = "default"
 
-PROFILE_DEFINITIONS: dict[str, dict[str, str]] = {
-    "default": {
-        "label": "Výchozí kanál (env/automaticky)",
-        "provider": "",
-        "model": "",
-    },
-    "luna": {
-        "label": "OpenRouter · openai/gpt-6-luna",
-        "provider": "OpenRouter",
-        "model": "openai/gpt-6-luna",
-    },
-    "haiku": {
-        "label": "OpenRouter · anthropic/claude-haiku-5.5",
-        "provider": "OpenRouter",
-        "model": "anthropic/claude-haiku-5.5",
-    },
-    "glm": {
-        "label": "OpenCode Go · glm-5.3-flash",
-        "provider": "OpenCode Go",
-        "model": "glm-5.3-flash",
-    },
-    "deepseek": {
-        "label": "OpenCode Go · deepseek-v4.1-flash (1214)",
-        "provider": "OpenCode Go",
-        "model": "deepseek-v4.1-flash",
-    },
-    "big_pickle": {
-        "label": "OpenCode Zen · big-pickle (free)",
-        "provider": "OpenCode Zen",
-        "model": "big-pickle",
-    },
-    "sonnet": {
-        "label": "OpenRouter · anthropic/claude-sonnet-5.6",
-        "provider": "OpenRouter",
-        "model": "anthropic/claude-sonnet-5.6",
-    },
-    "mimo": {
-        "label": "OpenRouter · xiaomi/mimo-v2.6-flash",
-        "provider": "OpenRouter",
-        "model": "xiaomi/mimo-v2.6-flash",
-    },
-    "mistral": {
-        "label": "OpenRouter · mistralai/mistral-large-2512",
-        "provider": "OpenRouter",
-        "model": "mistralai/mistral-large-2512",
-    },
-    "custom": {
-        "label": "Vlastní provider a model",
-        "provider": "",
-        "model": "",
-    },
-}
+from lichess_analyzer_mcp.services.narrative_profiles import (  # noqa: E402
+    PROFILE_DEFINITIONS,
+)
 _MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,95}$")
 
 NARRATIVE_EDITOR_SYSTEM_PROMPT = """Jsi přísný faktický redaktor českého šachového

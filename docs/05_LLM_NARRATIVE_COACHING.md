@@ -31,7 +31,7 @@ Historický audit z 2026-12-21 (E01–E16, měření tří her, rešerše a star
 
 ## 2. Architektura a tok dat (stav 2026-12-27, D71 + audit-fix)
 
-Bridge **0.8.2**, extension **0.8.5** (verze viz `SESSION_HANDOFF_2026-12-27.md` §0).
+Bridge **0.8.2**, extension **0.8.6** (verze viz `SESSION_HANDOFF_2026-12-27.md` §0).
 
 ```
 html report (extension/report.html + report.js)
@@ -60,6 +60,9 @@ services/coaching_base.safe_llm_call -> services/llm_client.py
   |-- OpenCode Zen (free big-pickle; sdílí OPENCODE_API_KEY s OpenCode Go)
   |-- explicitní profily: default, luna, haiku, glm, deepseek, big_pickle,
       sonnet, mimo, mistral, custom (provider + model)
+  |-- OpenRouter overflow (ext 0.8.6, katalog services/narrative_profiles.py, mimo
+      _contract_source_hash): glm_or, glm_free, gemini_flash, gemini_lite,
+      qwen_flash, kimi_flash, mistral_flash, grok (katalog 2026-12-27, bez live smoke)
 ```
 
 ### Cache identita narace

@@ -35,8 +35,22 @@ const CLASS_ARROW_COLOR = {
   mistake: CLASS_COLOR.mistake,
   blunder: CLASS_COLOR.blunder,
 };
-const PV_STEP_MS = 1100;
-const ANIM_MS = 210;
+// Slide speed is a user setting (options page, chrome.storage.local.animSpeed):
+// base = the original 210 ms slide / 1100 ms line step, with − (slower) and +
+// (faster) tiers. Both the piece slide and the auto-play step scale together.
+const ANIM_SPEED = {
+  slow: { slide: 380, step: 1600 },
+  normal: { slide: 210, step: 1100 },
+  fast: { slide: 110, step: 720 },
+};
+let ANIM_MS = ANIM_SPEED.normal.slide;
+let PV_STEP_MS = ANIM_SPEED.normal.step;
+function applyAnimSpeed(value) {
+  const spec = ANIM_SPEED[value] || ANIM_SPEED.normal;
+  ANIM_MS = spec.slide;
+  PV_STEP_MS = spec.step;
+}
+const ARROW_OPACITY = 0.6;
 const BOARD_STATUS_DEFAULT =
   "odehraný tah: tyrkysová = nepřesnost, oranžová = chyba, červená = hrubá chyba, modrá = bez chyby · zelená = nejlepší tah enginu";
 
@@ -405,7 +419,7 @@ function renderBoard(fen, ply, target, opts = {}) {
           stroke: color,
           "stroke-width": lineWidth,
           "stroke-linecap": "round",
-          opacity: 0.9,
+          opacity: ARROW_OPACITY,
         })
       );
       box.append(overlay);
@@ -428,7 +442,7 @@ function renderBoard(fen, ply, target, opts = {}) {
         stroke: color,
         "stroke-width": lineWidth,
         "stroke-linecap": "round",
-        opacity: 0.9,
+        opacity: ARROW_OPACITY,
       }),
       el("polygon", {
         points:
@@ -439,7 +453,7 @@ function renderBoard(fen, ply, target, opts = {}) {
         stroke: color,
         "stroke-width": lineWidth * 0.35,
         "stroke-linejoin": "round",
-        opacity: 0.9,
+        opacity: ARROW_OPACITY,
       })
     );
     box.append(overlay);
@@ -2229,8 +2243,8 @@ function renderMomentPanel() {
   if (narrative) {
     const card = document.createElement("section");
     card.className = "moment-card moment-narration";
-    card.setAttribute("aria-label", "Narace k tomuto tahu");
-    card.append(momentHead("Narace k momentu", narrative.title || "LLM rozbor"));
+    card.setAttribute("aria-label", "Komentář k tomuto tahu");
+    card.append(momentHead("Komentář tahu", narrative.title || "LLM rozbor"));
     const p = document.createElement("p");
     p.className = "moment-text";
     appendWithMoves(p, narrative.text);
@@ -2670,9 +2684,11 @@ async function render(data) {
   $("content").hidden = false;
   LAST_TIMELINE = data;
   try {
-    const stored = await chrome.storage.local.get({ boardSize: 320 });
+    const stored = await chrome.storage.local.get({ boardSize: 320, animSpeed: "normal" });
+    applyAnimSpeed(stored.animSpeed);
     applyBoardSize(stored.boardSize);
   } catch (error) {
+    applyAnimSpeed("normal");
     applyBoardSize(320);
   }
   renderHero(data);

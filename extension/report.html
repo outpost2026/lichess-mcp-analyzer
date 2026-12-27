@@ -474,6 +474,33 @@
         border-color: #3c5a72;
         background: rgba(143, 184, 216, 0.14);
       }
+      /* Prio sections (Kriticke zlomy, Rozbor): the two places used most often
+         get a stronger resting state than the rest of the nav. */
+      .quick-nav a.nav-key {
+        color: #e6f0f9;
+        border-color: #3c5a72;
+        background: rgba(143, 184, 216, 0.1);
+        font-weight: 700;
+      }
+      .quick-nav a.nav-key::before {
+        content: "";
+        display: inline-block;
+        width: 6px;
+        height: 6px;
+        margin-right: 5px;
+        border-radius: 50%;
+        background: var(--accent);
+        vertical-align: 2px;
+      }
+      .quick-nav a.nav-key:hover {
+        border-color: #5b86a8;
+        background: rgba(143, 184, 216, 0.18);
+      }
+      .quick-nav a.nav-key[aria-current="true"] {
+        color: #f5faff;
+        border-color: var(--accent);
+        background: rgba(143, 184, 216, 0.26);
+      }
       .hero,
       .panel,
       .stats,
@@ -913,7 +940,7 @@
         width: 100%;
         height: 100%;
         pointer-events: none;
-        filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
+        filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
       }
       .board-arrow--best {
         z-index: 1;
@@ -1801,9 +1828,9 @@
         <nav id="quick-nav" class="quick-nav" aria-label="Rychlá navigace">
           <a href="#overview">Přehled</a>
           <a href="#flow">Vývoj hry</a>
-          <a href="#swings">Kritické zlomy</a>
+          <a href="#swings" class="nav-key">Kritické zlomy</a>
           <a href="#mistakes">Chyby</a>
-          <a href="#narrative">Rozbor</a>
+          <a href="#narrative" class="nav-key">Rozbor</a>
           <a href="#stats">Statistiky</a>
           <a href="#phases">Fáze</a>
           <a href="#openings">Zahájení</a>

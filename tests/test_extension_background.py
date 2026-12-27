@@ -15,6 +15,8 @@ BACKGROUND = (ROOT / "extension" / "background.js").read_text(encoding="utf-8")
 CARD = (ROOT / "extension" / "card.js").read_text(encoding="utf-8")
 REPORT = (ROOT / "extension" / "report.js").read_text(encoding="utf-8")
 REPORT_HTML = (ROOT / "extension" / "report.html").read_text(encoding="utf-8")
+OPTIONS_HTML = (ROOT / "extension" / "options.html").read_text(encoding="utf-8")
+OPTIONS_JS = (ROOT / "extension" / "options.js").read_text(encoding="utf-8")
 
 
 def _function_body(source: str, name: str) -> tuple[str, str]:
@@ -132,6 +134,9 @@ def test_report_replays_engine_lines_and_shows_per_move_narration():
     assert 'card.append(momentHead("Linie enginu"));' in REPORT
     assert "PV není v datech timeline" in REPORT
     assert "sr-only" in REPORT and ".sr-only" in REPORT_HTML
+    # Human label instead of the machine-sounding "Narace k momentu".
+    assert 'momentHead("Komentář tahu"' in REPORT
+    assert "Narace k momentu" not in REPORT and "Narace k tomuto tahu" not in REPORT
     # Keyboard: comma/period step the line, space toggles playback, 0 resets.
     assert 'key === ","' in REPORT and 'key === "."' in REPORT
     assert 'key === "0"' in REPORT
@@ -158,6 +163,39 @@ def test_played_arrow_uses_severity_colour_and_polished_head():
     # Last-move square ring follows the arrow colour.
     assert "--sq-last-color" in REPORT and "sq-last-color" in REPORT_HTML
     assert "board-arrow--played" in REPORT
+    # Arrows are translucent so the pieces stay readable (was opacity 0.9).
+    assert "const ARROW_OPACITY = 0.6;" in REPORT
+    assert REPORT.count("opacity: ARROW_OPACITY,") == 3
+    assert "opacity: 0.9," not in REPORT
+
+
+def test_animation_speed_setting_options_and_report():
+    # Options page: select with the base + slower / faster tiers.
+    assert 'id="anim-speed"' in OPTIONS_HTML
+    for value in ('value="slow"', 'value="normal"', 'value="fast"'):
+        assert value in OPTIONS_HTML
+    assert 'animSpeed: "normal"' in OPTIONS_JS
+    assert '$("anim-speed").value = ' in OPTIONS_JS
+    assert 'animSpeed: $("anim-speed").value' in OPTIONS_JS
+    # Report: speed table, base = original timing, applied from storage.
+    assert "const ANIM_SPEED = {" in REPORT
+    assert "normal: { slide: 210, step: 1100 }" in REPORT
+    assert "function applyAnimSpeed(value)" in REPORT
+    assert "ANIM_MS = spec.slide;" in REPORT and "PV_STEP_MS = spec.step;" in REPORT
+    assert 'get({ boardSize: 320, animSpeed: "normal" })' in REPORT
+    assert "applyAnimSpeed(stored.animSpeed);" in REPORT
+    assert 'applyAnimSpeed("normal");' in REPORT
+    assert "let ANIM_MS" in REPORT and "let PV_STEP_MS" in REPORT
+
+
+def test_quick_nav_highlights_priority_sections():
+    # The two most used sections are marked in the markup and styled stronger.
+    assert '<a href="#swings" class="nav-key">Kritické zlomy</a>' in REPORT_HTML
+    assert '<a href="#narrative" class="nav-key">Rozbor</a>' in REPORT_HTML
+    assert REPORT_HTML.count('class="nav-key"') == 2
+    assert ".quick-nav a.nav-key {" in REPORT_HTML
+    assert ".quick-nav a.nav-key::before" in REPORT_HTML
+    assert '.quick-nav a.nav-key[aria-current="true"]' in REPORT_HTML
 
 
 def test_piece_motion_animates_engine_line_and_flagged_move():

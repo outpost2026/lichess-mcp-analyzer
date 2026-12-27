@@ -65,6 +65,50 @@ def test_new_model_candidates_are_allowlisted_and_provider_bound():
     assert all("api_key" not in str(item).lower() for item in options.values())
 
 
+def test_openrouter_overflow_profiles_are_allowlisted_and_catalogue_is_not_contract():
+    """OpenRouter fallback models (OpenCode Go limits) live in the profile catalogue.
+
+    The catalogue is configuration: it must resolve to OpenRouter and must not
+    be part of the narrative contract source hash (adding a model never
+    invalidates cached narratives).
+    """
+    import inspect
+
+    from lichess_analyzer_mcp.services import narrative_profiles, narrative_v2
+    from lichess_analyzer_mcp.services.narrative_pipeline import PROFILE_DEFINITIONS
+
+    overflow = {
+        "glm_or": "z-ai/glm-5.3-flash",
+        "glm_free": "z-ai/glm-5.3:free",
+        "gemini_flash": "google/gemini-3.8-flash",
+        "gemini_lite": "google/gemini-3.1-flash-lite",
+        "qwen_flash": "qwen/qwen3.8-flash",
+        "kimi_flash": "moonshotai/kimi-k3.2-flash",
+        "mistral_flash": "mistralai/mistral-5-flash",
+        "grok": "x-ai/grok-4.3",
+    }
+    for profile, model in overflow.items():
+        assert resolve_narrative_selection(profile) == {
+            "profile": profile,
+            "provider": "OpenRouter",
+            "model": model,
+        }
+    # deepseek-v4.1-flash-1214 via OpenRouter stays out (documented reasoning
+    # budget risk); it is only offered through the OpenCode Go `deepseek` profile.
+    assert all(
+        item["model"] != "deepseek/deepseek-v4.1-flash-1214"
+        for item in PROFILE_DEFINITIONS.values()
+    )
+    # Pipeline re-exports the same dict object the catalogue owns.
+    assert PROFILE_DEFINITIONS is narrative_profiles.PROFILE_DEFINITIONS
+    source = inspect.getsource(narrative_v2._contract_source_hash)
+    assert "narrative_profiles.py" not in source
+    assert '"narrative_pipeline.py"' in source
+    options = {item["id"]: item for item in narrative_profile_options()}
+    assert set(overflow) <= set(options)
+    assert all(options[name]["provider"] == "OpenRouter" for name in overflow)
+
+
 def test_depth_and_profile_options_are_safe(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "x")
     monkeypatch.delenv("OPENCODE_API_KEY", raising=False)

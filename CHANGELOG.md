@@ -8,6 +8,16 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [EXT-MOMENT-4] 2026-12-27: rychlost animace v nastavení, průsvitné šipky, OpenRouter overflow modely, komentář tahu, prio navigace (bridge 0.8.2, extension 0.8.6)
+
+- **Rychlost animace figur (options):** `animSpeed` v `chrome.storage.local`, select „Rychlost animace figur (slide v reportu)": `slow` = − (380 ms slide / 1600 ms krok), `normal` = výchozí (210 / 1100 = původní), `fast` = + (110 / 720). `options.js` DEFAULTS + load + save; `report.js` `ANIM_SPEED` + `applyAnimSpeed()` (čte se při načtení reportu vedle `boardSize`), škáluje slide i tempo automatického přehrávání. Harness: `slide:f2@210` / `@380` / `@110`.
+- **Šipky průsvitné:** `ARROW_OPACITY = 0.6` (dřív 0.9) pro tělo, hlavu i krátké šipky; jemnější drop-shadow. Figury pod šipkami jsou čitelné.
+- **OpenRouter overflow (vyčerpaný OpenCode Go):** katalog profilů přesunut z `narrative_pipeline.py` do nového `services/narrative_profiles.py` (re-export zachován, `PROFILE_DEFINITIONS` je stejný objekt) a **není v `_contract_source_hash`** – přidání modelu už neinvaliduje narace. Přidáno 8 OpenRouter profilů (ID ověřena v `openrouter.ai/api/v1/models`, 2026-12-27): `glm_or` (z-ai/glm-5.3-flash), `glm_free` (z-ai/glm-5.3:free), `gemini_flash` (google/gemini-3.8-flash), `gemini_lite` (google/gemini-3.1-flash-lite), `qwen_flash` (qwen/qwen3.8-flash), `kimi_flash` (moonshotai/kimi-k3.2-flash), `mistral_flash` (mistralai/mistral-5-flash), `grok` (x-ai/grok-4.3). `deepseek/deepseek-v4.1-flash-1214` přes OpenRouter záměrně ne (docs/05: trasa spálí 5000 tokenů reasoningem). Nové profily jsou katalogově ověřené, bez live smoke. **Důsledek přesunu:** source hash `narrative_pipeline.py` se jednorázově změnil → staré narration cache řádky se přegenerují (jako D71); další změny katalogu už cache neinvalidují.
+- **Text:** „Narace k momentu" → **„Komentář tahu"** (aria-label „Komentář k tomuto tahu").
+- **Quick-nav:** `Kritické zlomy` a `Rozbor` mají `class="nav-key"` – akcentní pilulka (tečka, rámeček, podklad, tučné) v klidu i při aktivním `aria-current`.
+- **Beze změny:** `game_full` 1.0, bridge 0.8.2, prompt/fact pack/validátor.
+- **Testy:** `tests/test_narrative_pipeline.py` +1 (8 overflow profilů, katalog mimo contract hash), `tests/test_extension_background.py` +2 a rozšířené testy (anim speed options+report, prio nav, průsvitné šipky, text Komentář tahu). 1034 passed / 18 deselected; ruff/mypy PASS (90 souborů).
+
 ## [EXT-MOMENT-3] 2026-12-27: flag = pozice po tahu + reálný slide (bez ducha) (bridge 0.8.2, extension 0.8.5)
 
 - **Duch odehraného tahu odstraněn** (`ghostMovePreview`, `GHOST_MS`, `.board-ghost`): DEV NOTES ho zamítly jako duplicitu šipky. Žádná poloprůhledná figura se už nepřidává.

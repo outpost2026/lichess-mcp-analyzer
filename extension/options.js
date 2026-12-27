@@ -8,6 +8,7 @@ const DEFAULTS = {
   defaultLlm: false,
   autoAnalyze: false,
   defaultDepth: 14,
+  animSpeed: "normal",
   narrativeDepth: "compact",
   jsonDir: LcbDownloads.DEFAULT_DIR,
   mdDir: LcbDownloads.DEFAULT_DIR,
@@ -120,6 +121,9 @@ async function load() {
   $("llm").checked = Boolean(stored.defaultLlm);
   $("auto").checked = Boolean(stored.autoAnalyze);
   $("depth").value = String(stored.defaultDepth || 14);
+  $("anim-speed").value = ["slow", "normal", "fast"].includes(stored.animSpeed)
+    ? stored.animSpeed
+    : "normal";
   $("narrative-depth").value = stored.narrativeDepth || "compact";
   $("json-dir").value = LcbDownloads.normalizeDir(stored.jsonDir);
   $("md-dir").value = LcbDownloads.normalizeDir(stored.mdDir);
@@ -157,6 +161,7 @@ async function save() {
     defaultLlm: $("llm").checked,
     autoAnalyze: $("auto").checked,
     defaultDepth: Number($("depth").value),
+    animSpeed: $("anim-speed").value,
     narrativeDepth,
     jsonDir: jsonDir || LcbDownloads.DEFAULT_DIR,
     mdDir: mdDir || LcbDownloads.DEFAULT_DIR,
