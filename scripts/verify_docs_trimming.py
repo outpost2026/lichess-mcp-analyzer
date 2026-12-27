@@ -1,9 +1,7 @@
-"""Verify docs trimming (81 -> 9 active files 2026-11-18; +1 aspirational doc 2026-11-20;
-+1 browser add-on plan 2026-12-03 = 11; + LLM narrative canon + new dated handoff
-2026-12-21 = 13; + new dated handoff 2026-12-23 = 14; superseded handoffs (11-17,
-12-21) moved to _ARCHIVE 2026-12-23 = 12). Budget 322 kB since 2026-12-22 (+2 kB over
-320 kB) to cover the OpenRouter default-model selection table
-(`docs/05_LLM_NARRATIVE_COACHING.md` §6.1); durable LLM narrative canon.
+"""Verify docs trimming (81 -> 9 active files 2026-11-18; active set stabilized at 12
+with dated CURRENT STATE handoff rotation via _ARCHIVE, latest 2026-12-27).
+Budget 322 kB. P127/GT-143 and P128/GT-144: gate checks current-state pointer,
+SUPERSEDED banners and the authoritative version snapshot against runtime code.
 
 Mirror of B2B-Knowledge-Base/TEMP_TRIMMING/gt_v2_parts/assemble_verify.py:
 print [OK]/[FAIL] per assertion, exit 1 if any fails.
@@ -11,6 +9,7 @@ Run: $env:PYTHONIOENCODING='utf-8'; python -X utf8 scripts/verify_docs_trimming.
 """
 
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -33,7 +32,7 @@ ACTIVE = {
     "03_ASPIRATIONAL_ROADMAP.md",
     "04_BROWSER_ADDON_PLAN.md",
     "05_LLM_NARRATIVE_COACHING.md",
-    "SESSION_HANDOFF_2026-12-23.md",
+    "SESSION_HANDOFF_2026-12-27.md",
 }
 # Digests and the contract may legitimately cite archived files as historical
 # provenance; operational docs may not.
@@ -73,6 +72,63 @@ chk(
     "active docs count == 12",
     len(docs_files) == 12 and set(docs_files) == ACTIVE,
     "= %d" % len(docs_files),
+)
+
+# 1b. P127/GT-143: jediny aktivni dated CURRENT STATE, nejnovejsi datum, SUPERSEDED banner
+pat_date = re.compile(r"^SESSION_HANDOFF_(\d{4}-\d{2}-\d{2})\.md$")
+active_h = [n for n in ACTIVE if pat_date.match(n)]
+archived_h = sorted(
+    (n, pat_date.match(n).group(1))
+    for n in os.listdir(ARCHIVE)
+    if pat_date.match(n) and os.path.isfile(os.path.join(ARCHIVE, n))
+)
+chk("single active CURRENT STATE handoff", len(active_h) == 1, "=%s" % active_h)
+if active_h and archived_h:
+    cur = active_h[0]
+    cur_date = pat_date.match(cur).group(1)
+    chk(
+        "CURRENT STATE is latest dated handoff",
+        all(cur_date > d for _n, d in archived_h),
+        "active=%s max_archived=%s" % (cur_date, max(d for _n, d in archived_h)),
+    )
+    no_banner = [n for n, _d in archived_h if "SUPERSEDED" not in read(os.path.join(ARCHIVE, n))]
+    chk("archived handoffs carry SUPERSEDED banner", not no_banner, "missing=%s" % no_banner)
+    stale_ptr = [
+        n
+        for n in ("README.md", "README_en.md", "docs/00_DOCS_CONTRACT.md")
+        if cur not in read(os.path.join(ROOT, n))
+    ]
+    chk("navigation points to active handoff", not stale_ptr, "missing=%s" % stale_ptr)
+
+
+# 1c. P128/GT-144: verzovy snapshot v handoffu sedi s runtime konstantami
+def const(rel, name):
+    m = re.search(r'\b%s\s*=\s*"([^"]+)"' % name, read(os.path.join(ROOT, rel)))
+    return m.group(1) if m else ""
+
+
+expected = {
+    "bridge_version": const("scripts/bridge.py", "VERSION"),
+    "extension_version": json.loads(read(os.path.join(ROOT, "extension/manifest.json")))["version"],
+    "prompt": const(
+        "src/lichess_analyzer_mcp/services/narrative_v2.py", "NARRATIVE_PROMPT_VERSION"
+    ),
+    "fact_pack": const(
+        "src/lichess_analyzer_mcp/services/narrative_v2.py", "NARRATIVE_FACT_PACK_VERSION"
+    ),
+    "validator": const(
+        "src/lichess_analyzer_mcp/services/narrative_v2.py", "NARRATIVE_VALIDATOR_VERSION"
+    ),
+    "vector": const(
+        "src/lichess_analyzer_mcp/services/narrative_vector.py", "NARRATIVE_VECTOR_VERSION"
+    ),
+}
+fm = read(os.path.join(DOCS, active_h[0])).split("---", 2)[1] if active_h else ""
+mismatch = [k for k, v in expected.items() if v and v not in fm]
+chk(
+    "CURRENT STATE version snapshot matches code",
+    not mismatch,
+    "mismatch=%s expected=%s" % (mismatch, expected),
 )
 
 # 2. no duplicate SHA256 among tracked md/json
@@ -121,6 +177,8 @@ for name in ACTIVE - DIGEST_FILES:
         continue
     txt = read(p)
     for a in archived_names:
+        if a.startswith("."):
+            continue  # local hidden state (e.g. .ai_state.json), not a doc pointer
         if a in txt:
             leaks.append("%s -> %s" % (name, a))
 chk("no archived-filename references in operational docs", not leaks, "count=%d" % len(leaks))

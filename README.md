@@ -4,11 +4,11 @@
 
 **MCP server pro analýzu šachových partií, detekci vzorových chyb (pattern library jako kompresní model dle T. Mikolova) a spaced repetition trénink (SM-2-like; FSRS zatím neimplementován).**
 
-> **Nová session:** začni v `docs/SESSION_HANDOFF_2026-12-23.md` (current stav, příkazy, otevřené položky). LLM narativní coaching (kánon, fact pack, pipeline, volba modelu): `docs/05_LLM_NARRATIVE_COACHING.md`.
+> **Nová session:** začni v `docs/SESSION_HANDOFF_2026-12-27.md` (jediný current state + verzový snapshot, příkazy, otevřené položky). LLM narativní coaching (kánon, fact pack, pipeline, volba modelu): `docs/05_LLM_NARRATIVE_COACHING.md`.
 
 > **Standing goal (dev notes 2026-12-21):** vytvořit custom originální coaching a analytický nástroj pro zlepšení a pochopení šachové hry. Každá iterace zvyšuje SNR (deterministický fakt → narativ → board), ne objem dat.
 
-Verze: `0.1.0` (balíček) | Bridge **`0.8.0`** | Extension **`0.8.0`** | Stav (2026-12-25; všech 7 Gemini ISSUE-1..7 hotových, P1/P3/P4 deep plánu: single-user historie, `recommend_deep`, deep PV/snapshot fakta + historická fakta s `include_history`, claims audit v deep pipeline (draft+finále, tvrdý retry/gate), deep blueprint 1.0 (5 sekcí, max 3200 znaků, vlastní draft/editor prompt), bakeoff editorů (doporučen Luna), N8 JSON-first telemetrie, handoff v3 (D60-D63: `board_phase` queenless fix, gambit repertoire KB, aditivní `comeback_turning_points`, deep-only `pv_played` probe), D64 kalibrovaná přesnost (Lichess-style `lichess_winprob_exp` 94,5→87,5 % na `mzIxzQ0q`; UI staví kvalitu tahů, přesnost s metodou), kandidátní profily modelů, skutečné ceny API volání): **single-game pipeline [3.0]** (compact 3.0 default, detailed 1.2) + LLM narativní coaching přes OpenRouter (`openai/gpt-6-luna`) s fallbackem OpenCode Go (`glm-5.3-flash`) | Testy: **911 passed / 18 deselected** (fast gate; 18 real-engine testů je deselected, spustí se přes `pytest -m real_engine`) | mypy: **PASS** (87 souborů) | Nástrojů: **18** | Schémata: compact 3.0 (2.9/2.8/2.7/2.6 legacy) / detailed 1.2 / cross-game 1.4 / game_full 1.0
+Verze: `0.1.0` (balíček) | Bridge **`0.8.1`** | Extension **`0.8.1`** | Stav (2026-12-27, HEAD `d4d91a6`, D71; podrobnosti a verzový snapshot v `docs/SESSION_HANDOFF_2026-12-27.md` §0, historie v `CHANGELOG.md`): **single-game pipeline [3.0]** (compact 3.0 default, detailed 1.2, cross-game 1.4, `game_full` 1.0) + LLM narativní coaching (prompt 3.2 / fact pack 3.4 / validátor 2.9 / vector 0.4) přes OpenRouter (`openai/gpt-6-luna`) s fallbackem OpenCode Go (`glm-5.3-flash`) | Testy: **1012 passed / 18 deselected** (fast gate; 18 real-engine testů přes `pytest -m real_engine`) | mypy: **PASS** (88 souborů) | Nástrojů: **18** | Detektor: `DBCL-20261117-dev`
 
 
 ## Proč?
@@ -582,7 +582,7 @@ lichess-analyzer-mcp/
 ## Stav projektu
 
 Aktuální kontrakty, validační vzorek, otevřené položky a pravidla pro agenta:
-`docs/SESSION_HANDOFF_2026-12-23.md`. Historie releasů: `CHANGELOG.md`.
+`docs/SESSION_HANDOFF_2026-12-27.md`. Historie releasů: `CHANGELOG.md`.
 Root causes a datovaná měření z dřívějších iterací: `docs/01_EVIDENCE_DIGEST.md`.
 Reprezentativní coaching výstupy: `docs/02_COACHING_EXEMPLARS.md`.
 

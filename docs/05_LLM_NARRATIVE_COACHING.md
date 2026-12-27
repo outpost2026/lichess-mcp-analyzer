@@ -1,6 +1,6 @@
 # LLM narativní coaching — aktuální kánon
 
-**Datum:** 2026-12-23 · **Status:** AKTIVNÍ kánon pro LLM narativní coaching  
+**Datum:** 2026-12-27 · **Status:** AKTIVNÍ kánon pro LLM narativní coaching (verze viz `SESSION_HANDOFF_2026-12-27.md` §0)  
 **Rozsah:** single-game LLM narativ, volba modelu/hloubky a derived per-pozice analýza v lokalním bridge/extension.  
 **Kontrakty:** `docs/COMPACT_JSON_FOR_LLM.md` (compact 3.0 / detailed 1.2) a `docs/00_DOCS_CONTRACT.md`; tato vrstva nemění jejich schémata.
 
@@ -11,7 +11,7 @@ Historický audit z 2026-12-21 (E01–E16, měření tří her, rešerše a star
 ## 1. Kontrakt a hranice
 
 - **Zdroj pravdy** je deterministický výsledek analýzy: `compact 3.0`, `detailed 1.2`, `game_full 1.0`. Narace ani per-pozice deep-dive nevytvářejí nový plnohodnotný report kontrakt.
-- **Fact pack** je verzovaná derived projekce `narrative_fact_vector` **v0.4** (`src/lichess_analyzer_mcp/services/narrative_vector.py`; fact pack **3.3**, prompt **3.1**, validátor **2.8**):
+- **Fact pack** je verzovaná derived projekce `narrative_fact_vector` **v0.4** (`src/lichess_analyzer_mcp/services/narrative_vector.py`; fact pack **3.4**, prompt **3.2**, validátor **2.9** dle `services/narrative_v2.py`):
   - výsledek hráče, zahájení, tempo, ukončení partie (`game.termination`; `time_forfeit` apod. se ve fact packu zmíní), ACPL / varování k ACPL + mate-aware `acpl_capped`/`accuracy_capped` (cap ±1000; raw ACPL zůstává);
   - profil fází (ACPL, tahy, chyby), `phases_capped` (`phase_profile.<fáze>.acpl_capped`) a fáze bez zaznamenané chyby; render použije capped ACPL, jen když se liší od raw;
   - taktické motivy D65 z `flagged_moves[].tactical_motifs` (role `executed`/`missed`/`allowed`, české věty s figurou, polem a cílem; `missed` = správné pokračování, `allowed` = jen engine varianta); staré `motif_type` se jako motiv nepresentuje;
@@ -19,7 +19,7 @@ Historický audit z 2026-12-21 (E01–E16, měření tří her, rešerše a star
   - `Soupeřovy tahy (odvozeno z okolních šancí)` — odvozený win-prob profil soupeře z `opponent_moves[]` (bez engine klasifikace soupeře; `best` se netvrdí);
   - zlomové tahy (win-prob před→po, fáze, klasifikace, best move, rank, PV, případně `prev_move`/`prev_move_label` předchozího soupeřova tahu), rozhodující tahy, případné piece reads, pattern hypotézy; technické štítky se renderují do přirozené češtiny (`otevřený sloupec`, `volný pěšec`, bez „bez matu i šachu“ defaultně). `prev_move_label` je číslovaný (např. `10... Qxe4`) a groundinguje citace předchozích tahů v claim auditu.
 - `build_fact_pack_v2()` je jediný renderer faktů; LLM nikdy nedostává raw compact/detailed JSON. Produkční default fact packu je `base` (`NARRATIVE_FACT_VARIANT=rich` přidává PV; gold sada referenční vektory počítá s `include_pv=True`).
-- **D68–D70 (0.8.1; prompt 3.1 / fact pack 3.3 / validátor 2.8 / blueprint 1.1):** async jobs, kanonická cache identita; kauzální storytelling bez negativních výčtů; sanitizovaný fact pack; validátor chytá `jargon` a `kontrola:`; editor gate jen na tvrdé chyby (`soft_warning_only`); `best_phase` z capped ACPL; epistemic disclaimer banned; `generic` jen bez anchoru; `output_diagnostics`; explicitní provider mimo soft negative cache; deep 150 s/bridge 180 s/editor 90 s; JSONL log selhání.
+- **D68–D71 (0.8.1; prompt 3.2 / fact pack 3.4 / validátor 2.9 / blueprint 1.1):** async jobs, kanonická cache identita; kauzální storytelling bez negativních výčtů; sanitizovaný fact pack; validátor chytá `jargon` a `kontrola:`; editor gate jen na tvrdé chyby (`soft_warning_only`), editor nesmí přidat novou tvrdou chybu; `best_phase` z capped ACPL; epistemic disclaimer banned; `generic` jen bez anchoru; `output_diagnostics`; explicitní provider mimo soft negative cache; deep 150 s/bridge 180 s/editor 90 s; JSONL log selhání; D71 outcome gate, role motivů, česká notace, invalidace v2 narrative cache.
 - **Výchozí narace:** krátký `compact` (jeden LLM call, limit 1 600 znaků, soft 1 480), `temperature=0.0`, `max_tokens=12000`.
 - **Výchozí prompt:** produkční `base-v2` (`services/narrative_v2.py`). Prompt `gold-v3` (`services/narrative_gold.py`, facts v0.2) je experimentální kandidát; `gold-v1` a `gold-v2` zůstávají verzované pro reprodukci.
 - **Validace:** `validate_narrative_format` + `validate_specificity` + `validate_outcome_claim`; navíc `narrative_quality_violations` (boilerplate/terminologie/self-logging fráze jako `materiál na horizontu`, `bez matu i šachu`, `otevřený soubor`, `zapiš`, `poznamenej`, `po hře spočítej`). Tvrdá porušení blokuje bridge, soft porušení (`too_long`, `ungrounded_number:*`, `generic:*`) propouští s warningem. Claim-level audit `services/narrative_claims.py` (0.2) je deterministická vrstva: v deep pipeline (`run_narrative_pipeline(..., vector=...)`) audituje draft i finále, kritické skupiny (outcome, moves, numbers, phases) jdou do tvrdého kontraktu = retry a bridge blokace (`claim_*` tokeny); renderované procento z `quality_share` je groundované. `llm.narrative_pipeline.claim_audit` nese summary přijatého běhu, `claim_audit_attempts` všech pokusů; `editor_skipped` říká, zda čistý draft přeskočil editor.
@@ -28,16 +28,16 @@ Historický audit z 2026-12-21 (E01–E16, měření tří her, rešerše a star
 
 ---
 
-## 2. Architektura a tok dat (stav 2026-12-22)
+## 2. Architektura a tok dat (stav 2026-12-27, D71)
 
-Bridge **0.7.0**, extension **0.7.0**.
+Bridge **0.8.1**, extension **0.8.1** (verze viz `SESSION_HANDOFF_2026-12-27.md` §0).
 
 ```
 html report (extension/report.html + report.js)
   |-- timeline / engine data: GET /games/{id}/timeline?color=&depth=
-  |-- narace:
-  |     compact: GET /games/{id}/narrative?...  (max 28 s)
-  |     deep:    POST /jobs {kind:narrative, ...} -> GET /jobs/{id} (budget 150 s)
+  |-- narace (D68: compact i deep pres async jobs):
+  |     compact: POST /jobs {kind:narrative, ...} -> GET /jobs/{id} (budget 95 s, frontend poll 240 s)
+  |     deep:    POST /jobs {kind:narrative, ...} -> GET /jobs/{id} (budget 150 s, bridge 180 s)
   |     UI přímo v sekci Trenérský rozbor: depth (compact|deep), profile, editor profile
   |-- přepočet hry: POST /jobs {kind:analysis, depth:16|18|20, force:true}
   |-- jedna pozice: POST /jobs {kind:position, fen, depth:20|22|24, multipv:3}
@@ -94,7 +94,7 @@ services/coaching_base.safe_llm_call -> services/llm_client.py
 - **`gold-v3` + facts v0.2 (Luna):** gate **16/16**, 201 supported / 0 unsupported, Ø 767 znaků, Ø $0,001325, Ø 15,9 s; kritická zátěž 0/16.
 - **Deep = GLM draft → Luna editor (gold-v3, facts02):** gate **16/16**, 343 supported / 0 unsupported, Ø 894 znaků, Ø latence 24,3 s; slepá recenze DeepSeek proti `gold-v3` Luna compact: Ø 4,68 vs 4,66, **coaching_value 4,38 vs 3,94**, evidence 4,94 vs 4,88, critical 0/16 vs 0/16, páry 5/6/5. Je to nejlepší dnes měřený kompromis kvalita/grounding, ale dražší (2 volání) a pomalejší.
 - Izolovaný pozitivní facts v0.2 (bez změny promptu) byl neutrální (Ø 4,62 vs 4,65; coaching_value 3,75 vs 3,69), takže samotná čísla nestačí — rozhoduje struktura promptu a schopnost modelu dodat přenositelný význam.
-- Aktuální stav: produkční default zůstává `base-v2` + `compact`; `gold-v3` a `deep` jsou experimentální/opt-in. Testy: **911 passed / 18 deselected**, mypy PASS (87 souborů).
+- Aktuální stav (D71): produkční default zůstává `base-v2` + `compact`; `gold-v3` a `deep` jsou experimentální/opt-in. Testy **1012 passed / 18 deselected**, mypy PASS (88 souborů), bridge/extension **0.8.1**; D71 live 6/6 OK.
 
 ### Reanalýza a per-pozice deep-dive
 
@@ -145,4 +145,6 @@ services/coaching_base.safe_llm_call -> services/llm_client.py
 ## D71 (prompt 3.2 / fact pack 3.4 / validátor 2.9)
 
 - Motivy mají roli (tvůj/správný tah/odpověď soupeře), hrozba ≠ zisk, max 6 řádků; editor jen bez nové tvrdé chyby.
+- Opraven outcome gate v přirozeném slovosledu, tokeny odmítané validátorem ve fact packu a česká notace figur; veškeré v2 narrative cache řádky invalidovány verzním bumpem.
+- Live 3 hry × compact/deep: 6/6 OK, `format_valid: true`, `claim_violations: []`, deep `editor_skipped: true` 3/3, Ø wall 45,3 s; gold `data/narrative_gold_submissions_d71_20261226.json` + `data/gold_d71_20261226/`.
 

@@ -8,6 +8,13 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [DOCS-TRIM] 2026-12-27: current-state sync, archive stale snapshots, P127/P128 gate
+
+- Nový jediný CURRENT STATE + autoritativní verzový snapshot: `docs/SESSION_HANDOFF_2026-12-27.md` (HEAD `d4d91a6`, D71, 1012 passed / 18 deselected, ruff/mypy PASS 88 files, bridge/extension 0.8.1, compact 3.0 / detailed 1.2 / cross-game 1.4 / `game_full` 1.0, prompt 3.2 / fact pack 3.4 / validátor 2.9 / vector 0.4 / deep 1.1 / blueprint 1.1 / claim audit 0.2, KB 1.1).
+- Archivace bez mazání (`git mv` / `Move-Item`, integrity snapshot count+bytes, P84–P89, P4): `docs/SESSION_HANDOFF_2026-12-23.md` → `_ARCHIVE/` se `SUPERSEDED` bannerem; 4 `.session/` snapshoty → `_ARCHIVE/.session/`; lokální ignored `.ai_state.json` (D64 snapshot) → `_ARCHIVE/.ai_state.json` a nový čistý `.ai_state.json` na D71.
+- Oprava stale navigace a verzí v `00_DOCS_CONTRACT`, `01_EVIDENCE_DIGEST`, `03_ASPIRATIONAL_ROADMAP`, `05_LLM_NARRATIVE_COACHING`, `AUDIT_INTEGRATION`, `CLI_USAGE`, `PATTERN_DISCOVERY_METHODOLOGY`, `README.md`, `README_en.md` (P128 / GT-144: jedno číslo na jednom místě, ostatní odkazují).
+- `scripts/verify_docs_trimming.py` rozšířen o mechanický P127/P128 gate: jediný aktivní dated handoff, nejnovější datum vs `_ARCHIVE/`, `SUPERSEDED` banner, navigační ukazatele a porovnání verzového snapshotu s runtime konstantami (`VERSION`, `manifest.json`, `NARRATIVE_PROMPT_VERSION`, `NARRATIVE_FACT_PACK_VERSION`, `NARRATIVE_VALIDATOR_VERSION`, `NARRATIVE_VECTOR_VERSION`).
+
 ## [NARRATIVE-REVIEW] D71: outcome gate, motif roles, clean fact pack (prompt 3.2, fact pack 3.4, validator 2.9)
 
 - Fixed: inverted result in natural word order ("partii jsi prohrál") passed the gate; "vyhrál jsi věž" was read as a game result.

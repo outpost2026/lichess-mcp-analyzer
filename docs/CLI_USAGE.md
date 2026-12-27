@@ -34,12 +34,12 @@ Ověření, že server i tools jsou dostupné:
 ## 1. Jednotný CLI: `scripts/coach.py`
 
 Jeden vstupní bod pro všechny reálné workflow. **Výchozí výstup je compact
-JSON 2.7** (schema `schemas/single_game_v2_compact_2.9.json`); detailed 1.2 je
+JSON 3.0** (schema `schemas/single_game_v2_compact_3.0.json`); detailed 1.2 je
 opt-in přes `--format detailed`. **Výchozí rozsah jsou obě barvy** (D24):
 jedna hra = jeden JSON s oběma perspektivami, klíčovaný `{"white": …, "black": …}`.
 
 ```powershell
-# jedna hra -> compact 2.9, obě barvy, klíčovaný JSON (výchozí)
+# jedna hra -> compact 3.0, obě barvy, klíčovaný JSON (výchozí)
 .\.venv\Scripts\python.exe -X utf8 scripts\coach.py --game-id FVhqtv1S --no-llm --out data\reports\FVhqtv1S.json
 
 # jen jedna perspektiva (výstup je pak plochý objekt, ne klíčovaný)
@@ -96,7 +96,7 @@ aggregate: {"games": 3, "mean_acpl": 191.4, "flags": {"blunder": 2, "mistake": 6
 
 Tenký wrapper nad `coach.py`: stejná pipeline, ale zapisuje rovnou do
 `data\reports\` a vypisuje lidský souhrn. **Výchozí jsou obě barvy**
-a **`--format both`** (compact 2.9 + detailed 1.2 v jednom souboru).
+a **`--format both`** (compact 3.0 + detailed 1.2 v jednom souboru).
 
 ```powershell
 # obě barvy, compact + detailed, jeden JSON (výchozí)
@@ -127,7 +127,7 @@ a **`--format both`** (compact 2.9 + detailed 1.2 v jednom souboru).
 | `--pgn PATH` | alternativa k `game_id`; cesta relativně k repozitáři |
 | `--username` | tvůj Lichess nick; určí barvu automaticky |
 | `--color white\|black\|both` | výchozí `""` = obě barvy |
-| `--format compact\|detailed\|both` | výchozí `both` (compact 2.9 + detailed 1.2) |
+| `--format compact\|detailed\|both` | výchozí `both` (compact 3.0 + detailed 1.2) |
 | `--depth N` | výchozí `14` (auto politika: 12/14/16/18) |
 | `--mode fast\|deep` | `fast` = 60 s deadline, `deep` = 120 s |
 | `--out PATH` | výchozí `data\reports\single_game_{id}_{ts}.json` |

@@ -1,6 +1,6 @@
 ---
-title: Session handoff — lichess-mcp-analyzer (2026-12-23)
-status: CURRENT STATE / PŘEDÁVACÍ ARTIFACT
+title: Session handoff - lichess-mcp-analyzer (2026-12-23)
+status: SUPERSEDED (2026-12-27) - historicky snapshot; ne Current State
 repo: outpost2026/lichess-mcp-analyzer
 branch: main
 contracts: compact 3.0 | detailed 1.2 | cross-game 1.4 | game_full 1.0
@@ -12,9 +12,14 @@ last_docs_audit: 2026-12-25
 narrative_canon: docs/05_LLM_NARRATIVE_COACHING.md
 ---
 
-# Session handoff — aktuální stav (2026-12-23)
+# Session handoff — historický snapshot (2026-12-23)
 
-Tento dokument je **vstupní bod pro novou session** a jediný CURRENT STATE artefakt.
+> **SUPERSEDED (2026-12-27):** Tento soubor je historický datovaný snapshot s pozdějšími
+> inline dodatky do D64 (viz update níže). Aktuální jediný CURRENT STATE artefakt je
+> `docs/SESSION_HANDOFF_2026-12-27.md` (HEAD `d4d91a6`, D71, 1012 passed, bridge/extension 0.8.1).
+> Needitovat jako current; historie releasů je v `CHANGELOG.md`.
+
+Tento dokument byl **vstupním bodem pro novou session** do 2026-12-27.
 Nahrazuje předchozí datované handoffy; jejich superseded verze jsou od 2026-12-23
 přesunuty do `_ARCHIVE/` (git historie), v aktivních docs již nejsou. Stav kódu byl
 znovu ověřen na HEAD `9885148` dne

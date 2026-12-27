@@ -16,7 +16,7 @@ vzešlé z kalibračního vlákna (Tutor, Insights, hloubkový rozbor pipeline).
 Každý má gate a měřítko přijetí.
 
 **Hranice (P1 - jeden zdroj pravdy).** Tento soubor nekopíruje:
-- current state -> `SESSION_HANDOFF_2026-12-23.md`,
+- current state -> `SESSION_HANDOFF_2026-12-27.md` (verzový snapshot D71),
 - runtime kontrakt -> `COMPACT_JSON_FOR_LLM.md` + `schemas/`,
 - závazná rozhodnutí D1-D41 -> `AUDIT_INTEGRATION_2026-11-13.md`,
 - cross-game discovery track -> `PATTERN_DISCOVERY_METHODOLOGY.md` §12.
@@ -87,7 +87,7 @@ platnosti. Nové decisiony této kalibrace jsou **D42-D53**
 
 | ID | Co | Proč | Jak | Dopad | Složitost | ROI | Odhad | Acceptance / gate |
 |---|---|---|---|---|---|---|---|---|
-| I1 | Insight karty: accuracy / acpl / awareness / `%clk` / material / piece / phase / opening x `n` + práh | Číslo bez N a dimenze je šum; naše reporty N neuvedou | Jen z cache 2.9 (`summary`, `decisive_moves`, `momentum_moves`, `piece_reads`, per-move cpl, `%clk`); `n<prah -> null` / "insufficient data" | Největší SNR zisk | S-M | vysoké (P>0.8) | 1 iterace | 3 známé hry, deterministický soulad, každá metrika nese `n`; `precision` zůstává `not_calibrated` |
+| I1 | Insight karty: accuracy / acpl / awareness / `%clk` / material / piece / phase / opening x `n` + práh | Číslo bez N a dimenze je šum; naše reporty N neuvedou | Jen z cache 3.0 (`summary`, `decisive_moves`, `momentum_moves`, `piece_reads`, per-move cpl, `%clk`); `n<prah -> null` / "insufficient data" | Největší SNR zisk | S-M | vysoké (P>0.8) | 1 iterace | 3 známé hry, deterministický soulad, každá metrika nese `n`; `precision` zůstává `not_calibrated` |
 | I4 | Drill-down `example_ply` u karty | Insights "Some of the games used..." uzavírá smyčku metrika -> tah | Deterministický výběr ply z cache; žádné cizí game ID | Closure | S | střední | součást I1 | ply + SAN + cp z cache |
 | I5 | Vyvážené highlighty (1/2 +, 1/2 -, dedup dimenzí) | Tutor `mixedBag` brání jednostrannému výkladu | Ranking karet z I1; nezmění `strength`/`confidence` | Důvěryhodnost | S | střední | součást I1 | žádná dimension se neopakuje; obě znaménka |
 | I2 | `escape_rate` (luck): "soupeř nepotrestal moji chybu" | Lichess má `luck` jako prvotřídní metriku; spočítatelné z `win_prob`, anonymous-bezpečné | Moje chyba (cpl > prah) + soupeřův actual >> best -> escape; `%` + `n` | Nová osa, doplňuje `decisive_moves` | M | stredni-vysoké (P~0.6, hypoteza) | 1-2 iterace | D43: hypotéza, validace >=3 her; bez signalu DROP |

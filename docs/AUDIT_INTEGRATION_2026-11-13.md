@@ -4,15 +4,15 @@ date: 2026-11-14
 verze: 1.1
 status: ZÁVAZNÝ ROZHODOVACÍ ARTEFAKT
 audit_head: 7e828b02
-navaznost: PATTERN_DISCOVERY_METHODOLOGY.md (v1.7), COMPACT_JSON_FOR_LLM.md (v2.7), SESSION_HANDOFF_2026-12-23.md, 01_EVIDENCE_DIGEST.md, 00_DOCS_CONTRACT.md
+navaznost: PATTERN_DISCOVERY_METHODOLOGY.md (v1.7), COMPACT_JSON_FOR_LLM.md (v3.0), SESSION_HANDOFF_2026-12-27.md, 01_EVIDENCE_DIGEST.md, 00_DOCS_CONTRACT.md
 změny_1_1: Tier 1-3 provedeny 2026-11-14; `game_full` 1.0 implementován a zdokumentován (`COMPACT_JSON_FOR_LLM.md` Appendix A); T3.3 (interaction events) vědomě neimplementováno do measurement spec.
 účel: Zaznamenat, co z auditu 2026-11-13 platí, co bylo překlasifikováno a jak se tím mění plán. Nahrazuje dosavadní pořadí prací pro single-game větev; nemění cross-game kontrakty.
 ---
 
 > **Čtecí poznámka 2026-11-18 (review):** Tento dokument je dobový záznam rozhodnutí
 > ze 13.–17. 11. Níže se na některých místech objevuje „compact 2.1" jako tehdejší
-> kontext D9/D24/D35. **Current kontrakt je compact 2.9** (`SESSION_HANDOFF` §2,
-> `COMPACT_JSON_FOR_LLM.md`, `SUPPORTED_VERSIONS=("2.6","2.7")`). Stejně tak zmínka
+> kontext D9/D24/D35. **Current kontrakt je compact 3.0** (`SESSION_HANDOFF_2026-12-27.md` §0,
+> `COMPACT_JSON_FOR_LLM.md`, `SUPPORTED_VERSIONS=("2.6","2.7","2.8","2.9","3.0")`). Stejně tak zmínka
 > o `interaction` v D7 (§5) je záměr: T3.3 zůstává neimplementováno (§6) a
 > `game_full` 1.0 jej neobsahuje. Závazné znění D13–D35 je v §12, D38–D40 v §14.
 
@@ -389,7 +389,7 @@ ještě koncovku nedělá; oba výklady jsou obhajitelné.
 | **D41** | **Výchozí `phase_method` zůstává `ply_segment`.** `material` (`chess_phase`) zůstává dostupný opt-in přes pole `phase_method`; nemění se žádné schéma ani `DETECTOR_VERSION`. | Změna režimu by zasáhla 0,62 % flagů a v jediném případě by odebrala R právě u instruktivního kolapsu. Cena migrace (cache, testy, narativ) převyšuje přínos. Decision earned from measurement, ne z názoru. |
 | **D41a** | Měření je reproducibility artefakt v gitignored `data/runs`; pokud se změní detektor R nebo prahy, je nutné jej spustit znovu. | Zabraňuje „zastaralému decisionu" bez důkazu. |
 
-Souhrn aktuálního stavu a předávací artifact: `docs/SESSION_HANDOFF_2026-12-23.md`.
+Souhrn aktuálního stavu a předávací artifact: `docs/SESSION_HANDOFF_2026-12-27.md`.
 
 ---
 
@@ -408,7 +408,7 @@ runtime, schémata, detektor ani admitční gate.
 | **D45** | A3 (SRS labely) a A4 (single-game drill) jsou odděleny od cross-game P5 (lesson compiler + A/B měřený outcome). P5 zůstává ve svém tracku s jednotkou `event`; A4 pracuje s jednotkou `game` a nesmí fabrikovat obtížnost úlohy. | Záměry A3/A4. Zabraňuje dvěma pravdám o "tréninkovém loopu". |
 
 Aktuální plán, pořadí a gates jsou v `docs/03_ASPIRATIONAL_ROADMAP.md`;
-current state v `docs/SESSION_HANDOFF_2026-12-23.md`.
+current state v `docs/SESSION_HANDOFF_2026-12-27.md`.
 
 ### 16.1 Rozhodnutí D46 (2026-11-20) - uzavření Q4 experimentu (I7)
 

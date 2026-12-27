@@ -4,9 +4,9 @@
 
 **An MCP server for analyzing chess games, detecting recurring mistake patterns (the pattern library as a compression model per T. Mikolov), and spaced-repetition training (SM-2-like; FSRS is not implemented yet).**
 
-> **New session:** start at `docs/SESSION_HANDOFF_2026-12-23.md` (current state, commands, open items).
+> **New session:** start at `docs/SESSION_HANDOFF_2026-12-27.md` (single current state + version snapshot, commands, open items).
 
-Version: `0.1.0` | State (2026-11-18): **single-game pipeline [2.15]** (compact 3.0 default, detailed 1.2) | Tests: **556 fast** (excluding `test_engine_client.py`) / 18 real-engine (pinned Stockfish 18) | Tools: **18** | Schemas: compact 2.9 / detailed 1.2 / cross-game 1.4 / game_full 1.0
+Version: `0.1.0` | Bridge / extension: **0.8.1 / 0.8.1** | State (2026-12-27, HEAD `d4d91a6`, D71; see `docs/SESSION_HANDOFF_2026-12-27.md` §0): **single-game pipeline [3.0]** (compact 3.0 default, detailed 1.2, cross-game 1.4, `game_full` 1.0) + LLM narrative coaching (prompt 3.2 / fact pack 3.4 / validator 2.9 / vector 0.4) | Tests: **1012 passed / 18 deselected** (`pytest -m real_engine` for real-engine) | Tools: **18** | Detector: `DBCL-20261117-dev`
 
 
 ## Why?
@@ -434,7 +434,7 @@ lichess-analyzer-mcp/
 
 ## Project status
 
-Current contracts, validation sample, open items, and agent rules: `docs/SESSION_HANDOFF_2026-12-23.md`. Release history: `CHANGELOG.md`. Root causes and dated measurements from earlier iterations: `docs/01_EVIDENCE_DIGEST.md`. Representative coaching outputs: `docs/02_COACHING_EXEMPLARS.md`.
+Current contracts, version snapshot, open items, and agent rules: `docs/SESSION_HANDOFF_2026-12-27.md`. Release history: `CHANGELOG.md`. Root causes and dated measurements from earlier iterations: `docs/01_EVIDENCE_DIGEST.md`. Representative coaching outputs: `docs/02_COACHING_EXEMPLARS.md`.
 
 
 ## Documentation
