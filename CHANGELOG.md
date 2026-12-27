@@ -8,6 +8,18 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [EXT-MOMENT-2] 2026-12-27: barvy chyb, polish šipek, pohyb figur, úklid metatextu (bridge 0.8.2, extension 0.8.4)
+
+- **Barva odehraného tahu podle závažnosti (`report.js`):** `CLASS_ARROW_COLOR` (sdílí paletu s legendou grafu) – nepřesnost tyrkysová, chyba oranžová, hrubá chyba červená; modrá jen pro tah bez chyby, zelená zůstává nejlepší tah enginu. Rámeček posledního tahu (`--sq-last-color`) má stejnou barvu. Legenda pod deskou přepsána.
+- **Polish šipek:** šipka je nyní round-capped tělo + trojúhelníková hlava (polygon) dle Chessgroundu (`svg.ts`: `<line>` + marker se špičkou na cíli), bez kroužku přes cílovou figuru; jemný `drop-shadow`. Kratší (knight) tahy mají fallback linku.
+- **Pohyb figur (Lichess-style slide, Web Animations API):**
+  - přehrávač linie: mezi kroky se posune figura, která se pohnula (`animateBoardTransition(prevFen, nextFen)` – FEN diff, páruje zmizelé/vzniklé figury stejného druhu; rošáda = král + věž, braní = jen braný tahající kámen, vzad i reset = rewinding přesunu);
+  - výběr flagovaného tahu: na statické desce `fen_before` přejede poloprůhledný duch odehraného tahu (`ghostMovePreview`) a na cíli zmizí (pozice i šipky zůstávají čitelné); úvodní načtení stránky je bez animace;
+  - `prefers-reduced-motion: reduce` animace vypne (`boardAnimationsAllowed()`); bez WAAPI se nic nespustí.
+- **Úklid metatextu u „Linie enginu":** pryč je „Nejlepší linie" v hlavičce, počítadlo „krok 0 z 5", věta „Narace k tomuto tahu není k dispozici…" i „Rozbor tento tah samostatně nezmiňuje…". Hlavička = jen „Linie enginu"; stav pro čtečky je `sr-only` (`aria-live`), viditelný text zůstává jen u zkrácené linie (`Sestaveno x z y tahů linie`) a u chybějící PV (`PV není v datech timeline`).
+- **Beze změny:** `game_full` 1.0 ani bridge (žádná data navíc); animace v minideskách panelu Kritické zlomy byla zamítnuta.
+- **Testy:** `tests/test_extension_background.py` +2 statické regresní testy (barvy + hlava šipky + sq-last-color; pohyb figur + ghost + reduced-motion), upravený test odstraněného metatextu. Headless Chrome harness v temp: `slide:` animace ověřeny pro pěšce, krále, rošádu (`slide:f8,slide:g8`) i ghost (`data-anim-select="ghost"`), screenshoty ve fázi letu.
+
 ## [EXT-MOMENT] 2026-12-27: kritické zlomy jako přehratelná linie + narace k tahu (bridge 0.8.2, extension 0.8.3)
 
 - **Nová pole `game_full` 1.0 (aditivní, volitelná):** `plies[].best_pv` (naměřená rank-1 linie z `engine_lines`, SAN od nejlepšího tahu) a `plies[].played_pv` (linie odehraného tahu, jen když byl v MultiPV okně). Prázdná/chybějící linie se vynechá, nikdy se nedopočítává (`services/timeline.py:_engine_pv_fields`); validace 1..12 neprázdných SAN, `schemas/game_full_v1.0.json` doplněno. Ze starých cache se PV nevyrobí.

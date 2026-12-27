@@ -26,12 +26,33 @@ const SPEED_LABEL = {
   correspondence: "korespondenční",
 };
 const MATE_CP = 9000;
-const ARROW_COLOR = "#7aa6d8";
+const ARROW_COLOR = "#7aa6d8"; // played move without an error (best/good)
 const BEST_ARROW_COLOR = "#6fd07c"; // Lichess-style pale-green engine suggestion
-const PV_PLAYED_COLOR = "#e6b45f";
+// A flagged played move is drawn in its severity colour: blue reads as neutral,
+// so errors reuse the chart-legend palette (cyan / orange / red).
+const CLASS_ARROW_COLOR = {
+  inaccuracy: CLASS_COLOR.inaccuracy,
+  mistake: CLASS_COLOR.mistake,
+  blunder: CLASS_COLOR.blunder,
+};
 const PV_STEP_MS = 1100;
+const ANIM_MS = 210;
+const GHOST_MS = 560;
 const BOARD_STATUS_DEFAULT =
-  "modrá = odehraný tah · zelená = nejlepší tah enginu · oranžový kroužek = tah z varianty motoru";
+  "odehraný tah: tyrkysová = nepřesnost, oranžová = chyba, červená = hrubá chyba, modrá = bez chyby · zelená = nejlepší tah enginu";
+
+function playedArrowColor(ply) {
+  return CLASS_ARROW_COLOR[ply?.class] || ARROW_COLOR;
+}
+
+function boardAnimationsAllowed() {
+  try {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+    return typeof Element !== "undefined" && typeof Element.prototype.animate === "function";
+  } catch (error) {
+    return false;
+  }
+}
 
 const gameId = new URLSearchParams(location.search).get("game") || "";
 const requestedPov = new URLSearchParams(location.search).get("pov");
@@ -286,6 +307,10 @@ function renderBoard(fen, ply, target, opts = {}) {
   const highlight = main && typeof opts.highlight === "string" ? opts.highlight : "";
   const fromSquare = highlight.slice(0, 2);
   const toSquare = highlight.slice(2, 4);
+  if (main) {
+    if (highlight && opts.highlightColor) box.style.setProperty("--sq-last-color", opts.highlightColor);
+    else box.style.removeProperty("--sq-last-color");
+  }
   box.textContent = "";
   const parsed = parseFen(fen);
   if (!parsed) {
@@ -341,10 +366,16 @@ function renderBoard(fen, ply, target, opts = {}) {
     );
   }
 
-  const addArrow = (uci, color, className, lineWidth, radius, titleText) => {
+  // Chessground-style arrow: a round-capped shaft plus a triangular head that
+  // lands on the destination centre (no ring over the piece). Coordinates are
+  // in the 800x800 viewBox (100 per square), so all sizes scale with the board.
+  const addArrow = (uci, color, className, lineWidth, titleText) => {
     if (typeof uci !== "string" || uci.length < 4) return;
     const from = squareXY(uci.slice(0, 2), flipped);
     const to = squareXY(uci.slice(2, 4), flipped);
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const dist = Math.hypot(dx, dy);
     const overlay = el("svg", {
       class: "board-arrow " + className,
       viewBox: "0 0 800 800",
@@ -353,24 +384,50 @@ function renderBoard(fen, ply, target, opts = {}) {
     const tip = el("title");
     tip.textContent = titleText;
     overlay.append(tip);
+    if (dist < 40) {
+      overlay.append(
+        el("line", {
+          x1: from.x,
+          y1: from.y,
+          x2: to.x,
+          y2: to.y,
+          stroke: color,
+          "stroke-width": lineWidth,
+          "stroke-linecap": "round",
+          opacity: 0.9,
+        })
+      );
+      box.append(overlay);
+      return;
+    }
+    const ux = dx / dist;
+    const uy = dy / dist;
+    const headLen = lineWidth * 3.1;
+    const headHalf = lineWidth * 1.7;
+    const tipX = to.x + ux * lineWidth * 0.55;
+    const tipY = to.y + uy * lineWidth * 0.55;
+    const baseX = tipX - ux * headLen;
+    const baseY = tipY - uy * headLen;
     overlay.append(
       el("line", {
-        x1: from.x,
-        y1: from.y,
-        x2: to.x,
-        y2: to.y,
+        x1: from.x + ux * lineWidth * 0.35,
+        y1: from.y + uy * lineWidth * 0.35,
+        x2: baseX + ux * lineWidth * 0.4,
+        y2: baseY + uy * lineWidth * 0.4,
         stroke: color,
         "stroke-width": lineWidth,
         "stroke-linecap": "round",
-        opacity: 0.82,
+        opacity: 0.9,
       }),
-      el("circle", {
-        cx: to.x,
-        cy: to.y,
-        r: radius,
-        fill: "none",
+      el("polygon", {
+        points:
+          `${tipX.toFixed(2)},${tipY.toFixed(2)} ` +
+          `${(baseX + uy * headHalf).toFixed(2)},${(baseY - ux * headHalf).toFixed(2)} ` +
+          `${(baseX - uy * headHalf).toFixed(2)},${(baseY + ux * headHalf).toFixed(2)}`,
+        fill: color,
         stroke: color,
-        "stroke-width": lineWidth * 0.56,
+        "stroke-width": lineWidth * 0.35,
+        "stroke-linejoin": "round",
         opacity: 0.9,
       })
     );
@@ -381,17 +438,16 @@ function renderBoard(fen, ply, target, opts = {}) {
     // PV replay: the arrow is the move of the engine line, not the played move.
     addArrow(
       lineMove.uci,
-      lineMove.color || PV_BEST_COLOR,
+      lineMove.color || BEST_ARROW_COLOR,
       "board-arrow--line",
       14,
-      20,
       `Šipka linie: ${lineMove.san}`
     );
     return;
   }
 
-  // Engine suggestion first (green), played move on top (blue) — same brush
-  // convention as Lichess autoShapes (paleGreen best, blue played/hover).
+  // Engine suggestion first (green), played move on top in its severity colour
+  // (yellow/orange/red for a flagged move, blue only when there is no error).
   if (main && ply?.best) {
     const bestUci = ply.best_uci || sanToUci(fen, ply.best, ply.mover_color);
     addArrow(
@@ -399,21 +455,160 @@ function renderBoard(fen, ply, target, opts = {}) {
       BEST_ARROW_COLOR,
       "board-arrow--best",
       12,
-      18,
       `Zelená šipka: nejlepší tah enginu ${ply.best}`
     );
   }
+  const playedColor = playedArrowColor(ply);
+  const playedLabel = CLASS_LABEL[ply?.class] ? ` (${CLASS_LABEL[ply.class]})` : "";
   addArrow(
     ply?.uci,
-    ARROW_COLOR,
+    playedColor,
     "board-arrow--played",
-    16,
-    22,
-    `Modrá šipka: odehraný tah ${ply?.san || ""}`
+    15,
+    `Šipka odehraného tahu: ${ply?.san || ""}${playedLabel}`
   );
   // piece_reads coordinates belong to the sequential PV branch, not to the
   // static fen_before board shown here. They are listed as text in the detail
   // HUD instead of drawing a ring on a square that may hold a different piece.
+}
+
+// --- piece motion -----------------------------------------------------------
+// Lichess slides pieces between squares; GT-075/P59: a PV is a sequential
+// variation, so each replay step moves exactly the piece the move touches.
+// Motion uses the Web Animations API on the already rendered .sq svg (no DOM
+// diffing library) and is skipped under prefers-reduced-motion.
+
+function cellName(index) {
+  return String.fromCharCode(97 + (index % 8)) + String(8 - Math.floor(index / 8));
+}
+
+function cellDistance(a, b) {
+  const dx = (a.charCodeAt(0) - 97) - (b.charCodeAt(0) - 97);
+  const dy = Number(a[1]) - Number(b[1]);
+  return dx * dx + dy * dy;
+}
+
+// Compare two FEN placements: squares that lost a piece and squares that
+// gained one. Same piece (colour+type) pairs to the nearest source; otherwise
+// a same-colour source is used (promotion). Returns [{from, to}].
+function diffBoardMoves(oldFen, newFen) {
+  const a = parseFen(oldFen);
+  const b = parseFen(newFen);
+  if (!a || !b) return [];
+  const gone = [];
+  const born = [];
+  for (let i = 0; i < 64; i += 1) {
+    if (a.cells[i] === b.cells[i]) continue;
+    if (a.cells[i]) gone.push({ sq: cellName(i), piece: a.cells[i] });
+    if (b.cells[i]) born.push({ sq: cellName(i), piece: b.cells[i] });
+  }
+  const used = new Set();
+  const moves = [];
+  for (const target of born) {
+    let best = null;
+    let bestDist = Infinity;
+    for (const src of gone) {
+      if (used.has(src) || src.piece !== target.piece) continue;
+      const d = cellDistance(src.sq, target.sq);
+      if (d < bestDist) {
+        best = src;
+        bestDist = d;
+      }
+    }
+    if (!best) {
+      for (const src of gone) {
+        if (used.has(src)) continue;
+        if (src.piece.toLowerCase() !== target.piece.toLowerCase()) continue;
+        const d = cellDistance(src.sq, target.sq);
+        if (d < bestDist) {
+          best = src;
+          bestDist = d;
+        }
+      }
+    }
+    if (best) {
+      used.add(best);
+      moves.push({ from: best.sq, to: target.sq });
+    }
+  }
+  return moves;
+}
+
+function slidePieceElement(piece, fromSquare, toSquare, duration) {
+  const board = $("board");
+  if (!board || !piece) return;
+  const flipped = POV === "black";
+  const fromPt = squareXY(fromSquare, flipped);
+  const toPt = squareXY(toSquare, flipped);
+  const size = (board.clientWidth || 320) / 800;
+  const dx = (fromPt.x - toPt.x) * size;
+  const dy = (fromPt.y - toPt.y) * size;
+  if (!dx && !dy) return;
+  const animation = piece.animate(
+    [
+      { transform: `translate(${dx}px, ${dy}px)` },
+      { transform: "translate(0px, 0px)" },
+    ],
+    { duration: duration || ANIM_MS, easing: "cubic-bezier(.2,.75,.25,1)" }
+  );
+  animation.addEventListener("finish", () => {
+    piece.style.transform = "";
+  });
+}
+
+// Slide every piece that changed square between two rendered positions.
+// A castling move yields king + rook; a capture slides only the capturer.
+function animateBoardTransition(oldFen, newFen) {
+  if (!boardAnimationsAllowed() || !oldFen || !newFen || oldFen === newFen) return;
+  const board = $("board");
+  if (!board) return;
+  const moves = diffBoardMoves(oldFen, newFen);
+  if (!moves.length || moves.length > 8) return;
+  for (const move of moves) {
+    const sq = board.querySelector(`.sq[data-square="${move.to}"]`);
+    slidePieceElement(sq?.querySelector("svg"), move.from, move.to, ANIM_MS);
+  }
+}
+
+// Selecting a flagged ply keeps the board on fen_before (so both arrows read
+// from the real position). A translucent ghost piece glides along the played
+// move and fades at the destination: the motion is visible, the position stays.
+function ghostMovePreview(ply) {
+  if (!boardAnimationsAllowed() || !ply?.fen_before || typeof ply.uci !== "string") return;
+  const uci = ply.uci;
+  if (uci.length < 4) return;
+  const fromSq = uci.slice(0, 2);
+  const toSq = uci.slice(2, 4);
+  const board = $("board");
+  const parsed = parseFen(ply.fen_before);
+  if (!board || !parsed) return;
+  const fromIdx = (8 - Number(fromSq[1])) * 8 + (fromSq.charCodeAt(0) - 97);
+  const piece = parsed.cells[fromIdx];
+  if (!piece) return;
+  const flipped = POV === "black";
+  const fromPt = squareXY(fromSq, flipped);
+  const toPt = squareXY(toSq, flipped);
+  const size = (board.clientWidth || 320) / 800;
+  const ghost = pieceSvg(piece);
+  ghost.classList.add("board-ghost");
+  ghost.style.width = `${(90 * size).toFixed(2)}px`;
+  ghost.style.height = `${(90 * size).toFixed(2)}px`;
+  ghost.style.left = `${((fromPt.x - 45) * size).toFixed(2)}px`;
+  ghost.style.top = `${((fromPt.y - 45) * size).toFixed(2)}px`;
+  board.append(ghost);
+  const dx = (toPt.x - fromPt.x) * size;
+  const dy = (toPt.y - fromPt.y) * size;
+  const animation = ghost.animate(
+    [
+      { transform: "translate(0px, 0px)", opacity: 1 },
+      { transform: `translate(${dx}px, ${dy}px)`, opacity: 0.95, offset: 0.74 },
+      { transform: `translate(${dx}px, ${dy}px)`, opacity: 0 },
+    ],
+    { duration: GHOST_MS, easing: "cubic-bezier(.25,.8,.25,1)" }
+  );
+  const cleanup = () => ghost.remove();
+  animation.addEventListener("finish", cleanup);
+  animation.addEventListener("cancel", cleanup);
 }
 
 function updateEvalBar(ply) {
@@ -1780,10 +1975,6 @@ function pvLinesFor(ply) {
   return { best: bestOk ? best : [], played: playedOk ? played : [] };
 }
 
-function pvLineLabel(key) {
-  return key === "played" ? "Odehraná linie" : "Nejlepší linie";
-}
-
 function buildPvPlayer(ply) {
   const lines = pvLinesFor(ply);
   const keys = [];
@@ -1863,32 +2054,43 @@ function togglePvPlayback() {
   }
 }
 
-function showPvStep(index) {
+function pvFenAt(player, index) {
+  if (index <= 0) return player.ply.fen_before;
+  return player.steps[index - 1].fenAfter;
+}
+
+function showPvStep(index, opts = {}) {
   const player = PV_PLAYER;
   if (!player) {
     if (CURRENT_PLY) renderBoard(CURRENT_PLY.fen_before, CURRENT_PLY);
     return;
   }
   const count = player.steps.length;
+  const oldIndex = player.index;
   const next = Math.max(0, Math.min(count, Number(index) || 0));
+  const prevFen = pvFenAt(player, oldIndex);
   player.index = next;
   const ply = player.ply;
+  const animate = !opts.snap && boardAnimationsAllowed();
   if (next === 0) {
     renderBoard(ply.fen_before, ply);
     const status = $("board-status");
     if (status) status.textContent = BOARD_STATUS_DEFAULT;
+    if (animate && oldIndex > 0) animateBoardTransition(prevFen, ply.fen_before);
   } else {
     const step = player.steps[next - 1];
-    const color = player.lineKey === "best" ? BEST_ARROW_COLOR : PV_PLAYED_COLOR;
+    const color = player.lineKey === "best" ? BEST_ARROW_COLOR : playedArrowColor(ply);
     renderBoard(step.fenAfter, null, $("board"), {
       boardMoveText: `linie ${next}/${count} · ${step.label}`,
       lineMove: { uci: step.uci, san: step.san, color },
       highlight: step.uci,
+      highlightColor: color,
     });
     const status = $("board-status");
     if (status) {
       status.textContent = `krok ${next}/${count} linie · ${step.label} · 0 = zpět na pozici před tahem`;
     }
+    if (animate) animateBoardTransition(prevFen, step.fenAfter);
   }
   updatePvUi();
 }
@@ -1904,8 +2106,9 @@ function setPvLine(key) {
   PV_PLAYER.lineKey = key;
   PV_PLAYER.steps = steps;
   PV_PLAYER.total = PV_PLAYER.lines[key].length;
+  PV_PLAYER.index = 0;
   renderMomentPanel();
-  showPvStep(0);
+  showPvStep(0, { snap: true });
 }
 
 function pvKeyHints() {
@@ -1928,11 +2131,6 @@ function updatePvUi() {
   if (!box || !PV_PLAYER) return;
   const player = PV_PLAYER;
   const count = player.steps.length;
-  const counter = box.querySelector(".pv-counter");
-  if (counter) {
-    counter.textContent = `krok ${player.index} z ${count}`;
-    counter.title = (player.lines[player.lineKey] || []).join(" ");
-  }
   const prevBtn = box.querySelector('[data-act="prev"]');
   const nextBtn = box.querySelector('[data-act="next"]');
   const resetBtn = box.querySelector('[data-act="reset"]');
@@ -1959,16 +2157,17 @@ function updatePvUi() {
     tab.classList.toggle("active", active);
     tab.setAttribute("aria-selected", String(active));
   }
+  // Screen-reader status only: the active token already shows the step, and
+  // the panel avoids repeating it as visible metatext.
   const status = box.querySelector(".pv-status");
   if (status) {
     if (player.index === 0) {
       status.textContent =
         player.total > count
-          ? `Výchozí pozice před tahem. Sestaveno ${count} z ${player.total} tahů linie.`
-          : "Výchozí pozice před tahem: modrá = odehraný tah, zelená = nejlepší tah enginu.";
+          ? `Sestaveno ${count} z ${player.total} tahů linie.`
+          : "Pozice před tahem.";
     } else {
-      const step = player.steps[player.index - 1];
-      status.textContent = `${step.label} · krok ${player.index} z ${count} · ${pvLineLabel(player.lineKey)}`;
+      status.textContent = `Krok ${player.index} z ${count}: ${player.steps[player.index - 1].label}.`;
     }
   }
 }
@@ -2021,45 +2220,14 @@ function renderMomentPanel() {
   card.className = "moment-card pv-player";
   card.setAttribute("aria-label", "Přehrávač linie enginu");
   const player = PV_PLAYER;
+  card.append(momentHead("Linie enginu"));
   if (!player) {
-    card.append(momentHead("Linie enginu", "PV není v datech"));
     const note = document.createElement("p");
     note.className = "moment-note";
-    if (!narrative && NARRATIVE_STATE === "loading") {
-      note.textContent = "Načítám naraci k tomuto tahu... V timeline zatím chybí PV linie k tomuto tahu.";
-    } else if (!narrative && NARRATIVE_STATE === "empty") {
-      note.textContent =
-        "Narace k tomuto tahu není k dispozici (generuje se na vyžádání) a v timeline chybí PV linie k tomuto tahu.";
-    } else if (!narrative) {
-      note.textContent =
-        "Rozbor tento tah samostatně nezmiňuje a v timeline chybí PV linie k tomuto tahu (engine_lines se pro tento tah neukládají).";
-    } else {
-      note.textContent =
-        "V datech timeline chybí PV linie k tomuto tahu (engine_lines se pro tento tah neukládají).";
-    }
+    note.textContent = "PV není v datech timeline (engine_lines se pro tento tah neukládají).";
     card.append(note);
     box.append(card);
     return;
-  }
-
-  const head = momentHead("Linie enginu", pvLineLabel(player.lineKey));
-  const counter = document.createElement("span");
-  counter.className = "pv-counter";
-  head.append(counter);
-  card.append(head);
-  if (!narrative && NARRATIVE_STATE !== "ready") {
-    const note = document.createElement("p");
-    note.className = "moment-note";
-    note.textContent =
-      NARRATIVE_STATE === "loading"
-        ? "Načítám naraci k tomuto tahu... Zatím je zobrazena nejlepší linie enginu."
-        : "Narace k tomuto tahu není k dispozici (generuje se na vyžádání) - zobrazena je nejlepší linie enginu.";
-    card.append(note);
-  } else if (!narrative) {
-    const note = document.createElement("p");
-    note.className = "moment-note";
-    note.textContent = "Rozbor tento tah samostatně nezmiňuje - zobrazena je nejlepší linie enginu.";
-    card.append(note);
   }
   if (player.keys.length > 1) {
     const tabs = document.createElement("div");
@@ -2109,6 +2277,12 @@ function renderMomentPanel() {
     tokens.append(token);
   });
   card.append(tokens);
+  if (player.total > player.steps.length) {
+    const note = document.createElement("p");
+    note.className = "moment-note";
+    note.textContent = `Sestaveno ${player.steps.length} z ${player.total} tahů linie.`;
+    card.append(note);
+  }
 
   const controls = document.createElement("div");
   controls.className = "pv-controls";
@@ -2138,7 +2312,7 @@ function renderMomentPanel() {
   card.append(controls);
 
   const status = document.createElement("div");
-  status.className = "pv-status";
+  status.className = "pv-status sr-only";
   status.setAttribute("aria-live", "polite");
   card.append(status);
   card.append(pvKeyHints());
@@ -2272,7 +2446,8 @@ function select(ply, opts = {}) {
   }
   initPvPlayer(ply);
   renderMomentPanel();
-  showPvStep(0);
+  showPvStep(0, { snap: true });
+  if (opts.animate !== false) ghostMovePreview(ply);
   syncChartSelection(ply.ply);
   if (opts.reveal) revealDetail();
 }
@@ -2484,7 +2659,7 @@ async function render(data) {
   const initial =
     FLAGGED[0] ||
     (data.plies || []).find((ply) => typeof ply.fen_before === "string");
-  if (initial) select(initial);
+  if (initial) select(initial, { animate: false });
   renderNote(data);
   await renderTally();
   renderSwings(data);

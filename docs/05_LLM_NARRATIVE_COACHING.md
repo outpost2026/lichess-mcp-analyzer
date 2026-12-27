@@ -31,7 +31,7 @@ Historický audit z 2026-12-21 (E01–E16, měření tří her, rešerše a star
 
 ## 2. Architektura a tok dat (stav 2026-12-27, D71 + audit-fix)
 
-Bridge **0.8.2**, extension **0.8.3** (verze viz `SESSION_HANDOFF_2026-12-27.md` §0).
+Bridge **0.8.2**, extension **0.8.4** (verze viz `SESSION_HANDOFF_2026-12-27.md` §0).
 
 ```
 html report (extension/report.html + report.js)

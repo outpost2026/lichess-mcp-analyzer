@@ -122,8 +122,16 @@ def test_report_replays_engine_lines_and_shows_per_move_narration():
     assert "moment-col" in REPORT_HTML and "pv-player" in REPORT_HTML
     assert "swing-pv" in REPORT and "swing-play" in REPORT
     assert "startPvPlayback();" in REPORT
-    # Fallback without narrative: the best line stays visible with a note.
-    assert "zobrazena je nejlepší linie enginu" in REPORT
+    # DEV NOTES 2026-12-27: no redundant metatext around "Linie enginu".
+    assert "pv-counter" not in REPORT and "pv-counter" not in REPORT_HTML
+    assert "zobrazena je nejlepší linie enginu" not in REPORT
+    assert "Narace k tomuto tahu není k dispozici" not in REPORT
+    assert "Rozbor tento tah samostatně nezmiňuje" not in REPORT
+    assert "pvLineLabel" not in REPORT
+    # Fallback without narrative: the best line stays visible, without a note.
+    assert 'card.append(momentHead("Linie enginu"));' in REPORT
+    assert "PV není v datech timeline" in REPORT
+    assert "sr-only" in REPORT and ".sr-only" in REPORT_HTML
     # Keyboard: comma/period step the line, space toggles playback, 0 resets.
     assert 'key === ","' in REPORT and 'key === "."' in REPORT
     assert 'key === "0"' in REPORT
@@ -131,6 +139,45 @@ def test_report_replays_engine_lines_and_shows_per_move_narration():
     # Untrusted narrative and PV SAN never enter the DOM through HTML markup.
     assert "innerHTML =" not in REPORT and "innerHTML=" not in REPORT
     assert "insertAdjacentHTML" not in REPORT
+
+
+def test_played_arrow_uses_severity_colour_and_polished_head():
+    # Blue is neutral; flagged plies get yellow / orange / red.
+    assert "const CLASS_ARROW_COLOR = {" in REPORT
+    assert "function playedArrowColor(ply)" in REPORT
+    for cls in ("inaccuracy:", "mistake:", "blunder:"):
+        assert cls in REPORT
+    assert "playedArrowColor(ply)" in REPORT
+    # Polished chessground-style arrow: round shaft + triangular polygon head,
+    # no ring circle drawn on the destination square.
+    assert 'el("polygon", {' in REPORT
+    assert "const addArrow = (uci, color, className, lineWidth, titleText) => {" in REPORT
+    assert "radius, titleText" not in REPORT
+    assert "{ radius }" not in REPORT
+    assert "PV_PLAYED_COLOR" not in REPORT and "PV_BEST_COLOR" not in REPORT
+    # Last-move square ring follows the arrow colour.
+    assert "--sq-last-color" in REPORT and "sq-last-color" in REPORT_HTML
+    assert "board-arrow--played" in REPORT
+
+
+def test_piece_motion_animates_engine_line_and_flagged_selection():
+    # Lichess-style slide via the Web Animations API, reduced-motion aware.
+    assert "function animateBoardTransition(oldFen, newFen)" in REPORT
+    assert "function diffBoardMoves(oldFen, newFen)" in REPORT
+    assert "function slidePieceElement(" in REPORT
+    assert "function ghostMovePreview(ply)" in REPORT
+    assert "prefers-reduced-motion: reduce" in REPORT
+    assert "Element.prototype.animate" in REPORT
+    assert ".animate(" in REPORT
+    assert ".board-ghost" in REPORT_HTML and "board-ghost" in REPORT
+    # The replay transition is triggered between rendered line positions.
+    step_body = re.search(
+        r"function showPvStep\(index, opts = \{\}\)\s*\{(.*?)\n\}", REPORT, flags=re.S
+    )
+    assert step_body and "animateBoardTransition(prevFen, " in step_body.group(1)
+    # Selecting a flagged ply previews the played move; initial render is silent.
+    assert "if (opts.animate !== false) ghostMovePreview(ply);" in REPORT
+    assert "if (initial) select(initial, { animate: false });" in REPORT
 
 
 def test_narrative_generation_always_uses_jobs_and_surfaces_error_detail():

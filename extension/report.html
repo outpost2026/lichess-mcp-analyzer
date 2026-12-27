@@ -913,6 +913,7 @@
         width: 100%;
         height: 100%;
         pointer-events: none;
+        filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
       }
       .board-arrow--best {
         z-index: 1;
@@ -1299,7 +1300,7 @@
       }
       .pv-player {
         display: flex;
-        flex: 1 1 auto;
+        flex: 0 0 auto;
         flex-direction: column;
         gap: 8px;
         border-left: 3px solid #3b556e;
@@ -1322,13 +1323,6 @@
         margin-left: auto;
         font-size: 11px;
         color: var(--dim);
-      }
-      .pv-counter {
-        margin-left: auto;
-        font: 600 11px/1.4 ui-monospace, Consolas, monospace;
-        color: var(--muted);
-        font-variant-numeric: tabular-nums;
-        white-space: nowrap;
       }
       .moment-note {
         margin: 0;
@@ -1417,14 +1411,19 @@
         border-color: #3f7a53;
         color: var(--green);
       }
-      .pv-status {
-        font-size: 12px;
-        line-height: 1.5;
-        color: var(--muted);
-        font-variant-numeric: tabular-nums;
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        padding: 0;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+        border: 0;
       }
       .pv-keys {
-        margin-top: auto;
+        margin-top: 2px;
         font-size: 11px;
         line-height: 1.9;
         color: var(--dim);
@@ -1444,7 +1443,13 @@
         margin-left: 0;
       }
       .board .sq.sq-last {
-        box-shadow: inset 0 0 0 3px rgba(111, 208, 124, 0.9);
+        box-shadow: inset 0 0 0 3px var(--sq-last-color, rgba(111, 208, 124, 0.9));
+      }
+      .board-ghost {
+        position: absolute;
+        z-index: 4;
+        pointer-events: none;
+        will-change: transform, opacity;
       }
       .swing-pv {
         display: block;

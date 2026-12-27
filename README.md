@@ -8,7 +8,7 @@
 
 > **Standing goal (dev notes 2026-12-21):** vytvořit custom originální coaching a analytický nástroj pro zlepšení a pochopení šachové hry. Každá iterace zvyšuje SNR (deterministický fakt → narativ → board), ne objem dat.
 
-Verze: `0.1.0` (balíček) | Bridge **`0.8.2`** | Extension **`0.8.3`** | Stav (2026-12-27, `d4d91a6` + audit-fix, D71; podrobnosti a verzový snapshot v `docs/SESSION_HANDOFF_2026-12-27.md` §0, historie v `CHANGELOG.md`): **single-game pipeline [3.0]** (compact 3.0 default, detailed 1.2, cross-game 1.4, `game_full` 1.0) + LLM narativní coaching (prompt 3.2 / fact pack 3.4 / validátor 3.0 / claim audit 0.3 / vector 0.4) přes OpenRouter (`openai/gpt-6-luna`) s fallbackem OpenCode Go (`glm-5.3-flash`) | Testy: **1024 passed / 18 deselected** (fast gate; 18 real-engine testů přes `pytest -m real_engine`) | mypy: **PASS** (89 souborů) | Nástrojů: **18** | Detektor: `DBCL-20261117-dev`
+Verze: `0.1.0` (balíček) | Bridge **`0.8.2`** | Extension **`0.8.4`** | Stav (2026-12-27, `d4d91a6` + audit-fix, D71; podrobnosti a verzový snapshot v `docs/SESSION_HANDOFF_2026-12-27.md` §0, historie v `CHANGELOG.md`): **single-game pipeline [3.0]** (compact 3.0 default, detailed 1.2, cross-game 1.4, `game_full` 1.0) + LLM narativní coaching (prompt 3.2 / fact pack 3.4 / validátor 3.0 / claim audit 0.3 / vector 0.4) přes OpenRouter (`openai/gpt-6-luna`) s fallbackem OpenCode Go (`glm-5.3-flash`) | Testy: **1024 passed / 18 deselected** (fast gate; 18 real-engine testů přes `pytest -m real_engine`) | mypy: **PASS** (89 souborů) | Nástrojů: **18** | Detektor: `DBCL-20261117-dev`
 
 
 ## Proč?
