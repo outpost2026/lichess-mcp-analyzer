@@ -68,7 +68,7 @@ COACH = os.path.join(ROOT, "scripts", "coach_single.py")
 COACH_FULL = os.path.join(ROOT, "scripts", "coach.py")
 POSITION_SCRIPT = os.path.join(ROOT, "scripts", "analyze_position.py")
 
-VERSION = "0.8.1"
+VERSION = "0.8.2"
 # Narrative generation always runs as an async /jobs task in the extension.
 # Both depths use the deep coach budget (120 s total, 85 s engine) so a cold
 # long-game analysis can complete and be cached instead of leaving only a few
@@ -516,6 +516,72 @@ def _report_input_facts_hash(reports_dir: str, game_id: str, color: str, depth: 
     return ""
 
 
+def _current_report_detailed(
+    reports_dir: str, game_id: str, color: str, depth: int
+) -> tuple[dict[str, Any], str]:
+    """Newest current-policy report detailed block for this perspective/depth."""
+    if not os.path.isdir(reports_dir):
+        return {}, ""
+    prefix = f"single_game_{game_id}_"
+    hits = [
+        os.path.join(reports_dir, name)
+        for name in os.listdir(reports_dir)
+        if name.startswith(prefix) and name.endswith(".json")
+    ]
+    for path in sorted(hits, key=os.path.getmtime, reverse=True):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(doc, dict) or _doc_depth(doc) != depth:
+            continue
+        detailed, found = _detailed_block(doc, color)
+        if not detailed:
+            continue
+        run_id = str(((detailed.get("analysis") or {}).get("run_id") or "")).strip()
+        if run_id and run_id not in _expected_analysis_run_ids(depth):
+            continue
+        return detailed, found or color
+    return {}, ""
+
+
+def _expected_deep_facts_hash(
+    reports_dir: str,
+    game_id: str,
+    color: str,
+    depth: int,
+    narrative_profile: str,
+    *,
+    db_path: str = "",
+) -> str:
+    """Hash of the *current* deep-fact snapshot for a deep cache lookup.
+
+    Recomputes deep PV/snapshot facts from the current report and, when the
+    profile includes history, the current local single-user history from
+    `analytics.db`; `NARRATIVE_DEEP_FACT_VERSION` is part of the hashed dict.
+    Empty string (nothing to match) means a deep cache row cannot hit
+    (GT-139 / P58).
+    """
+    from lichess_analyzer_mcp.services.deep_facts import build_deep_facts, deep_facts_hash
+    from lichess_analyzer_mcp.services.deep_history import deep_history_facts
+
+    detailed, found_color = _current_report_detailed(reports_dir, game_id, color, depth)
+    if not detailed:
+        return ""
+    resolved_color = str(detailed.get("color") or found_color or color)
+    flagged = detailed.get("flagged_moves")
+    deep_facts = build_deep_facts(
+        flagged if isinstance(flagged, list) else [], color=resolved_color
+    )
+    if str(narrative_profile).endswith("|hist=1"):
+        patterns = detailed.get("patterns")
+        patterns = patterns if isinstance(patterns, list) else []
+        detector = str((detailed.get("patterns_meta") or {}).get("detector_version") or "")
+        deep_facts["history"] = deep_history_facts(game_id, patterns, detector, db_path=db_path)
+    return deep_facts_hash(deep_facts)
+
+
 def _report_engine_policy(reports_dir: str, game_id: str, color: str, depth: int) -> str:
     if not os.path.isdir(reports_dir):
         return ""
@@ -555,6 +621,7 @@ def _expected_narrative_identity(
     *,
     narrative_depth: str = DEFAULT_NARRATIVE_DEPTH,
     narrative_profile: str = DEFAULT_NARRATIVE_PROFILE,
+    db_path: str = "",
 ) -> dict[str, Any]:
     """Identity a cached narrative must have to be served for this request."""
     from lichess_analyzer_mcp.services.narrative_pipeline import narrative_engine_policy_key
@@ -568,12 +635,22 @@ def _expected_narrative_identity(
     identity["narrative_depth"] = str(narrative_depth)
     identity["narrative_profile"] = str(narrative_profile)
     if narrative_depth != "deep":
-        # Deep fact packs add derived PV/history facts that the stored compact
-        # report vector does not contain; deep identity relies on the stable
-        # contract + run_id + depth + history-aware profile instead.
         facts_hash = _report_input_facts_hash(reports_dir, game_id, color, depth)
         if facts_hash:
             identity["input_facts_hash"] = facts_hash
+    else:
+        # Deep identities carry the hash of the exact *current* deep-fact
+        # snapshot (PV/snapshot facts + history + deep_fact_version). An empty
+        # value fails closed: no stored row can match a missing snapshot
+        # (GT-139 / P58).
+        identity["input_facts_hash"] = _expected_deep_facts_hash(
+            reports_dir,
+            game_id,
+            color,
+            int(depth),
+            str(narrative_profile),
+            db_path=db_path,
+        )
     return identity
 
 
@@ -584,6 +661,7 @@ def _generated_narrative_identity(
     *,
     narrative_depth: str = DEFAULT_NARRATIVE_DEPTH,
     narrative_profile: str = DEFAULT_NARRATIVE_PROFILE,
+    deep_facts_hash: str = "",
 ) -> dict[str, Any]:
     """Identity of the narrative the subprocess just produced."""
     base = _narrative_contract()
@@ -612,9 +690,18 @@ def _generated_narrative_identity(
             "depth": int(actual_depth),
         }
     )
-    facts_hash = _llm_narrative_facts_hash(llm)
-    if facts_hash:
-        identity["input_facts_hash"] = facts_hash
+    if str(identity.get("narrative_depth") or narrative_depth) == "deep":
+        # Deep narrative identity is the content hash of the exact deep-fact
+        # snapshot, never the report vector hash that omits deep/history facts.
+        snap = str(deep_facts_hash or "").strip()
+        if not snap and isinstance(produced, dict):
+            snap = str(produced.get("deep_facts_hash") or "").strip()
+        if snap:
+            identity["input_facts_hash"] = snap
+    else:
+        facts_hash = _llm_narrative_facts_hash(llm)
+        if facts_hash:
+            identity["input_facts_hash"] = facts_hash
     return identity
 
 
@@ -639,7 +726,13 @@ def _report_narrative_identity(
     from lichess_analyzer_mcp.services.narrative_pipeline import narrative_engine_policy_key
 
     policy = narrative_engine_policy_key(doc_depth)
-    facts_hash = _llm_narrative_facts_hash(llm)
+    produced_depth = str(produced.get("narrative_depth") or DEFAULT_NARRATIVE_DEPTH)
+    if produced_depth == "deep":
+        facts_hash = str(produced.get("deep_facts_hash") or "").strip()
+        if not _NARRATIVE_HASH_RE.fullmatch(facts_hash):
+            return None
+    else:
+        facts_hash = _llm_narrative_facts_hash(llm)
     if not run_id or not policy or not facts_hash:
         return None
     return {
@@ -648,7 +741,7 @@ def _report_narrative_identity(
         "engine_policy": policy,
         "depth": int(doc_depth),
         "input_facts_hash": facts_hash,
-        "narrative_depth": str(produced.get("narrative_depth") or DEFAULT_NARRATIVE_DEPTH),
+        "narrative_depth": produced_depth,
         "narrative_profile": str(produced.get("narrative_profile") or DEFAULT_NARRATIVE_PROFILE),
     }
 
@@ -670,6 +763,7 @@ def find_narrative(
     *,
     narrative_depth: str = DEFAULT_NARRATIVE_DEPTH,
     narrative_profile: str = DEFAULT_NARRATIVE_PROFILE,
+    db_path: str = "",
 ) -> dict[str, Any] | None:
     """Newest current-contract narrative report for perspective and optional depth."""
     if not os.path.isdir(reports_dir):
@@ -707,9 +801,18 @@ def find_narrative(
             report_depth,
             narrative_depth=narrative_depth,
             narrative_profile=narrative_profile,
+            db_path=db_path,
         )
         candidate = _report_narrative_identity(doc, color, report_depth)
         if candidate is None or not _identity_matches_expected(candidate, expected):
+            continue
+        from lichess_analyzer_mcp.services.narrative_v2 import narrative_publication
+
+        publication = narrative_publication(llm, text)
+        if not publication["publishable"]:
+            # Same publication policy as explicit generation: a report with
+            # remaining hard violations is diagnostic material, not a cached
+            # narrative (P123 / GT-138).
             continue
         found = {
             "file": os.path.basename(path),
@@ -719,6 +822,8 @@ def find_narrative(
             "status": llm.get("status"),
             "source": "report",
             "cache_hit": True,
+            "publishable": True,
+            "validation_profile": _validation_profile(llm, narrative_depth),
         }
         cost_usd = _doc_cost_usd(doc)
         if cost_usd is not None:
@@ -752,6 +857,15 @@ def narrative_color(reports_dir: str, game_id: str, preferred: str = "") -> str:
             if isinstance(block, dict) and (block.get("compact") or {}).get("game"):
                 return color
     return "white"
+
+
+def _validation_profile(llm: Any, narrative_depth: Any) -> str:
+    """Assurance label: compact is textual, deep includes the claim audit."""
+    if isinstance(llm, dict):
+        pipeline = llm.get("narrative_pipeline")
+        if isinstance(pipeline, dict) and pipeline.get("validation_profile"):
+            return str(pipeline["validation_profile"])
+    return "deep_claim_audited" if str(narrative_depth or "") == "deep" else "compact_textual"
 
 
 def _log_narrative_failure(
@@ -828,11 +942,14 @@ def generate_narrative(
             int(depth) if depth is not None else 14,
             narrative_depth=nd,
             narrative_profile=profile_key,
+            db_path=db_path,
         )
         if cached and narrative_identity_matches(cached, expected):
             entry = dict(cached)
             entry["source"] = entry.get("source") or "cache"
             entry["cache_hit"] = True
+            entry["publishable"] = True
+            entry["validation_profile"] = _validation_profile(None, nd)
             return entry
 
     with tempfile.TemporaryDirectory(prefix="lcb_narrative_") as tmp:
@@ -920,12 +1037,12 @@ def generate_narrative(
         detail = "; ".join(dict.fromkeys(provider_errors))
         suffix = f"; {detail[:240]}" if detail else ""
         raise RuntimeError(f"no LLM narrative produced (reason={reason}{suffix})")
-    if llm.get("format_valid") is False:
-        violations = [str(v) for v in (llm.get("format_violations") or [])]
-        soft_prefixes = ("too_long", "ungrounded_number:", "generic:")
-        hard = [v for v in violations if not v.startswith(soft_prefixes)]
-        if hard:
-            raise RuntimeError("LLM narrative failed contract validation: " + ", ".join(hard[:4]))
+    from lichess_analyzer_mcp.services.narrative_v2 import narrative_publication
+
+    publication = narrative_publication(llm, report)
+    if not publication["publishable"]:
+        detail = ", ".join(publication["hard_violations"][:4] or publication["issues"])
+        raise RuntimeError("LLM narrative failed contract validation: " + detail)
     model = ""
     # Deep runs log draft + editor attempts; the winning row is the final
     # provider/call, never the draft model from the first stage.
@@ -965,12 +1082,23 @@ def generate_narrative(
             if isinstance(item, dict) and item.get("model"):
                 model = str(item["model"])
                 break
+    generated_deep_hash = ""
+    if nd == "deep":
+        generated_deep_hash = _expected_deep_facts_hash(
+            reports_dir,
+            game_id,
+            color,
+            _doc_depth(doc) or (int(depth) if depth is not None else 14),
+            profile_key,
+            db_path=db_path,
+        )
     identity = _generated_narrative_identity(
         doc,
         color,
         depth,
         narrative_depth=nd,
         narrative_profile=profile_key,
+        deep_facts_hash=generated_deep_hash,
     )
     if not identity.get("input_facts_hash"):
         raise RuntimeError("narrative identity missing input_facts_hash")
@@ -987,6 +1115,8 @@ def generate_narrative(
     )
     entry["source"] = "generated"
     entry["cache_hit"] = False
+    entry["publishable"] = True
+    entry["validation_profile"] = _validation_profile(llm, nd)
     return entry
 
 
@@ -2132,13 +2262,19 @@ class BridgeHandler(BaseHTTPRequestHandler):
                             depth,
                             narrative_depth=nd,
                             narrative_profile=profile_key,
+                            db_path=self.server.analytics_path,
                         )
                         if narrative_identity_matches(cached, expected_identity):
                             narrative = dict(cached)
                             narrative["source"] = "cache"
                             narrative["cache_hit"] = True
+                            narrative["publishable"] = True
+                            narrative["validation_profile"] = _validation_profile(None, nd)
                 if narrative is None and not refresh:
-                    find_kwargs: dict[str, Any] = {"depth": depth}
+                    find_kwargs: dict[str, Any] = {
+                        "depth": depth,
+                        "db_path": self.server.analytics_path,
+                    }
                     if non_default:
                         find_kwargs.update(narrative_depth=nd, narrative_profile=profile_key)
                     existing = find_narrative(
@@ -2214,6 +2350,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                                 depth=depth,
                                 narrative_depth=nd,
                                 narrative_profile=profile_key,
+                                db_path=self.server.analytics_path,
                             )
                             log_narrative = None
                             if existing:

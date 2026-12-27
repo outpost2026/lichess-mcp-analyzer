@@ -488,3 +488,17 @@ def test_contract_identity_changes_when_pipeline_source_hash_changes(monkeypatch
     changed = nv2.narrative_contract_identity(use_v2=True, variant="base")
     assert base["fact_pack_hash"] != changed["fact_pack_hash"]
     assert base["validator_version"] == changed["validator_version"]
+
+
+def test_unknown_result_blocks_outcome_assertions_but_not_material_claims():
+    assert validate_outcome_claim("## Co se stalo\nPartii jsi vyhrál.", "*", "white") == [
+        "outcome_unknown:result_not_known"
+    ]
+    assert validate_outcome_claim("## Co se stalo\nPartii jsi prohrál.", "*", "white") == [
+        "outcome_unknown:result_not_known"
+    ]
+    assert validate_outcome_claim("## Co se stalo\nRemizoval jsi.", "*", "white") == [
+        "outcome_unknown:result_not_known"
+    ]
+    assert validate_outcome_claim("## Co se stalo\nVyhrál jsi věž.", "*", "white") == []
+    assert validate_outcome_claim("## Co se stalo\nPartii jsi vyhrál.", "1-0", "white") == []

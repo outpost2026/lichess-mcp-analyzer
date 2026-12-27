@@ -22,7 +22,7 @@ from lichess_analyzer_mcp.services.narrative_v2 import (
     player_outcome,
 )
 
-NARRATIVE_CLAIM_AUDIT_VERSION = "0.2"
+NARRATIVE_CLAIM_AUDIT_VERSION = "0.3"
 CLAIM_STATUSES = ("supported", "contradicted", "unsupported", "unverifiable")
 
 _BEST_MOVE_RE = re.compile(
@@ -222,17 +222,20 @@ def audit_narrative_claims(text: str, vector: Mapping[str, Any]) -> dict[str, An
         text_value: str,
         evidence: list[str],
         detail: str,
+        *,
+        token: str | None = None,
     ) -> None:
-        claims.append(
-            {
-                "claim_id": f"c{len(claims) + 1:03d}",
-                "type": claim_type,
-                "status": status,
-                "text": text_value,
-                "evidence_fact_ids": sorted(set(evidence)),
-                "detail": detail,
-            }
-        )
+        entry: dict[str, Any] = {
+            "claim_id": f"c{len(claims) + 1:03d}",
+            "type": claim_type,
+            "status": status,
+            "text": text_value,
+            "evidence_fact_ids": sorted(set(evidence)),
+            "detail": detail,
+        }
+        if token:
+            entry["token"] = token
+        claims.append(entry)
 
     # Outcome and phase distribution claims are sentence-scoped.
     expected_outcome = _outcome_expected(facts, by_entity)
@@ -370,6 +373,13 @@ def audit_narrative_claims(text: str, vector: Mapping[str, Any]) -> dict[str, An
                         f"claimed {phase}, most common is {actual}",
                     )
 
+    # Role-aware tactical-motif claims (P124 / GT-140): a motif named in a
+    # sentence with an ownership/role marker must exist for that role in the
+    # vector facts. Executed (player's move), missed (best move) and allowed
+    # (opponent continuation after the played move) are distinct; a threat or
+    # possibility must never be asserted as a completed material gain.
+    _add_motif_claims(add, _sentences(body), facts)
+
     # Numbered move references and explicit best-move mentions.
     for match in MOVE_RE.finditer(body):
         ref = _norm_ref(*match.groups())
@@ -434,12 +444,120 @@ def audit_narrative_claims(text: str, vector: Mapping[str, Any]) -> dict[str, An
     }
 
 
+_TACTIC_ENTITY_RE = re.compile(r"^tactic\.(\d+)\.(executed|missed|allowed)\.([a-z_]+)$")
+_OPPONENT_RE = re.compile(r"\bsoupeř|\bprotihráč", re.IGNORECASE)
+_BEST_MOVE_MARKER_RE = re.compile(
+    r"\bsprávn\w*\s+(?:tah|bylo|varianta|pokračování)|\bsprávně\s+bylo|\bby\s+vytvořil",
+    re.IGNORECASE,
+)
+_EXECUTED_MARKER_RE = re.compile(
+    r"\btvůj\s+tah|\btvým\s+tahem|\btvoje\s+tah|\bzahrál\s+jsi|\bodehran\w*\s+tah"
+    r"|\bvytvořil\b|\bvytvořila\b",
+    re.IGNORECASE,
+)
+_MISSED_MARKER_RE = re.compile(
+    r"\bmohl\w*\s+(?:vytvořit|být)|\bby\s+vytvořil|\bsprávn\w*\s+(?:tah|bylo)",
+    re.IGNORECASE,
+)
+_COMPLETED_GAIN_RE = re.compile(
+    r"\b(?:získal\s+jsi|získala\s+jsi|získali\s+jsme|ztratil\s+jsi|ztratila\s+jsi"
+    r"|přišel\s+jsi\s+o|přišla\s+jsi\s+o|sebral\s+jsi|ukradl\s+jsi"
+    r"|vyhrál\s+jsi\s+(?:věž|dámu|figuru|jezdce|střelce|kvalitu|materiál))\b",
+    re.IGNORECASE,
+)
+
+
+def _motif_role_marker(sentence: str) -> str | None:
+    """Asserted ownership/role of a motif named in `sentence`, if explicit."""
+    opponent = bool(_OPPONENT_RE.search(sentence))
+    if _BEST_MOVE_MARKER_RE.search(sentence):
+        return "allowed" if opponent else "missed"
+    if opponent:
+        return "allowed"
+    if _EXECUTED_MARKER_RE.search(sentence):
+        return "executed"
+    if _MISSED_MARKER_RE.search(sentence):
+        return "missed"
+    return None
+
+
+_MOTIF_PATTERNS = {
+    "fork": re.compile(r"vidličk\w*"),
+    "pin": re.compile(r"svázán\w*"),
+    "skewer": re.compile(r"napadení\s+skrz\w*"),
+    "discovered_attack": re.compile(r"odkryt\w*\s+útok\w*"),
+    "discovered_check": re.compile(r"odkryt\w*\s+šach\w*"),
+    "double_check": re.compile(r"dvojí\s+šach\w*|dvojím\s+šachem"),
+    "hanging_piece": re.compile(r"nechráněn\w*\s+figur\w*"),
+    "back_rank_mate": re.compile(r"mat\w*\s+na\s+základní\s+řadě"),
+}
+
+
+def _add_motif_claims(
+    add: Any,
+    sentences: list[str],
+    facts: list[dict[str, Any]],
+) -> None:
+    grounded: dict[str, dict[str, set[str]]] = {}
+    for fact in facts:
+        if fact.get("claim") != "summary":
+            continue
+        match = _TACTIC_ENTITY_RE.match(str(fact.get("entity") or ""))
+        if not match:
+            continue
+        motif_id, role = match.group(3), match.group(2)
+        if motif_id not in _MOTIF_PATTERNS or not isinstance(fact.get("id"), str):
+            continue
+        grounded.setdefault(motif_id, {}).setdefault(role, set()).add(str(fact["id"]))
+    for sentence in sentences:
+        lowered = " ".join(sentence.lower().split())
+        mentioned = [mid for mid, pattern in _MOTIF_PATTERNS.items() if pattern.search(lowered)]
+        if not mentioned:
+            continue
+        role = _motif_role_marker(sentence)
+        gain_claim = bool(_COMPLETED_GAIN_RE.search(sentence))
+        for motif_id in mentioned:
+            roles = grounded.get(motif_id, {})
+            all_evidence = sorted({fid for ids in roles.values() for fid in ids})
+            if gain_claim and role in ("allowed", "missed"):
+                add(
+                    "motif_threat",
+                    "contradicted",
+                    sentence,
+                    all_evidence,
+                    f"motif {motif_id} ({role}) is a threat/possibility, not a completed material gain",
+                    token=f"claim_motif_threat:{motif_id}",
+                )
+            if role is None:
+                continue
+            if role in roles:
+                add(
+                    "motif_role",
+                    "supported",
+                    sentence,
+                    sorted(roles[role]),
+                    f"motif {motif_id} role {role} grounded",
+                )
+            else:
+                status = "contradicted" if roles else "unsupported"
+                have = ",".join(sorted(roles)) or "none"
+                add(
+                    "motif_role",
+                    status,
+                    sentence,
+                    all_evidence,
+                    f"motif {motif_id} asserted role {role} not in vector (grounded roles: {have})",
+                    token=f"claim_motif:{motif_id}:{role}",
+                )
+
+
 def critical_claim_claims(audit: Mapping[str, Any]) -> dict[str, list[dict[str, Any]]]:
     """Return the claim failures that fail the deterministic gate.
 
     Shared by the gold evaluator and the deep narrative pipeline so both judge
-    the same critical groups: contradicted outcome, unsupported move/best-move
-    references, unsupported numbers, contradicted phase distribution.
+    the same critical groups: contradicted/unverifiable outcome, unsupported
+    move/best-move references, unsupported numbers, contradicted phase
+    distribution, and contradicted/unsupported motif role or threat claims.
     """
     claims = audit.get("claims", [])
     if not isinstance(claims, list):
@@ -449,13 +567,16 @@ def critical_claim_claims(audit: Mapping[str, Any]) -> dict[str, list[dict[str, 
         "moves": [],
         "numbers": [],
         "phases": [],
+        "motifs": [],
     }
     for claim in claims:
         if not isinstance(claim, Mapping):
             continue
         claim_type = claim.get("type")
         status = claim.get("status")
-        if claim_type == "outcome" and status == "contradicted":
+        if claim_type == "outcome" and status in ("contradicted", "unverifiable"):
+            # Unknown result (`*`) cannot ground a win/loss/draw assertion: it is
+            # unverifiable and must block publication like a contradiction (P122).
             grouped["outcome"].append(dict(claim))
         elif claim_type in ("move_reference", "best_move") and status == "unsupported":
             grouped["moves"].append(dict(claim))
@@ -463,6 +584,11 @@ def critical_claim_claims(audit: Mapping[str, Any]) -> dict[str, list[dict[str, 
             grouped["numbers"].append(dict(claim))
         elif claim_type == "phase_distribution" and status == "contradicted":
             grouped["phases"].append(dict(claim))
+        elif claim_type in ("motif_role", "motif_threat") and status in (
+            "contradicted",
+            "unsupported",
+        ):
+            grouped["motifs"].append(dict(claim))
     return grouped
 
 
@@ -470,8 +596,12 @@ def claim_violations(audit: Mapping[str, Any]) -> list[str]:
     """Short retry/gate tokens for critical claim failures (deduplicated)."""
     grouped = critical_claim_claims(audit)
     out: list[str] = []
-    for _claim in grouped["outcome"]:
-        out.append("claim_outcome:contradicted")
+    for claim in grouped["outcome"]:
+        out.append(
+            "claim_outcome:unverifiable"
+            if claim.get("status") == "unverifiable"
+            else "claim_outcome:contradicted"
+        )
     for claim in grouped["moves"]:
         text = str(claim.get("text") or "").strip()
         if claim.get("type") == "best_move":
@@ -483,4 +613,7 @@ def claim_violations(audit: Mapping[str, Any]) -> list[str]:
         out.append(f"claim_number:{str(claim.get('text') or '').strip()}")
     for _claim in grouped["phases"]:
         out.append("claim_phase:contradicted")
+    for claim in grouped["motifs"]:
+        token = str(claim.get("token") or "").strip()
+        out.append(token or f"claim_motif:{claim.get('type')}")
     return list(dict.fromkeys(out))

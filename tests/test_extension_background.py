@@ -47,6 +47,16 @@ def test_narrative_is_never_auto_saved_only_export_button_downloads_md():
     assert "renderNarrative(box, data.report);" in load_body
 
 
+def test_narrative_publishability_gate_and_assurance_level_are_surfaced():
+    _, load_body = _function_body(REPORT, "loadNarrative")
+    # Hard-invalid narrative must never render or offer export.
+    assert "data.publishable === false" in load_body
+    assert "data.validation_profile" in load_body
+    assert "deep_claim_audited" in load_body and "compact_textual" in load_body
+    # The only saveNarrativeMd call in loadNarrative stays inside the export click.
+    assert load_body.count("saveNarrativeMd(") == 1
+
+
 def test_deep_recommendation_handler_and_history_toggle_are_wired():
     assert "async function deepRecommendation(message)" in BACKGROUND
     assert "deepRecommendation: () => deepRecommendation(message)" in BACKGROUND

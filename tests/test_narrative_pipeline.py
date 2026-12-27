@@ -187,7 +187,7 @@ def test_deep_pipeline_audits_draft_and_final_against_vector():
         vector=vector,
     )
     audit = result["claim_audit"]
-    assert audit["version"] == "0.2"
+    assert audit["version"] == "0.3"
     assert audit["vector_hash"] == vector["hash"]
     assert audit["draft"]["violations"] == ["claim_number:777"]
     assert audit["draft"]["summary"]["unsupported"] == 1

@@ -2382,15 +2382,34 @@ async function loadNarrative(id, mode = "cached") {
       }
       return;
     }
+    if (data.publishable === false) {
+      // Shared publication gate: hard-invalid text is diagnostic only, never
+      // shown as a finished narrative and never exportable.
+      narrativeNote(
+        box,
+        "nv-empty",
+        "Rozbor neprošel publikačním gate (zůstaly tvrdé chyby kontraktu), proto se nezobrazí jako hotový rozbor. Data a grafy níže zůstávají platné — zkus „Vygenerovat znovu“."
+      );
+      retry.textContent = "Vygenerovat znovu";
+      retry.onclick = () => loadNarrative(id, mode === "refresh" ? "refresh" : "generate");
+      return;
+    }
     renderNarrative(box, data.report);
     const costText =
       typeof data.cost_usd === "number" && Number.isFinite(data.cost_usd)
         ? ` · $${data.cost_usd.toFixed(6).replace(/0+$/, "").replace(/\.$/, "")}`
         : "";
+    const assuranceText =
+      data.validation_profile === "deep_claim_audited"
+        ? " · ověření: claim audit (deep)"
+        : data.validation_profile === "compact_textual"
+          ? " · ověření: textové (compact)"
+          : "";
     const metaText =
       `${data.provider || "neznámý provider"}` +
       (data.model ? ` · ${data.model}` : "") +
       (data.narrative_depth ? ` · ${data.narrative_depth}` : "") +
+      assuranceText +
       ` · ${data.chars || 0} znaků` +
       costText +
       (data.status ? ` · ${data.status}` : "") +

@@ -1387,6 +1387,48 @@ def test_narrative_report_fallback_rejects_unversioned_stale_report(bridge, monk
     assert calls == ["white"]
 
 
+def _write_current_narrative_report(directory, *, format_valid, violations):
+    name = "single_game_abcd1234_20261211_190000.json"
+    doc = _payload("abcd1234", "white", True)
+    doc["detailed"]["report"] = "## Co se stalo\nKandidát narace."
+    doc["detailed"]["llm"] = {
+        "status": "ok",
+        "provider": "OpenCode Go",
+        "format_valid": format_valid,
+        "format_violations": violations,
+        "narrative_identity": {**narrative_contract_identity(), "input_facts_hash": "a" * 16},
+        "narrative_vector": {"hash": "a" * 16, "version": "0.4"},
+    }
+    with open(os.path.join(str(directory), name), "w", encoding="utf-8") as fh:
+        json.dump(doc, fh)
+    return name
+
+
+def test_find_narrative_rejects_hard_invalid_report_file(bridge):
+    _write_current_narrative_report(
+        bridge["dir"],
+        format_valid=False,
+        violations=["missing:## Klíčový moment", "generic:celkově"],
+    )
+    assert bridge_module.find_narrative(bridge["dir"], "abcd1234", "white", 14) is None
+    status, body, _ = call(
+        bridge["base"], f"/games/abcd1234/narrative?color=white&depth=14&token={TOKEN}"
+    )
+    assert status == 200
+    assert body["status"] == "not_generated"
+    assert body["report"] == ""
+
+
+def test_find_narrative_serves_soft_warning_report_file(bridge):
+    _write_current_narrative_report(
+        bridge["dir"], format_valid=False, violations=["too_long:1700", "generic:celkově"]
+    )
+    found = bridge_module.find_narrative(bridge["dir"], "abcd1234", "white", 14)
+    assert found is not None
+    assert found["report"] == "## Co se stalo\nKandidát narace."
+    assert found["publishable"] is True
+
+
 def test_generate_narrative_persists_identity_and_reuses_current_cache(tmp_path, monkeypatch):
     contract = narrative_contract_identity()
     doc = {
@@ -1616,8 +1658,11 @@ def test_deep_identity_roundtrips_with_history_profile_and_cached_label(tmp_path
         14,
         narrative_depth="deep",
         narrative_profile=profile,
+        db_path=db,
     )
-    assert "input_facts_hash" not in expected
+    # Deep identity now carries the current deep-fact snapshot hash (GT-139).
+    assert expected["input_facts_hash"] == first["input_facts_hash"]
+    assert len(expected["input_facts_hash"]) == 16
     assert bridge_module.narrative_identity_matches(first, expected)
     second = bridge_module.generate_narrative(
         str(reports),
@@ -1635,6 +1680,230 @@ def test_deep_identity_roundtrips_with_history_profile_and_cached_label(tmp_path
     cmd, kwargs = calls[0]
     assert cmd[cmd.index("--mode") + 1] == "deep"
     assert kwargs["timeout"] == bridge_module.NARRATIVE_DEEP_TIMEOUT_S == 180.0
+
+
+def _write_deep_identity_report(reports, *, flagged=None, patterns=None, stamp="20261226_150000"):
+    doc = {
+        "detailed": {
+            "color": "white",
+            "depth": 14,
+            "engine": {"depth": 14},
+            "analysis": {
+                "run_id": "134de57d58c889ad",
+                "eval_provenance": {"eval_source": {"stockfish_d14_n150000_h128_live": 2}},
+            },
+            "patterns": patterns if patterns is not None else [],
+            "patterns_meta": {"detector_version": "DBCL-20261117-dev"},
+            "flagged_moves": flagged if flagged is not None else [],
+            "llm": {
+                "status": "degraded",
+                "provider": "deterministic",
+                "narrative_vector": {"hash": "c" * 16},
+            },
+        }
+    }
+    name = f"single_game_abcd1234_{stamp}.json"
+    path = os.path.join(str(reports), name)
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(doc, fh)
+    return path
+
+
+def _deep_profile(include_history=True):
+    from lichess_analyzer_mcp.services.narrative_pipeline import (
+        narrative_identity_signature,
+        narrative_profile_cache_key,
+    )
+
+    draft = {"profile": "deepseek", "provider": "OpenCode Go", "model": "deepseek-v4.1-flash"}
+    editor = {"profile": "big_pickle", "provider": "OpenCode Zen", "model": "big-pickle"}
+    return (
+        narrative_profile_cache_key(
+            "deep", narrative_identity_signature("deep", draft, editor), include_history
+        ),
+        draft,
+        editor,
+    )
+
+
+def _deep_generate(reports, db, profile_parts, *, include_history=True):
+    profile, draft, editor = profile_parts
+    return bridge_module.generate_narrative(
+        str(reports),
+        db,
+        "abcd1234",
+        "white",
+        depth=14,
+        narrative_depth="deep",
+        draft_selection=draft,
+        editor_selection=editor,
+        include_history=include_history,
+    )
+
+
+def test_deep_cache_misses_when_history_snapshot_changes(tmp_path, monkeypatch):
+    import scripts.analytics_db as analytics_db
+
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    db = str(tmp_path / "analytics.db")
+    patterns = [{"pattern_id": "T", "pattern_name": "unseen_threat", "severity": "high"}]
+    _write_deep_identity_report(reports, patterns=patterns)
+    profile_parts = _deep_profile(True)
+    profile = profile_parts[0]
+    calls: list = []
+    doc = _coach_doc(facts="d" * 16, narrative_depth="deep", profile=profile)
+    _install_doc_run(monkeypatch, doc, calls)
+    state = {"prior": 3}
+
+    def fake_history(db_path, *, current_game_id=None, pattern_ids=None, detector_version=None):
+        return {
+            "available": True,
+            "prior_games": state["prior"],
+            "excluded_ambiguous_games": 0,
+            "same_detector_only": True,
+            "patterns": {
+                "T": {
+                    "prior_games": state["prior"],
+                    "min_n_met": True,
+                    "dominant_phase": "middlegame",
+                    "last_seen_date": "2026-12-20",
+                    "detector_versions": ["DBCL-20261117-dev"],
+                }
+            },
+        }
+
+    monkeypatch.setattr(analytics_db, "player_history", fake_history)
+    first = _deep_generate(reports, db, profile_parts)
+    assert first["source"] == "generated"
+    second = _deep_generate(reports, db, profile_parts)
+    assert second["source"] == "cache" and len(calls) == 1
+    # A newly ingested prior game changes the history aggregate while the
+    # current game's analysis run id and profile stay unchanged.
+    state["prior"] = 5
+    third = _deep_generate(reports, db, profile_parts)
+    assert third["source"] == "generated" and len(calls) == 2
+    assert third["input_facts_hash"] != first["input_facts_hash"]
+    assert _deep_generate(reports, db, profile_parts)["source"] == "cache"
+    assert len(calls) == 2
+
+
+def test_deep_cache_misses_when_pv_snapshot_or_deep_fact_version_changes(tmp_path, monkeypatch):
+    import lichess_analyzer_mcp.services.deep_facts as deep_facts_module
+
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    db = str(tmp_path / "analytics.db")
+    flagged_a = [
+        {
+            "ply": 45,
+            "san": "Qxb7",
+            "cp_loss": 420,
+            "fen_before": "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4",
+            "engine_lines": [{"pv": ["Bb5", "a6"], "cp": 25}],
+            "uci": "b5c4",
+        }
+    ]
+    flagged_b = [dict(flagged_a[0], engine_lines=[{"pv": ["Bxf7+", "Kxf7"], "cp": 60}])]
+    _write_deep_identity_report(reports, flagged=flagged_a)
+    profile_parts = _deep_profile(False)
+    profile = profile_parts[0]
+    calls: list = []
+    doc = _coach_doc(facts="d" * 16, narrative_depth="deep", profile=profile)
+    _install_doc_run(monkeypatch, doc, calls)
+    first = _deep_generate(reports, db, profile_parts, include_history=False)
+    assert _deep_generate(reports, db, profile_parts, include_history=False)["source"] == "cache"
+    # Changed deep PV/snapshot input in the report, same analysis run id.
+    _write_deep_identity_report(reports, flagged=flagged_b, stamp="20261226_150100")
+    second = _deep_generate(reports, db, profile_parts, include_history=False)
+    assert second["source"] == "generated" and len(calls) == 2
+    assert second["input_facts_hash"] != first["input_facts_hash"]
+    # Changed deep-fact version must invalidate the row as well.
+    monkeypatch.setattr(deep_facts_module, "NARRATIVE_DEEP_FACT_VERSION", "1.2")
+    third = _deep_generate(reports, db, profile_parts, include_history=False)
+    assert third["source"] == "generated" and len(calls) == 3
+    assert third["input_facts_hash"] != second["input_facts_hash"]
+
+
+def test_deep_report_fallback_requires_matching_deep_facts_hash(tmp_path):
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    db = str(tmp_path / "analytics.db")
+    profile = _deep_profile(True)[0]
+    _write_deep_identity_report(reports)
+    expected_hash = bridge_module._expected_deep_facts_hash(
+        str(reports), "abcd1234", "white", 14, profile, db_path=db
+    )
+    assert len(expected_hash) == 16
+    contract = narrative_contract_identity()
+    vector_hash = "d" * 16
+    doc = {
+        "detailed": {
+            "color": "white",
+            "depth": 14,
+            "engine": {"depth": 14},
+            "analysis": {
+                "run_id": "134de57d58c889ad",
+                "eval_provenance": {"eval_source": {"stockfish_d14_n150000_h128_live": 2}},
+            },
+            "patterns": [],
+            "patterns_meta": {"detector_version": "DBCL-20261117-dev"},
+            "flagged_moves": [],
+            "report": "## Hlavní diagnóza\nText.",
+            "llm": {
+                "status": "ok",
+                "provider": "OpenCode Go",
+                "format_valid": True,
+                "format_violations": [],
+                "narrative_vector": {"hash": vector_hash, "version": "0.4"},
+                "narrative_identity": {
+                    **contract,
+                    "input_facts_hash": vector_hash,
+                    "narrative_depth": "deep",
+                    "narrative_profile": profile,
+                    "deep_facts_hash": expected_hash,
+                },
+            },
+        }
+    }
+    name = "single_game_abcd1234_20261226_150000.json"
+    with open(os.path.join(str(reports), name), "w", encoding="utf-8") as fh:
+        json.dump(doc, fh)
+    found = bridge_module.find_narrative(
+        str(reports),
+        "abcd1234",
+        "white",
+        14,
+        narrative_depth="deep",
+        narrative_profile=profile,
+        db_path=db,
+    )
+    assert found is not None and found["report"].startswith("## Hlavní diagnóza")
+    # Stale deep facts (a changed PV/snapshot input) no longer match the
+    # embedded deep-facts hash.
+    doc["detailed"]["flagged_moves"] = [
+        {
+            "ply": 45,
+            "san": "Qxb7",
+            "cp_loss": 420,
+            "fen_before": "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4",
+            "engine_lines": [{"pv": ["Bb5", "a6"], "cp": 25}],
+        }
+    ]
+    with open(os.path.join(str(reports), name), "w", encoding="utf-8") as fh:
+        json.dump(doc, fh)
+    assert (
+        bridge_module.find_narrative(
+            str(reports),
+            "abcd1234",
+            "white",
+            14,
+            narrative_depth="deep",
+            narrative_profile=profile,
+            db_path=db,
+        )
+        is None
+    )
 
 
 def test_generate_narrative_degraded_error_keeps_reason(tmp_path, monkeypatch):

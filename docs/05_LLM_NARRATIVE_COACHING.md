@@ -11,7 +11,7 @@ Historický audit z 2026-12-21 (E01–E16, měření tří her, rešerše a star
 ## 1. Kontrakt a hranice
 
 - **Zdroj pravdy** je deterministický výsledek analýzy: `compact 3.0`, `detailed 1.2`, `game_full 1.0`. Narace ani per-pozice deep-dive nevytvářejí nový plnohodnotný report kontrakt.
-- **Fact pack** je verzovaná derived projekce `narrative_fact_vector` **v0.4** (`src/lichess_analyzer_mcp/services/narrative_vector.py`; fact pack **3.4**, prompt **3.2**, validátor **2.9** dle `services/narrative_v2.py`):
+- **Fact pack** je verzovaná derived projekce `narrative_fact_vector` **v0.4** (`src/lichess_analyzer_mcp/services/narrative_vector.py`; fact pack **3.4**, prompt **3.2**, validátor **3.0**, claim audit **0.3** dle `services/narrative_v2.py` / `narrative_claims.py`; snapshot viz `SESSION_HANDOFF_2026-12-27.md` §0):
   - výsledek hráče, zahájení, tempo, ukončení partie (`game.termination`; `time_forfeit` apod. se ve fact packu zmíní), ACPL / varování k ACPL + mate-aware `acpl_capped`/`accuracy_capped` (cap ±1000; raw ACPL zůstává);
   - profil fází (ACPL, tahy, chyby), `phases_capped` (`phase_profile.<fáze>.acpl_capped`) a fáze bez zaznamenané chyby; render použije capped ACPL, jen když se liší od raw;
   - taktické motivy D65 z `flagged_moves[].tactical_motifs` (role `executed`/`missed`/`allowed`, české věty s figurou, polem a cílem; `missed` = správné pokračování, `allowed` = jen engine varianta); staré `motif_type` se jako motiv nepresentuje;
@@ -22,15 +22,16 @@ Historický audit z 2026-12-21 (E01–E16, měření tří her, rešerše a star
 - **D68–D71 (0.8.1; prompt 3.2 / fact pack 3.4 / validátor 2.9 / blueprint 1.1):** async jobs, kanonická cache identita; kauzální storytelling bez negativních výčtů; sanitizovaný fact pack; validátor chytá `jargon` a `kontrola:`; editor gate jen na tvrdé chyby (`soft_warning_only`), editor nesmí přidat novou tvrdou chybu; `best_phase` z capped ACPL; epistemic disclaimer banned; `generic` jen bez anchoru; `output_diagnostics`; explicitní provider mimo soft negative cache; deep 150 s/bridge 180 s/editor 90 s; JSONL log selhání; D71 outcome gate, role motivů, česká notace, invalidace v2 narrative cache.
 - **Výchozí narace:** krátký `compact` (jeden LLM call, limit 1 600 znaků, soft 1 480), `temperature=0.0`, `max_tokens=12000`.
 - **Výchozí prompt:** produkční `base-v2` (`services/narrative_v2.py`). Prompt `gold-v3` (`services/narrative_gold.py`, facts v0.2) je experimentální kandidát; `gold-v1` a `gold-v2` zůstávají verzované pro reprodukci.
-- **Validace:** `validate_narrative_format` + `validate_specificity` + `validate_outcome_claim`; navíc `narrative_quality_violations` (boilerplate/terminologie/self-logging fráze jako `materiál na horizontu`, `bez matu i šachu`, `otevřený soubor`, `zapiš`, `poznamenej`, `po hře spočítej`). Tvrdá porušení blokuje bridge, soft porušení (`too_long`, `ungrounded_number:*`, `generic:*`) propouští s warningem. Claim-level audit `services/narrative_claims.py` (0.2) je deterministická vrstva: v deep pipeline (`run_narrative_pipeline(..., vector=...)`) audituje draft i finále, kritické skupiny (outcome, moves, numbers, phases) jdou do tvrdého kontraktu = retry a bridge blokace (`claim_*` tokeny); renderované procento z `quality_share` je groundované. `llm.narrative_pipeline.claim_audit` nese summary přijatého běhu, `claim_audit_attempts` všech pokusů; `editor_skipped` říká, zda čistý draft přeskočil editor.
+- **Validace:** `validate_narrative_format` + `validate_specificity` + `validate_outcome_claim`; navíc `narrative_quality_violations` (boilerplate/terminologie/self-logging fráze jako `materiál na horizontu`, `bez matu i šachu`, `otevřený soubor`, `zapiš`, `poznamenej`, `po hře spočítej`). Tvrdá porušení blokuje bridge, soft porušení (`too_long`, `ungrounded_number:*`, `generic:*`) propouští s warningem. Jediná publikační predicate `narrative_publication()` / `narrative_is_publishable()` (`narrative_v2.py`) platí pro explicitní generování, DB cache, report-file fallback, UI i export: `format_valid=false` s hard violations není publikovatelné (zůstává diagnostika), soft-only warningy projdou. Při neznámém výsledku (`result='*'`) `validate_outcome_claim` blokuje tvrzení o výhře/prohře/remíze (`outcome_unknown:result_not_known`), hmotná tvrzení („vyhrál jsi věž“) zůstávají. Claim-level audit `services/narrative_claims.py` (0.3) je deterministická vrstva: v deep pipeline (`run_narrative_pipeline(..., vector=...)`) audituje draft i finále, kritické skupiny (outcome včetně `unverifiable`, moves, numbers, phases, motifs) jdou do tvrdého kontraktu = retry a bridge blokace (`claim_*` tokeny); role-aware motif audit (`executed`/`missed`/`allowed` + hrozba≠hotový zisk) je `motif_role` / `motif_threat`; renderované procento z `quality_share` je groundované. `llm.narrative_pipeline.claim_audit` nese summary přijatého běhu, `claim_audit_attempts` všech pokusů; `editor_skipped` říká, zda čistý draft přeskočil editor. `llm.narrative_pipeline.validation_profile` je `compact_textual` (compact, bez claim auditu) vs `deep_claim_audited` (deep s claim auditem) — UI ho zobrazuje v meta řádku.
+- **Cache identita (P58 / GT-139):** deep narrative identita nese `deep_facts_hash` = hash přesného deep-fact snapshotu (PV/snapshot flagged tahů + historie z `analytics.db` dle profilu `hist=1/0` + `NARRATIVE_DEEP_FACT_VERSION`), v DB sloupci `input_facts_hash`; bridge ho při lookupu přepočte z aktuálního reportu a aktuální historie (`services/deep_history.py`). Změna historie, deep PV/snapshotu nebo `deep_facts.py` (je v `_contract_source_hash`) = cache miss. Compact dál porovnává hash reportového vektoru.
 - **Fáze:** kanonický `phase_method` / `summary.phases` / detektory zůstávají `ply_segment` (cache a ACPL beze změny). Druhý čitelný pohled je `flags[].board_phase` (materiál + dámy + prvních 10 tahů) a v detailed `analysis.board_phase_stats`; report upozorní, když se `board_phase` liší od řezu `ply_segment`.
 - **Bezpečnost:** klíče providerů nejsou v prohlížeči, promptech, reportech ani logech. Extension posílá klíč jednou lokálnímu bridge; bridge jej ukládá do lokálního ignored souboru v `data/` (práva 0600, API jej nikdy nevrací) a subprocessu je předává jen přes env. Klíče v `.env` jsou čteny pouze v Python procesu a mají přednost.
 
 ---
 
-## 2. Architektura a tok dat (stav 2026-12-27, D71)
+## 2. Architektura a tok dat (stav 2026-12-27, D71 + audit-fix)
 
-Bridge **0.8.1**, extension **0.8.1** (verze viz `SESSION_HANDOFF_2026-12-27.md` §0).
+Bridge **0.8.2**, extension **0.8.2** (verze viz `SESSION_HANDOFF_2026-12-27.md` §0).
 
 ```
 html report (extension/report.html + report.js)
@@ -94,7 +95,7 @@ services/coaching_base.safe_llm_call -> services/llm_client.py
 - **`gold-v3` + facts v0.2 (Luna):** gate **16/16**, 201 supported / 0 unsupported, Ø 767 znaků, Ø $0,001325, Ø 15,9 s; kritická zátěž 0/16.
 - **Deep = GLM draft → Luna editor (gold-v3, facts02):** gate **16/16**, 343 supported / 0 unsupported, Ø 894 znaků, Ø latence 24,3 s; slepá recenze DeepSeek proti `gold-v3` Luna compact: Ø 4,68 vs 4,66, **coaching_value 4,38 vs 3,94**, evidence 4,94 vs 4,88, critical 0/16 vs 0/16, páry 5/6/5. Je to nejlepší dnes měřený kompromis kvalita/grounding, ale dražší (2 volání) a pomalejší.
 - Izolovaný pozitivní facts v0.2 (bez změny promptu) byl neutrální (Ø 4,62 vs 4,65; coaching_value 3,75 vs 3,69), takže samotná čísla nestačí — rozhoduje struktura promptu a schopnost modelu dodat přenositelný význam.
-- Aktuální stav (D71): produkční default zůstává `base-v2` + `compact`; `gold-v3` a `deep` jsou experimentální/opt-in. Testy **1012 passed / 18 deselected**, mypy PASS (88 souborů), bridge/extension **0.8.1**; D71 live 6/6 OK.
+- Aktuální stav (D71 + [AUDIT-FIX] 2026-12-27): produkční default zůstává `base-v2` + `compact`; `gold-v3` a `deep` jsou experimentální/opt-in. Testy **1024 passed / 18 deselected**, mypy PASS (89 souborů), bridge/extension **0.8.2**, validátor 3.0 / claim audit 0.3; D71 live 6/6 OK (D72 audit-fix je statický gate + testy, bez nového live LLM běhu).
 
 ### Reanalýza a per-pozice deep-dive
 
@@ -147,4 +148,13 @@ services/coaching_base.safe_llm_call -> services/llm_client.py
 - Motivy mají roli (tvůj/správný tah/odpověď soupeře), hrozba ≠ zisk, max 6 řádků; editor jen bez nové tvrdé chyby.
 - Opraven outcome gate v přirozeném slovosledu, tokeny odmítané validátorem ve fact packu a česká notace figur; veškeré v2 narrative cache řádky invalidovány verzním bumpem.
 - Live 3 hry × compact/deep: 6/6 OK, `format_valid: true`, `claim_violations: []`, deep `editor_skipped: true` 3/3, Ø wall 45,3 s; gold `data/narrative_gold_submissions_d71_20261226.json` + `data/gold_d71_20261226/`.
+
+## D72 ([AUDIT-FIX] 2026-12-27; prompt 3.2 / fact pack 3.4 beze změny, validátor 3.0, claim audit 0.3, bridge/extension 0.8.2)
+
+- **Publication gate (GT-138 / P123):** `find_narrative()` (report-file fallback) používá stejnou `narrative_publication()` jako `generate_narrative()`; hard-invalid report se nevydá jako cached narrative, soft-only warningy ano; UI `publishable === false` nezobrazí a nenabídne export.
+- **Deep cache freshness (GT-139 / P58):** `deep_facts_hash` v `llm.narrative_identity` + přepočet aktuálního snapshotu v bridge (report flagged/PV + historie `analytics.db`) = cache miss při změně historie, deep faktů nebo `NARRATIVE_DEEP_FACT_VERSION`; `deep_facts.py` v `_contract_source_hash`. Staré deep řádky bez hashe = miss.
+- **Unknown outcome (GT-137 / P122):** `result='*'` → `outcome_unknown:result_not_known` v `validate_outcome_claim`; `critical_claim_claims` bere `unverifiable` outcome jako kritické (`claim_outcome:unverifiable`); hmotná tvrzení zůstávají.
+- **Motif ownership (GT-140 / P124):** `motif_role` (executed/missed/allowed proti `tactic.<ply>.<role>.<motif>`) a `motif_threat` (hrozba → hotový zisk) jsou kritické; tokeny `claim_motif:<motif>:<role>`, `claim_motif_threat:<motif>`; prompt a renderer zůstávají.
+- **Assurance level:** `validation_profile` `compact_textual` vs `deep_claim_audited` v `llm.narrative_pipeline` a v bridge odpovědích; extension meta řádek.
+- **Důkaz:** 1024 passed / 18 deselected; ruff/mypy PASS; docs gate PASS; bridge-version gate PASS; bez live browser E2E (otevřená položka handoffu §3).
 

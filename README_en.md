@@ -6,7 +6,7 @@
 
 > **New session:** start at `docs/SESSION_HANDOFF_2026-12-27.md` (single current state + version snapshot, commands, open items).
 
-Version: `0.1.0` | Bridge / extension: **0.8.1 / 0.8.1** | State (2026-12-27, HEAD `d4d91a6`, D71; see `docs/SESSION_HANDOFF_2026-12-27.md` §0): **single-game pipeline [3.0]** (compact 3.0 default, detailed 1.2, cross-game 1.4, `game_full` 1.0) + LLM narrative coaching (prompt 3.2 / fact pack 3.4 / validator 2.9 / vector 0.4) | Tests: **1012 passed / 18 deselected** (`pytest -m real_engine` for real-engine) | Tools: **18** | Detector: `DBCL-20261117-dev`
+Version: `0.1.0` | Bridge / extension: **0.8.2 / 0.8.2** | State (2026-12-27, `d4d91a6` + audit-fix, D71; see `docs/SESSION_HANDOFF_2026-12-27.md` §0): **single-game pipeline [3.0]** (compact 3.0 default, detailed 1.2, cross-game 1.4, `game_full` 1.0) + LLM narrative coaching (prompt 3.2 / fact pack 3.4 / validator 3.0 / claim audit 0.3 / vector 0.4) | Tests: **1024 passed / 18 deselected** (`pytest -m real_engine` for real-engine) | Tools: **18** | Detector: `DBCL-20261117-dev`
 
 
 ## Why?

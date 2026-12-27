@@ -16,12 +16,33 @@ unavailability, never an exception or a guessed chess claim.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Mapping
 from typing import Any
 
 import chess
 
 NARRATIVE_DEEP_FACT_VERSION = "1.1"
+
+
+def deep_facts_hash(deep_facts: Mapping[str, Any] | None) -> str:
+    """Stable hash of the exact deep-fact snapshot (version + PV/snapshot + history).
+
+    Used as the content part of the deep narrative cache identity (GT-139 /
+    P58): a change in local history, deep PV/snapshot inputs or
+    `NARRATIVE_DEEP_FACT_VERSION` must invalidate a cached deep narrative even
+    when the current game's analysis run id stays the same.
+    """
+    payload = json.dumps(
+        deep_facts if isinstance(deep_facts, Mapping) else {},
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
 MAX_PV_PLIES = 5
 MAX_DEEP_FLAGS = 4
 MAX_DEEP_HISTORY_PATTERNS = 3

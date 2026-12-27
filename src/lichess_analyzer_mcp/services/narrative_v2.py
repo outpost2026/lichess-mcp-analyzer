@@ -20,7 +20,7 @@ import hashlib
 import json
 import os
 import re
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping
 
 HEADINGS = ("## Co se stalo", "## Klíčový moment", "## Co se povedlo", "## Do další hry")
 # Deep is a distinct, longer blueprint (P4): five sections instead of the four
@@ -42,7 +42,7 @@ NARRATIVE_DEEP_VERSION = "1.1"
 NARRATIVE_CONTRACT_VERSION = "v2"
 NARRATIVE_PROMPT_VERSION = "3.2"
 NARRATIVE_FACT_PACK_VERSION = "3.4"
-NARRATIVE_VALIDATOR_VERSION = "2.9"
+NARRATIVE_VALIDATOR_VERSION = "3.0"
 _RICH_VARIANTS = frozenset({"rich", "pv", "rich_pv"})
 
 PHASE_CS = {"opening": "zahájení", "middlegame": "střední hra", "endgame": "koncovka"}
@@ -518,6 +518,7 @@ def _contract_source_hash() -> str:
         "narrative_validator.py",
         "narrative_vector.py",
         "narrative_claims.py",
+        "deep_facts.py",
     ):
         try:
             with open(os.path.join(here, name), "rb") as fh:
@@ -592,6 +593,7 @@ def narrative_identity_hash(identity: dict[str, Any]) -> str:
 
 # ---------------------------------------------------------------- validation
 SOFT_VIOLATION_PREFIXES = ("too_long", "ungrounded_number:", "generic:")
+NON_LLM_PROVIDERS = ("", "deterministic", "data_dump", "none")
 
 
 def hard_violations(violations: Iterable[str]) -> list[str]:
@@ -601,6 +603,44 @@ def hard_violations(violations: Iterable[str]) -> list[str]:
         for item in dict.fromkeys(str(v) for v in violations)
         if not item.startswith(SOFT_VIOLATION_PREFIXES)
     ]
+
+
+def narrative_publication(llm: Any, report: str | None = None) -> dict[str, Any]:
+    """Single publication predicate for every narrative path (P123 / GT-138).
+
+    Shared by explicit generation, DB cache, report-file fallback and the UI.
+    A narrative is publishable when an LLM provider produced a non-empty report
+    and no hard format/claim violation is recorded. `format_valid=false` with
+    only explicit soft warnings stays publishable (documented soft-warning
+    policy); any hard violation blocks publication and the raw text may remain
+    in the artifact for diagnostics only.
+    """
+    block = llm if isinstance(llm, Mapping) else {}
+    pipeline = block.get("narrative_pipeline")
+    violations = [str(v) for v in (block.get("format_violations") or [])]
+    if isinstance(pipeline, Mapping):
+        audit = pipeline.get("claim_audit")
+        if isinstance(audit, Mapping):
+            violations.extend(str(v) for v in (audit.get("violations") or []))
+    hard = hard_violations(violations)
+    issues: list[str] = []
+    if str(block.get("provider") or "").strip() in NON_LLM_PROVIDERS:
+        issues.append("no_llm_provider")
+    if report is not None and not str(report).strip():
+        issues.append("empty_report")
+    if hard:
+        issues.append("hard_violations")
+    return {
+        "publishable": not issues,
+        "issues": issues,
+        "hard_violations": hard,
+        "soft_violations": [v for v in dict.fromkeys(violations) if v not in hard],
+    }
+
+
+def narrative_is_publishable(llm: Any, report: str | None = None) -> bool:
+    """Boolean form of `narrative_publication`."""
+    return bool(narrative_publication(llm, report)["publishable"])
 
 
 _HINT_PREFIXES = (
@@ -614,6 +654,8 @@ _HINT_PREFIXES = (
     ("claim_best_move:", "oprav tvrzení o nejlepším tahu {token} (není ve faktech)"),
     ("claim_outcome:", "oprav výsledkové tvrzení podle faktů"),
     ("claim_phase:", "oprav tvrzení o rozdělení chyb do fází podle faktů"),
+    ("claim_motif_threat:", "hrozbu nebo možnost nepiš jako hotový zisk materiálu"),
+    ("claim_motif:", "oprav roli a vlastníka motivu podle faktů"),
     ("self_logging:", "odstraň administrativní pokyn ({token})"),
 )
 _HINT_EXACT = {
@@ -621,6 +663,7 @@ _HINT_EXACT = {
     "outcome_mismatch:expected_win": "oprav výsledek: hráč partii vyhrál",
     "outcome_mismatch:expected_loss": "oprav výsledek: hráč partii prohrál",
     "outcome_mismatch:expected_draw": "oprav výsledek: partie skončila remízou",
+    "outcome_unknown:result_not_known": "odstraň tvrzení o výsledku: výsledek partie není známý",
     "truncated": "ukonči poslední větu tečkou",
     "too_few_move_refs": "cituj alespoň 2–3 tahy přesně podle faktů",
     "no_if_then_habit": "napiš návyk ve tvaru 'Když ..., tak ...'",
@@ -939,12 +982,16 @@ def validate_outcome_claim(text: str, result: Any, color: Any) -> list[str]:
     inversion a retryable contract violation.
     """
     expected = player_outcome(result, color)
-    if expected == "unknown":
-        return []
     scope = _outcome_scope(text)
     has_loss = bool(_OUTCOME_LOSS_RE.search(scope))
     has_win = bool(_OUTCOME_WIN_RE.search(scope))
     has_draw = bool(_OUTCOME_DRAW_RE.search(scope))
+    if expected == "unknown":
+        # P122 / GT-137: unknown result (`*`, missing header) forbids any game
+        # outcome assertion; material statements ("vyhrál jsi věž") stay legal.
+        if has_loss or has_win or has_draw:
+            return ["outcome_unknown:result_not_known"]
+        return []
     if expected == "win" and (has_loss or has_draw):
         return ["outcome_mismatch:expected_win"]
     if expected == "loss" and (has_win or has_draw):

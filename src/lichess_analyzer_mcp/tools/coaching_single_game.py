@@ -82,6 +82,7 @@ from lichess_analyzer_mcp.services.eval_metrics import capped_metrics, win_prob_
 from lichess_analyzer_mcp.services.deep_facts import (
     NARRATIVE_DEEP_FACT_VERSION,
     build_deep_facts,
+    deep_facts_hash,
 )
 from lichess_analyzer_mcp.services.comeback import comeback_turning_points
 from lichess_analyzer_mcp.services.accuracy import (
@@ -604,43 +605,13 @@ def _deep_history_facts(
 ) -> dict[str, Any]:
     """Build deep-only history facts from the local single-user DB.
 
-    History is optional context; a missing DB/table yields an explicit gap,
-    never guessed statistics. The caller decides whether the user allowed
+    Shared implementation with the bridge deep cache identity recomputation
+    (`services.deep_history`); the caller decides whether the user allowed
     history (narrative_include_history).
     """
-    from lichess_analyzer_mcp.services.deep_facts import build_history_facts
+    from lichess_analyzer_mcp.services.deep_history import deep_history_facts
 
-    db_path = os.environ.get("LICHESS_ANALYTICS_DB", "").strip()
-    if not db_path:
-        db_path = os.path.join(
-            os.path.dirname(
-                os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-            ),
-            "data",
-            "analytics.db",
-        )
-    if not os.path.isfile(db_path):
-        return build_history_facts(
-            patterns,
-            {"available": False, "prior_games": 0, "patterns": {}},
-        )
-    pattern_ids = [
-        str(pattern.get("pattern_id"))
-        for pattern in patterns
-        if isinstance(pattern, dict) and pattern.get("pattern_id")
-    ]
-    try:
-        from scripts.analytics_db import player_history
-
-        history = player_history(
-            db_path,
-            current_game_id=game_id,
-            pattern_ids=pattern_ids,
-            detector_version=detector_version or None,
-        )
-    except Exception:  # noqa: BLE001 - optional local context must not fail analysis
-        history = {"available": False, "prior_games": 0, "patterns": {}}
-    return build_history_facts(patterns, history)
+    return deep_history_facts(game_id, patterns, detector_version)
 
 
 def _has_hard_violations(violations: list[str]) -> bool:
@@ -1025,6 +996,7 @@ async def build_response(
     input_facts_hash = hashlib.sha256(
         str(prompt_data.get("fact_pack") or "").encode("utf-8")
     ).hexdigest()[:16]
+    deep_snapshot_hash: str | None = None
 
     def _make_prompt(limit: int, note: str = "") -> str:
         if use_v2:
@@ -1059,6 +1031,10 @@ async def build_response(
                 patterns or [],
                 _detector_version_label(),
             )
+        # Content hash of the exact deep-fact snapshot (incl. history + version);
+        # the bridge compares it at cache lookup so stale deep/history facts
+        # never serve an old narrative (GT-139 / P58).
+        deep_snapshot_hash = deep_facts_hash(deep_facts) if deep_facts is not None else None
         # v2 (docs/AUDIT_NARRATIVE_V2.md): grounded move references + if-then habit.
         # `flagged` holds the player's moves only; opponent errors need a follow-up.
         narrative_vector = build_narrative_vector_v2(
@@ -1129,6 +1105,7 @@ async def build_response(
             narrative_identity_signature(narrative_depth, draft_selection, editor_selection),
             narrative_include_history,
         ),
+        **({"deep_facts_hash": deep_snapshot_hash} if deep_snapshot_hash else {}),
     }
     prompt = _make_prompt(char_limit)
     report_data = {
@@ -1518,6 +1495,9 @@ async def build_response(
             "narrative_vector": narrative_vector_summary,
             "narrative_pipeline": {
                 "depth": narrative_depth,
+                # Explicit assurance level: compact runs textual checks only;
+                # deep adds the deterministic claim audit (P123 boundary).
+                "validation_profile": "deep_claim_audited" if deep_v2 else "compact_textual",
                 **({"blueprint_version": NARRATIVE_DEEP_VERSION} if deep_v2 else {}),
                 "draft_profile": draft_selection.get("profile", ""),
                 "draft_provider": draft_selection.get("provider", ""),

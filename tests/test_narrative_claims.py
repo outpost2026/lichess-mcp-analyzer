@@ -244,3 +244,98 @@ def test_critical_claim_groups_and_violation_tokens():
         "claim_number:73",
         "claim_phase:contradicted",
     ]
+
+
+def test_unknown_result_outcome_claim_is_critical():
+    meta = dict(META, result="*")
+    vector = build_narrative_vector_v2(meta, MOVES)
+    audit = audit_narrative_claims("## Co se stalo\nPartii jsi vyhrál.", vector)
+    outcome = _by_type(audit["claims"])["outcome"][0]
+    assert outcome["status"] == "unverifiable"
+    groups = critical_claim_claims(audit)
+    assert [claim["text"] for claim in groups["outcome"]] == ["Partii jsi vyhrál."]
+    assert claim_violations(audit) == ["claim_outcome:unverifiable"]
+    # Material statements are not game-result claims.
+    material = audit_narrative_claims("## Co se stalo\nVyhrál jsi věž.", vector)
+    assert "outcome" not in _by_type(material["claims"])
+    assert claim_violations(material) == []
+
+
+def _motif_move(role, motif="fork"):
+    hit = {
+        "motif": motif,
+        "witness": {
+            "attacker": {"square": "c7", "piece": "N", "color": "white"},
+            "targets": [
+                {"square": "e8", "piece": "K", "color": "black", "kind": "check"},
+                {"square": "a8", "piece": "R", "color": "black", "kind": "threat"},
+            ],
+        },
+    }
+    return {
+        "ply": 45,
+        "san": "Qxb7",
+        "classification": "blunder",
+        "cp_loss": 420,
+        "phase": "middlegame",
+        "best_move_san": "Qd2",
+        "tactical_motifs": {role: [hit]},
+    }
+
+
+def _motif_claims(audit):
+    return [claim for claim in audit["claims"] if claim["type"].startswith("motif_")]
+
+
+def test_motif_role_claim_grounded_for_executed_fork():
+    vector = build_narrative_vector_v2(META, [_motif_move("executed")])
+    audit = audit_narrative_claims("## Hlavní diagnóza\nTvůj tah 23. Qxb7 vytvořil motiv vidlička.", vector)
+    roles = [claim for claim in _motif_claims(audit) if claim["type"] == "motif_role"]
+    assert roles and roles[0]["status"] == "supported"
+    assert any(fid.startswith("tactic.45.executed.fork") for fid in roles[0]["evidence_fact_ids"])
+    assert claim_violations(audit) == []
+
+
+def test_motif_owner_swap_is_contradicted_and_critical():
+    # Vector has a fork executed by the player's move; the text gives it to the opponent.
+    vector = build_narrative_vector_v2(META, [_motif_move("executed")])
+    audit = audit_narrative_claims(
+        "## Hlavní diagnóza\nSoupeř po tvém tahu vytvořil vidličku.", vector
+    )
+    roles = [claim for claim in _motif_claims(audit) if claim["type"] == "motif_role"]
+    assert roles and roles[0]["status"] == "contradicted"
+    assert "allowed" in roles[0]["detail"]
+    assert "claim_motif:fork:allowed" in claim_violations(audit)
+    assert any(c["type"] == "motif_role" for c in critical_claim_claims(audit)["motifs"])
+
+
+def test_motif_role_swaps_executed_and_missed_are_contradicted():
+    executed_vec = build_narrative_vector_v2(META, [_motif_move("executed")])
+    best_text = "## Hlavní diagnóza\nSprávný tah 23. Qd2 by vytvořil vidličku."
+    audit = audit_narrative_claims(best_text, executed_vec)
+    assert "claim_motif:fork:missed" in claim_violations(audit)
+
+    allowed_vec = build_narrative_vector_v2(META, [_motif_move("allowed")])
+    played_text = "## Hlavní diagnóza\nTvůj tah 23. Qxb7 vytvořil motiv vidlička."
+    audit2 = audit_narrative_claims(played_text, allowed_vec)
+    assert "claim_motif:fork:executed" in claim_violations(audit2)
+
+
+def test_motif_threat_turned_into_completed_gain_is_contradicted():
+    vector = build_narrative_vector_v2(META, [_motif_move("allowed")])
+    claimed = (
+        "## Hlavní diagnóza\nSoupeř mohl po tvém tahu vytvořit vidličku a "
+        "získal jsi materiál."
+    )
+    audit = audit_narrative_claims(claimed, vector)
+    threats = [claim for claim in _motif_claims(audit) if claim["type"] == "motif_threat"]
+    assert threats and threats[0]["status"] == "contradicted"
+    assert "claim_motif_threat:fork" in claim_violations(audit)
+    # Modal possibility without a completed gain stays allowed.
+    modal = "## Hlavní diagnóza\nSoupeř může vytvořit vidličku a získat materiál."
+    assert "claim_motif_threat:fork" not in claim_violations(
+        audit_narrative_claims(modal, vector)
+    )
+    # A motif named in an exercise without role markers is not a role claim.
+    exercise = "## Plán na další hry\nCvičení (10 minut): trénuj vidličky."
+    assert _motif_claims(audit_narrative_claims(exercise, vector)) == []
