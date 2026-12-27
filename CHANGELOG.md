@@ -8,6 +8,15 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [EXT-MOMENT-3] 2026-12-27: flag = pozice po tahu + reálný slide (bez ducha) (bridge 0.8.2, extension 0.8.5)
+
+- **Duch odehraného tahu odstraněn** (`ghostMovePreview`, `GHOST_MS`, `.board-ghost`): DEV NOTES ho zamítly jako duplicitu šipky. Žádná poloprůhledná figura se už nepřidává.
+- **Flag používá stejný pohyb jako linie:** po výběru flagovaného tahu (i tahu bez PV) se deska překreslí na pozici **po odehraném tahu** a figura sjede z `fen_before` na cíl stejným `animateBoardTransition` jako krok linie; šipka odehraného tahu (barva závažnosti) i zelená šipka nejlepšího tahu zůstávají, oba čtverce tahu mají rámeček barvy flagu. Hlavička desky: `pozice po tahu · 12… Qxf2+` (`#board-mode`).
+- **Stav hráče `index = -1` = flag view (`flagFen`), `0` = „před tahem" (`fen_before`), `1..n` = kroky linie.** `před tahem` token / `Na začátek` / `0` vrátí figuru zpět na `fen_before` (slide vzad); odtud `.`/`Další` spustí linii (u prohry přijde královna zpět na g2 a střelec bere f2 – dvě figury najednou přes FEN diff). `Přehrát` z konce začne od flag view → „před tahem" → kroky; `Předchozí` je zakázané na `-1` i `0` (`stepPv(delta)`).
+- **Poznámka pod grafem** (`renderNote`) aktualizována: deska už není „statický replay z fen_before".
+- **Beze změny:** `game_full` 1.0, bridge 0.8.2, barvy/šipky z 0.8.4, panel Kritické zlomy.
+- **Ověřeno (headless Chrome harness):** `data-anim-select` = `slide:f2` (flag slide), `step 0` → `slide:g2` (návrat), `step 1` → `slide:f2,slide:g2` (střelec d4→f2 + královna f2→g2), `ply 57` bez PV → `slide:e1`; hlavička `pozice po tahu` / `pozice před tahem` / `linie`; screenshoty `r4_flag*.png`, `r4_step1.png`, `r4_before.png`. Testy: `tests/test_extension_background.py` upraven (ghost odstraněn, flag view + `stepPv` + `board-mode`).
+
 ## [EXT-MOMENT-2] 2026-12-27: barvy chyb, polish šipek, pohyb figur, úklid metatextu (bridge 0.8.2, extension 0.8.4)
 
 - **Barva odehraného tahu podle závažnosti (`report.js`):** `CLASS_ARROW_COLOR` (sdílí paletu s legendou grafu) – nepřesnost tyrkysová, chyba oranžová, hrubá chyba červená; modrá jen pro tah bez chyby, zelená zůstává nejlepší tah enginu. Rámeček posledního tahu (`--sq-last-color`) má stejnou barvu. Legenda pod deskou přepsána.

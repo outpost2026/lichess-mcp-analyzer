@@ -37,7 +37,6 @@ const CLASS_ARROW_COLOR = {
 };
 const PV_STEP_MS = 1100;
 const ANIM_MS = 210;
-const GHOST_MS = 560;
 const BOARD_STATUS_DEFAULT =
   "odehraný tah: tyrkysová = nepřesnost, oranžová = chyba, červená = hrubá chyba, modrá = bez chyby · zelená = nejlepší tah enginu";
 
@@ -355,9 +354,21 @@ function renderBoard(fen, ply, target, opts = {}) {
       : "neznámý tah";
     const headText = opts.boardMoveText || (ply ? move : "–");
     $("board-move").textContent = headText;
+    const boardMode = opts.boardMode || "before";
+    const modeNode = $("board-mode");
+    if (modeNode) {
+      modeNode.textContent =
+        boardMode === "after"
+          ? "pozice po tahu"
+          : boardMode === "line"
+            ? "linie"
+            : "pozice před tahem";
+    }
     const positionText = lineMove
       ? `Pozice v linii enginu po tahu ${lineMove.san}`
-      : `Pozice před tahem ${move}`;
+      : boardMode === "after"
+        ? `Pozice po tahu ${move}`
+        : `Pozice před tahem ${move}`;
     box.setAttribute(
       "aria-label",
       `${positionText}, hodnocení po tahu ${evalText(ply?.eval_after_white_cp)} ` +
@@ -570,45 +581,13 @@ function animateBoardTransition(oldFen, newFen) {
   }
 }
 
-// Selecting a flagged ply keeps the board on fen_before (so both arrows read
-// from the real position). A translucent ghost piece glides along the played
-// move and fades at the destination: the motion is visible, the position stays.
-function ghostMovePreview(ply) {
-  if (!boardAnimationsAllowed() || !ply?.fen_before || typeof ply.uci !== "string") return;
-  const uci = ply.uci;
-  if (uci.length < 4) return;
-  const fromSq = uci.slice(0, 2);
-  const toSq = uci.slice(2, 4);
-  const board = $("board");
-  const parsed = parseFen(ply.fen_before);
-  if (!board || !parsed) return;
-  const fromIdx = (8 - Number(fromSq[1])) * 8 + (fromSq.charCodeAt(0) - 97);
-  const piece = parsed.cells[fromIdx];
-  if (!piece) return;
-  const flipped = POV === "black";
-  const fromPt = squareXY(fromSq, flipped);
-  const toPt = squareXY(toSq, flipped);
-  const size = (board.clientWidth || 320) / 800;
-  const ghost = pieceSvg(piece);
-  ghost.classList.add("board-ghost");
-  ghost.style.width = `${(90 * size).toFixed(2)}px`;
-  ghost.style.height = `${(90 * size).toFixed(2)}px`;
-  ghost.style.left = `${((fromPt.x - 45) * size).toFixed(2)}px`;
-  ghost.style.top = `${((fromPt.y - 45) * size).toFixed(2)}px`;
-  board.append(ghost);
-  const dx = (toPt.x - fromPt.x) * size;
-  const dy = (toPt.y - fromPt.y) * size;
-  const animation = ghost.animate(
-    [
-      { transform: "translate(0px, 0px)", opacity: 1 },
-      { transform: `translate(${dx}px, ${dy}px)`, opacity: 0.95, offset: 0.74 },
-      { transform: `translate(${dx}px, ${dy}px)`, opacity: 0 },
-    ],
-    { duration: GHOST_MS, easing: "cubic-bezier(.25,.8,.25,1)" }
-  );
-  const cleanup = () => ghost.remove();
-  animation.addEventListener("finish", cleanup);
-  animation.addEventListener("cancel", cleanup);
+// Selecting a flagged ply shows the position AFTER the played move with the
+// flag arrow (and the best-move arrow) still drawn, and the piece itself slides
+// to the destination (same motion as the engine line). "před tahem" in the
+// replay returns to fen_before; no ghost overlay is used.
+function flagFenAfter(ply) {
+  if (!ply?.fen_before || typeof ply.uci !== "string" || ply.uci.length < 4) return null;
+  return applyUciToFen(ply.fen_before, ply.uci);
 }
 
 function updateEvalBar(ply) {
@@ -1992,6 +1971,9 @@ function buildPvPlayer(ply) {
       lineKey: key,
       steps,
       total: lines[key].length,
+      // Position after the played move: the flag view (index -1). null when the
+      // played uci cannot be applied, then the player only has "před tahem" (0).
+      flagFen: flagFenAfter(ply),
       index: 0,
       playing: false,
       timer: null,
@@ -2038,7 +2020,7 @@ function startPvPlayback() {
   const player = PV_PLAYER;
   if (!player || !player.steps.length) return;
   clearPvTimer();
-  if (player.index >= player.steps.length) showPvStep(0);
+  if (player.index >= player.steps.length) showPvStep(player.flagFen ? -1 : 0);
   player.playing = true;
   schedulePvTick();
   updatePvUi();
@@ -2055,43 +2037,81 @@ function togglePvPlayback() {
 }
 
 function pvFenAt(player, index) {
-  if (index <= 0) return player.ply.fen_before;
+  if (index < 0) return player.flagFen || player.ply.fen_before;
+  if (index === 0) return player.ply.fen_before;
   return player.steps[index - 1].fenAfter;
+}
+
+// Flag view: position AFTER the played move, played arrow (severity colour) and
+// best-move arrow over it, last-move squares ringed. Switching to it from
+// fen_before is the same slide the engine line uses — the piece itself moves.
+function renderFlagView(afterFen) {
+  const ply = CURRENT_PLY;
+  renderBoard(afterFen, ply, $("board"), {
+    boardMode: "after",
+    highlight: ply.uci,
+    highlightColor: playedArrowColor(ply),
+  });
+  const status = $("board-status");
+  if (status) status.textContent = BOARD_STATUS_DEFAULT;
+}
+
+// Steps the replay by delta (-1 / +1) while respecting its bounds. Index -1 is
+// the flag view; 0 is "před tahem"; 1..n are the line moves.
+function stepPv(delta) {
+  const player = PV_PLAYER;
+  if (!player) return;
+  if (delta < 0 && player.index <= 0) return;
+  if (delta > 0 && player.index >= player.steps.length) return;
+  showPvStep(player.index + delta);
 }
 
 function showPvStep(index, opts = {}) {
   const player = PV_PLAYER;
+  const ply = player?.ply || CURRENT_PLY;
+  if (!ply) return;
   if (!player) {
-    if (CURRENT_PLY) renderBoard(CURRENT_PLY.fen_before, CURRENT_PLY);
+    // No replayable line: the flag move itself still gets its slide.
+    const after = flagFenAfter(ply);
+    if (after) {
+      renderFlagView(after);
+      if (!opts.snap) animateBoardTransition(ply.fen_before, after);
+    } else {
+      renderBoard(ply.fen_before, ply);
+      const status = $("board-status");
+      if (status) status.textContent = BOARD_STATUS_DEFAULT;
+    }
     return;
   }
   const count = player.steps.length;
   const oldIndex = player.index;
-  const next = Math.max(0, Math.min(count, Number(index) || 0));
+  const wanted = Number(index);
+  const minIndex = player.flagFen ? -1 : 0;
+  const next = Math.max(minIndex, Math.min(count, Number.isFinite(wanted) ? wanted : 0));
   const prevFen = pvFenAt(player, oldIndex);
+  const nextFen = pvFenAt(player, next);
   player.index = next;
-  const ply = player.ply;
-  const animate = !opts.snap && boardAnimationsAllowed();
-  if (next === 0) {
+  const status = $("board-status");
+  if (next < 0) {
+    renderFlagView(player.flagFen);
+  } else if (next === 0) {
     renderBoard(ply.fen_before, ply);
-    const status = $("board-status");
     if (status) status.textContent = BOARD_STATUS_DEFAULT;
-    if (animate && oldIndex > 0) animateBoardTransition(prevFen, ply.fen_before);
   } else {
     const step = player.steps[next - 1];
     const color = player.lineKey === "best" ? BEST_ARROW_COLOR : playedArrowColor(ply);
     renderBoard(step.fenAfter, null, $("board"), {
-      boardMoveText: `linie ${next}/${count} · ${step.label}`,
+      boardMode: "line",
+      boardMoveText: `${next}/${count} · ${step.label}`,
       lineMove: { uci: step.uci, san: step.san, color },
       highlight: step.uci,
       highlightColor: color,
     });
-    const status = $("board-status");
     if (status) {
-      status.textContent = `krok ${next}/${count} linie · ${step.label} · 0 = zpět na pozici před tahem`;
+      status.textContent = `krok ${next}/${count} · ${step.label} · 0 = zpět na pozici před tahem`;
     }
-    if (animate) animateBoardTransition(prevFen, step.fenAfter);
   }
+  if (!opts.snap && prevFen !== nextFen) animateBoardTransition(prevFen, nextFen);
   updatePvUi();
 }
 
@@ -2161,7 +2181,9 @@ function updatePvUi() {
   // the panel avoids repeating it as visible metatext.
   const status = box.querySelector(".pv-status");
   if (status) {
-    if (player.index === 0) {
+    if (player.index < 0) {
+      status.textContent = `Po tahu ${player.ply.san || player.ply.uci || ""}.`;
+    } else if (player.index === 0) {
       status.textContent =
         player.total > count
           ? `Sestaveno ${count} z ${player.total} tahů linie.`
@@ -2302,12 +2324,12 @@ function renderMomentPanel() {
   });
   addButton("prev", "Předchozí", "Předchozí krok linie (klávesa ,)", () => {
     stopPvPlayback();
-    showPvStep(PV_PLAYER.index - 1);
+    stepPv(-1);
   });
   addButton("play", "Přehrát", "Přehrát nebo pozastavit linii (mezerník)", () => togglePvPlayback());
   addButton("next", "Další", "Další krok linie (klávesa .)", () => {
     stopPvPlayback();
-    showPvStep(PV_PLAYER.index + 1);
+    stepPv(1);
   });
   card.append(controls);
 
@@ -2446,8 +2468,9 @@ function select(ply, opts = {}) {
   }
   initPvPlayer(ply);
   renderMomentPanel();
-  showPvStep(0, { snap: true });
-  if (opts.animate !== false) ghostMovePreview(ply);
+  // The flag opens on the position after the played move (index -1 = flag
+  // view); the piece slides there from fen_before like a line step.
+  showPvStep(PV_PLAYER ? (PV_PLAYER.flagFen ? -1 : 0) : -1, { snap: opts.animate === false });
   syncChartSelection(ply.ply);
   if (opts.reveal) revealDetail();
 }
@@ -2618,8 +2641,9 @@ function renderNote(data) {
       "při rozdílu ukáže „ne porovnatelné“. Hry s matem jsou zvlášť."
   );
   bits.push(
-    "Šachovnice je statický replay z `fen_before` — negeneruje legální tahy; " +
-      "modrá šipka ukazuje odehraný tah. Figury: Cburnett (CC BY-SA 3.0)."
+    "Šachovnice je replay bez generování legálních tahů: po výběru flagu ukáže pozici po " +
+      "odehraném tahu s jeho šipkou (barva = závažnost), zelená = nejlepší tah enginu; " +
+      "linie enginu se přehrává po krocích. Figury: Cburnett (CC BY-SA 3.0)."
   );
   $("note").textContent = bits.join(" ");
 }
@@ -3395,10 +3419,10 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     if (key === ",") {
       stopPvPlayback();
-      showPvStep(PV_PLAYER.index - 1);
+      stepPv(-1);
     } else if (key === ".") {
       stopPvPlayback();
-      showPvStep(PV_PLAYER.index + 1);
+      stepPv(1);
     } else if (key === "0") {
       stopPvPlayback();
       showPvStep(0);

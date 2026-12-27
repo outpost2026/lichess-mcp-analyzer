@@ -1445,12 +1445,6 @@
       .board .sq.sq-last {
         box-shadow: inset 0 0 0 3px var(--sq-last-color, rgba(111, 208, 124, 0.9));
       }
-      .board-ghost {
-        position: absolute;
-        z-index: 4;
-        pointer-events: none;
-        will-change: transform, opacity;
-      }
       .swing-pv {
         display: block;
         margin-top: 5px;
@@ -1848,7 +1842,7 @@
           <div id="game-flow" class="game-flow">
             <div class="board-col">
               <div id="game-info" class="game-info"></div>
-              <div class="board-head">pozice před tahem · <b id="board-move">–</b></div>
+              <div class="board-head"><span id="board-mode">pozice před tahem</span> · <b id="board-move">–</b></div>
               <div class="board-eval">
                 <div class="eval-wrap">
                   <div id="eval-bar" class="eval-bar" title="bílý sloupec = výhoda bílého, černý = výhoda černého">

@@ -160,24 +160,44 @@ def test_played_arrow_uses_severity_colour_and_polished_head():
     assert "board-arrow--played" in REPORT
 
 
-def test_piece_motion_animates_engine_line_and_flagged_selection():
+def test_piece_motion_animates_engine_line_and_flagged_move():
     # Lichess-style slide via the Web Animations API, reduced-motion aware.
     assert "function animateBoardTransition(oldFen, newFen)" in REPORT
     assert "function diffBoardMoves(oldFen, newFen)" in REPORT
     assert "function slidePieceElement(" in REPORT
-    assert "function ghostMovePreview(ply)" in REPORT
     assert "prefers-reduced-motion: reduce" in REPORT
     assert "Element.prototype.animate" in REPORT
     assert ".animate(" in REPORT
-    assert ".board-ghost" in REPORT_HTML and "board-ghost" in REPORT
-    # The replay transition is triggered between rendered line positions.
+    # DEV NOTES 2026-12-27: the ghost overlay was rejected as a duplicate of
+    # the arrow. The flag uses the same real-piece slide as the engine line.
+    assert "ghostMovePreview" not in REPORT
+    assert "GHOST_MS" not in REPORT
+    assert "board-ghost" not in REPORT and "board-ghost" not in REPORT_HTML
+    assert "function flagFenAfter(ply)" in REPORT
+    assert "function renderFlagView(afterFen)" in REPORT
+    assert "flagFen: flagFenAfter(ply)" in REPORT
+    assert "minIndex = player.flagFen ? -1 : 0" in REPORT
+    assert "function stepPv(delta)" in REPORT
+    assert 'boardMode: "after"' in REPORT
+    assert 'id="board-mode"' in REPORT_HTML
+    assert "function showPvStep(index, opts = {})" in REPORT
+    # Selecting a flagged ply opens the flag view (index -1 = after the played
+    # move) and animates the transition from fen_before; initial load is silent.
+    assert (
+        "showPvStep(PV_PLAYER ? (PV_PLAYER.flagFen ? -1 : 0) : -1, { snap: opts.animate === false });"
+        in REPORT
+    )
+    assert "if (initial) select(initial, { animate: false });" in REPORT
+    # The replay transition is triggered between any two rendered positions.
     step_body = re.search(
         r"function showPvStep\(index, opts = \{\}\)\s*\{(.*?)\n\}", REPORT, flags=re.S
     )
-    assert step_body and "animateBoardTransition(prevFen, " in step_body.group(1)
-    # Selecting a flagged ply previews the played move; initial render is silent.
-    assert "if (opts.animate !== false) ghostMovePreview(ply);" in REPORT
-    assert "if (initial) select(initial, { animate: false });" in REPORT
+    assert step_body
+    assert (
+        "if (!opts.snap && prevFen !== nextFen) animateBoardTransition(prevFen, nextFen);"
+        in step_body.group(1)
+    )
+    assert "animateBoardTransition(ply.fen_before, after);" in step_body.group(1)
 
 
 def test_narrative_generation_always_uses_jobs_and_surfaces_error_detail():
