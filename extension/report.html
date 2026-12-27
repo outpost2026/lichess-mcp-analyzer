@@ -746,6 +746,8 @@
       .detail-col {
         grid-area: detail;
         min-width: 0;
+        display: flex;
+        flex-direction: column;
       }
       .detail-hint {
         margin: 8px 2px 0;
@@ -774,6 +776,9 @@
         }
         .game-flow:not(.flow-stack) .board-col {
           justify-self: start;
+        }
+        .game-flow:not(.flow-stack) .detail-col {
+          align-self: stretch;
         }
       }
       /* 1160px+: Lichess-style three columns — chart | board | flag card, one
@@ -916,6 +921,9 @@
         z-index: 2;
       }
       .board-arrow--threat {
+        z-index: 3;
+      }
+      .board-arrow--line {
         z-index: 3;
       }
       .board-resize {
@@ -1266,6 +1274,215 @@
         font-size: 11px;
         color: var(--dim);
         font-variant-numeric: tabular-nums;
+      }
+
+      /* ---- moment: per-move narration + engine-line replay under the card ---- */
+      .moment-col {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        gap: 10px;
+        margin-top: 10px;
+        min-height: 0;
+      }
+      .moment-card {
+        min-width: 0;
+        padding: 12px 14px;
+        border: 1px solid #2a2f34;
+        border-radius: 10px;
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.02), transparent), #13171a;
+        color: #c9c9c9;
+        font-size: 13px;
+      }
+      .moment-narration {
+        border-left: 3px solid #3f7a53;
+      }
+      .pv-player {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        gap: 8px;
+        border-left: 3px solid #3b556e;
+      }
+      .moment-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 4px 8px;
+      }
+      .moment-title {
+        margin: 0;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        color: #e8e8e8;
+      }
+      .moment-src {
+        margin-left: auto;
+        font-size: 11px;
+        color: var(--dim);
+      }
+      .pv-counter {
+        margin-left: auto;
+        font: 600 11px/1.4 ui-monospace, Consolas, monospace;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .moment-note {
+        margin: 0;
+        font-size: 12px;
+        line-height: 1.5;
+        color: var(--dim);
+      }
+      .moment-text {
+        margin: 8px 0 0;
+        line-height: 1.6;
+        color: #d6d6d6;
+        overflow-wrap: anywhere;
+      }
+      .pv-tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .pv-tab {
+        padding: 4px 9px;
+        border: 1px solid #2c333a;
+        border-radius: 999px;
+        background: #171c20;
+        color: var(--muted);
+        font: inherit;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .pv-tab:hover {
+        border-color: #4a4a4a;
+        color: #ddd;
+      }
+      .pv-tab.active {
+        border-color: #3f7a53;
+        background: #1e2a21;
+        color: var(--green);
+      }
+      .pv-tab:focus-visible,
+      .pv-token:focus-visible,
+      .pv-btn:focus-visible,
+      .swing-act:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 1px;
+      }
+      .pv-tokens {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px;
+      }
+      .pv-token {
+        padding: 2px 7px;
+        border: 1px solid transparent;
+        border-radius: 6px;
+        background: transparent;
+        color: #c9d0d6;
+        font: 600 12px/1.5 ui-monospace, Consolas, monospace;
+        cursor: pointer;
+      }
+      .pv-token:hover {
+        border-color: #3a444c;
+        background: #1b2228;
+      }
+      .pv-token.active {
+        border-color: #3f7a53;
+        background: #1e2a21;
+        color: var(--green);
+      }
+      .pv-token-start {
+        border-color: #2c333a;
+        color: var(--dim);
+        font-weight: 500;
+      }
+      .pv-controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .pv-btn {
+        padding: 4px 9px;
+        font-size: 12px;
+      }
+      .pv-play {
+        min-width: 74px;
+        border-color: #3f7a53;
+        color: var(--green);
+      }
+      .pv-status {
+        font-size: 12px;
+        line-height: 1.5;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+      .pv-keys {
+        margin-top: auto;
+        font-size: 11px;
+        line-height: 1.9;
+        color: var(--dim);
+      }
+      .pv-keys kbd {
+        display: inline-block;
+        margin: 0 3px 0 6px;
+        padding: 0 5px;
+        border: 1px solid #30363c;
+        border-bottom-width: 2px;
+        border-radius: 4px;
+        background: #161a1d;
+        color: #c9d0d6;
+        font: 600 10.5px/1.55 ui-monospace, Consolas, monospace;
+      }
+      .pv-keys kbd:first-child {
+        margin-left: 0;
+      }
+      .board .sq.sq-last {
+        box-shadow: inset 0 0 0 3px rgba(111, 208, 124, 0.9);
+      }
+      .swing-pv {
+        display: block;
+        margin-top: 5px;
+        overflow: hidden;
+        color: var(--dim);
+        font: 11px/1.4 ui-monospace, Consolas, monospace;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .swing-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin-top: 6px;
+      }
+      .swing-act {
+        padding: 3px 7px;
+        border: 1px solid #2c333a;
+        border-radius: 6px;
+        background: #171c20;
+        color: var(--muted);
+        font: inherit;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .swing-act:hover:not(:disabled) {
+        border-color: #4a4a4a;
+        color: #ddd;
+      }
+      .swing-act:disabled {
+        color: #777;
+        cursor: default;
+      }
+      .swing-play {
+        border-color: #3f7a53;
+        color: var(--green);
       }
 
       /* ---- error list ---- */
@@ -1696,9 +1913,11 @@
                 aria-label="Detail vybraného tahu"
                 aria-live="polite"
               >Klikni na bod v grafu nebo na řádek níže.</div>
+              <div id="moment" class="moment-col"></div>
               <p class="detail-hint">
                 <kbd>←</kbd> <kbd>→</kbd> přepínají flagované tahy ·
-                <kbd>Home</kbd> / <kbd>End</kbd> první / poslední
+                <kbd>Home</kbd> / <kbd>End</kbd> první / poslední ·
+                <kbd>,</kbd> <kbd>.</kbd> krok linie · <kbd>mezerník</kbd> přehrát · <kbd>0</kbd> začátek
               </p>
             </div>
           </div>

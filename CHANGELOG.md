@@ -8,6 +8,15 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [EXT-MOMENT] 2026-12-27: kritické zlomy jako přehratelná linie + narace k tahu (bridge 0.8.2, extension 0.8.3)
+
+- **Nová pole `game_full` 1.0 (aditivní, volitelná):** `plies[].best_pv` (naměřená rank-1 linie z `engine_lines`, SAN od nejlepšího tahu) a `plies[].played_pv` (linie odehraného tahu, jen když byl v MultiPV okně). Prázdná/chybějící linie se vynechá, nikdy se nedopočítává (`services/timeline.py:_engine_pv_fields`); validace 1..12 neprázdných SAN, `schemas/game_full_v1.0.json` doplněno. Ze starých cache se PV nevyrobí.
+- **Extension 0.8.3 (`report.js` + `report.html`):** pod kartou flagovaného tahu je nový blok `#moment` ve volném místě pravého sloupce: (1) narace k právě vybranému tahu (odstavec z LLM rozboru přiřazený k flagovanému tahu, který popisuje; fallback = nejlepší linie enginu s poznámkou), (2) přehrávač linie na hlavní desce: tahy PV se aplikují sekvenčně z `fen_before` (GT-075/P59), šipka + rámeček posledního tahu, tokeny, přepínání Nejlepší/Odehraná linie, Přehrát/Pauza. Klávesy `,` `.` krok, `mezerník` přehrát, `0` začátek; `←/→/Home/End` dál přepínají flagované tahy.
+- **Kritické zlomy:** karta minidesky nese náhled `best_pv` a tlačítko „Přehrát linii“ (zobrazí tah a spustí přehrání). Klik na kartu dál jen vybere tah (beze změny chování).
+- **Rozbor (sekce Trenérský rozbor):** parsování tahů zvládá i typografickou elipsu (`12… Qxf2+`); text se nemění.
+- **Bez LLM volání:** narace se čte jen z již existujícího rozboru nebo bridge cache; nic se nedogenerovává. Struktura promptu, fact pack, validátor ani cache identita beze změny.
+- **Testy:** `tests/test_game_full.py` (+4: projekce `best_pv`/`played_pv`, absence mimo MultiPV, prázdná linie, validace + JSON schema), `tests/test_extension_background.py` (+1 statický regresní test přehrávače). Headless Chrome harness v temp (mimo repo) ověřil krok 0/2/5, přepnutí linie, klávesy i fallback bez narace.
+
 ## [AUDIT-FIX] 2026-12-27: publication gate, deep cache freshness, unknown outcome, motif claim audit (prompt 3.2, fact pack 3.4, validátor 3.0, claim audit 0.3, bridge 0.8.2, extension 0.8.2)
 
 - **P1 publication gate (GT-138 / P123):** jedna sdílená `narrative_publication()` / `narrative_is_publishable()` v `services/narrative_v2.py`; `find_narrative()` (report-file fallback) i `generate_narrative()` ji používají stejně. Report s `format_valid=false` a hard violations se jako cached narrative nevydá (zůstává diagnostickým artefaktem); soft-only warningy zůstávají publikovatelné. DB cache řádky vznikají jen přes `generate_narrative` gate.

@@ -114,6 +114,69 @@ def test_piece_reads_are_additive_and_measured():
     validate_game_full(payload)
 
 
+def _with_engine_lines(analysis: GameAnalysis, ply: int, lines: list[dict]) -> GameAnalysis:
+    for move in analysis.moves:
+        if move.ply == ply:
+            move.engine_lines = lines
+    return analysis
+
+
+def test_best_pv_and_played_pv_are_additive_projections_of_engine_lines():
+    white = _with_engine_lines(
+        _white(),
+        1,
+        [
+            {"rank": 1, "san": "d4", "eval_cp": 25, "pv": ["d4", "d5", "c4"]},
+            {"rank": 2, "san": "e4", "eval_cp": 15, "pv": ["e4", "e5"]},
+            {"rank": 3, "san": "Nf3", "eval_cp": 10, "pv": ["Nf3"]},
+        ],
+    )
+    payload = build_full_game(white, _black())
+    validate_game_full(payload)
+    entry = payload["plies"][0]
+    assert entry["best_pv"] == ["d4", "d5", "c4"]
+    assert entry["played_pv"] == ["e4", "e5"]
+    # No engine_lines on the other plies means no PV keys at all.
+    assert "best_pv" not in payload["plies"][1]
+    assert "played_pv" not in payload["plies"][1]
+
+
+def test_played_pv_is_omitted_when_played_move_is_outside_measured_lines():
+    white = _with_engine_lines(
+        _white(),
+        1,
+        [{"rank": 1, "san": "d4", "eval_cp": 25, "pv": ["d4", "d5"]}],
+    )
+    payload = build_full_game(white, _black())
+    validate_game_full(payload)
+    assert payload["plies"][0]["best_pv"] == ["d4", "d5"]
+    assert "played_pv" not in payload["plies"][0]
+
+
+def test_pv_projection_uses_measured_san_when_pv_list_is_empty():
+    white = _with_engine_lines(
+        _white(),
+        1,
+        [{"rank": 1, "san": "d4", "eval_cp": 25, "pv": []}],
+    )
+    payload = build_full_game(white, _black())
+    validate_game_full(payload)
+    # A measured line with only its SAN and no continuation still names the move.
+    assert payload["plies"][0]["best_pv"] == ["d4"]
+    assert "played_pv" not in payload["plies"][0]
+
+
+def test_validation_rejects_malformed_pv_fields():
+    payload = build_full_game(_white(), _black())
+    for bad in ("d4 d5", [], [""], ["d4", 5]):
+        payload["plies"][0]["best_pv"] = bad
+        with pytest.raises(ValueError) as exc:
+            validate_game_full(payload)
+        assert "best_pv" in str(exc.value)
+    del payload["plies"][0]["best_pv"]
+    validate_game_full(payload)
+
+
 def test_black_moves_are_converted_to_white_pov():
     payload = build_full_game(_white(), _black())
     black = next(p for p in payload["plies"] if p["ply"] == 2)
@@ -219,6 +282,17 @@ def test_output_validates_against_json_schema_file():
     schema = json.load(open(os.path.join(ROOT, "schemas/game_full_v1.0.json"), encoding="utf-8"))
     jsonschema.validate(build_full_game(_white(), _black()), schema)
     jsonschema.validate(build_full_game(_white()), schema)
+    with_pv = _with_engine_lines(
+        _white(),
+        1,
+        [
+            {"rank": 1, "san": "d4", "eval_cp": 25, "pv": ["d4", "d5"]},
+            {"rank": 2, "san": "e4", "eval_cp": 15, "pv": ["e4", "e5"]},
+        ],
+    )
+    payload = build_full_game(with_pv, _black())
+    validate_game_full(payload)
+    jsonschema.validate(payload, schema)
 
 
 def test_merge_is_deterministic():

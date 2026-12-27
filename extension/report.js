@@ -28,6 +28,10 @@ const SPEED_LABEL = {
 const MATE_CP = 9000;
 const ARROW_COLOR = "#7aa6d8";
 const BEST_ARROW_COLOR = "#6fd07c"; // Lichess-style pale-green engine suggestion
+const PV_PLAYED_COLOR = "#e6b45f";
+const PV_STEP_MS = 1100;
+const BOARD_STATUS_DEFAULT =
+  "modrá = odehraný tah · zelená = nejlepší tah enginu · oranžový kroužek = tah z varianty motoru";
 
 const gameId = new URLSearchParams(location.search).get("game") || "";
 const requestedPov = new URLSearchParams(location.search).get("pov");
@@ -43,6 +47,10 @@ let CURRENT_PLY = null;
 let CHART_GUIDE = null;
 let LAST_TIMELINE = null;
 let GAME_DEPTH = null;
+let MOMENT_NARRATION = null; // { primary: Map<ply, entry>, secondary: Map<ply, entry[]> }
+let NARRATIVE_TEXT = "";
+let NARRATIVE_STATE = "idle"; // idle | loading | ready | empty
+let PV_PLAYER = null; // active engine-line replay for the selected ply
 function setupReanalysis() {
   const select = $("reanalysis-depth");
   const button = $("reanalysis-run");
@@ -267,13 +275,21 @@ function sanToUci(fen, san, mover) {
   return null;
 }
 
-function renderBoard(fen, ply, target) {
+// `opts` is only used by the main board:
+//   boardMoveText - label of the shown position (PV replay step)
+//   lineMove      - {uci, color} arrow of the line move just played
+//   highlight     - UCI of the last line move; its from/to squares get a ring
+function renderBoard(fen, ply, target, opts = {}) {
   const box = target || $("board");
   const main = box === $("board");
+  const lineMove = main ? opts.lineMove || null : null;
+  const highlight = main && typeof opts.highlight === "string" ? opts.highlight : "";
+  const fromSquare = highlight.slice(0, 2);
+  const toSquare = highlight.slice(2, 4);
   box.textContent = "";
   const parsed = parseFen(fen);
   if (!parsed) {
-    if (main) $("board-move").textContent = "–";
+    if (main) $("board-move").textContent = opts.boardMoveText || "–";
     return;
   }
   const flipped = POV === "black";
@@ -286,6 +302,9 @@ function renderBoard(fen, ply, target) {
       square.className = "sq " + ((cellRow + cellCol) % 2 === 0 ? "light" : "dark");
       square.dataset.square =
         String.fromCharCode(97 + cellCol) + String(8 - cellRow);
+      if (highlight && (square.dataset.square === fromSquare || square.dataset.square === toSquare)) {
+        square.classList.add("sq-last");
+      }
       if (main) {
         square.title = square.dataset.square;
         if (row === 7) {
@@ -309,10 +328,14 @@ function renderBoard(fen, ply, target) {
     const move = ply
       ? `${moveLabel(ply.ply, ply.mover_color)} ${ply.san || ply.uci || "?"}`
       : "neznámý tah";
-    $("board-move").textContent = ply ? move : "–";
+    const headText = opts.boardMoveText || (ply ? move : "–");
+    $("board-move").textContent = headText;
+    const positionText = lineMove
+      ? `Pozice v linii enginu po tahu ${lineMove.san}`
+      : `Pozice před tahem ${move}`;
     box.setAttribute(
       "aria-label",
-      `Pozice před tahem ${move}, hodnocení po tahu ${evalText(ply?.eval_after_white_cp)} ` +
+      `${positionText}, hodnocení po tahu ${evalText(ply?.eval_after_white_cp)} ` +
         `(White POV), perspektiva ${POV === "white" ? "bílého" : "černého"}` +
         (ply?.best ? `, nejlepší tah enginu ${ply.best}` : "")
     );
@@ -353,6 +376,19 @@ function renderBoard(fen, ply, target) {
     );
     box.append(overlay);
   };
+
+  if (lineMove) {
+    // PV replay: the arrow is the move of the engine line, not the played move.
+    addArrow(
+      lineMove.uci,
+      lineMove.color || PV_BEST_COLOR,
+      "board-arrow--line",
+      14,
+      20,
+      `Šipka linie: ${lineMove.san}`
+    );
+    return;
+  }
 
   // Engine suggestion first (green), played move on top (blue) — same brush
   // convention as Lichess autoShapes (paleGreen best, blue played/hover).
@@ -1247,8 +1283,7 @@ function renderSwings(data) {
     const card = document.createElement("div");
     card.className = "swing-card";
     card.dataset.mover = color;
-    card.setAttribute("role", "button");
-    card.setAttribute("tabindex", "0");
+    card.setAttribute("role", "group");
     const label = document.createElement("span");
     label.className = "swing-card-label";
     label.textContent = `${moveLabel(ply.ply, color)} ${ply.san || ply.uci || "?"}`;
@@ -1266,18 +1301,47 @@ function renderSwings(data) {
       "aria-label",
       `Pozice před tahem ${label.textContent}, zahrál ${color === "white" ? "bílý" : "černý"}`
     );
-    card.append(label, side, value, mini);
+    const pvMoves = Array.isArray(ply.best_pv) ? ply.best_pv : [];
+    const pvPreview = document.createElement("span");
+    pvPreview.className = "swing-pv";
+    if (pvMoves.length) {
+      pvPreview.textContent = pvMoves.join(" ");
+      pvPreview.title = `Nejlepší linie enginu: ${pvMoves.join(" ")}`;
+    } else {
+      pvPreview.textContent = "PV není v datech";
+    }
+    const actions = document.createElement("div");
+    actions.className = "swing-actions";
+    const openBtn = document.createElement("button");
+    openBtn.type = "button";
+    openBtn.className = "swing-act";
+    openBtn.textContent = "Zobrazit";
+    openBtn.title = `Zobrazit tah ${label.textContent} na hlavní desce`;
+    openBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      select(ply, { reveal: true });
+    });
+    const playBtn = document.createElement("button");
+    playBtn.type = "button";
+    playBtn.className = "swing-act swing-play";
+    playBtn.textContent = "Přehrát linii";
+    playBtn.disabled = pvMoves.length === 0;
+    playBtn.title = pvMoves.length
+      ? `Přehrát nejlepší linii enginu: ${pvMoves.join(" ")}`
+      : "PV linie není v datech timeline (engine_lines chybí)";
+    playBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (!pvMoves.length) return;
+      select(ply, { reveal: true });
+      startPvPlayback();
+    });
+    actions.append(openBtn, playBtn);
+    card.append(label, side, value, mini, pvPreview, actions);
     card.setAttribute(
       "aria-label",
       `${label.textContent}, zlom ${value.textContent}, ${side.textContent}`
     );
     card.addEventListener("click", () => select(ply, { reveal: true }));
-    card.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        select(ply, { reveal: true });
-      }
-    });
     miniBox.append(card);
     renderBoard(ply.fen_before, ply, mini);
   }
@@ -1578,8 +1642,518 @@ function revealDetail() {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Engine line replay (best_pv / played_pv, additive game_full 1.0 fields) and
+// per-move narrative from the LLM report. SAN moves of a PV are applied one by
+// one from fen_before (a PV is a sequential variation, GT-075/P59); when a move
+// cannot be resolved the replay stops instead of inventing a position.
+// ---------------------------------------------------------------------------
+
+function normSan(san) {
+  return String(san || "")
+    .replace(/[!?+#]+$/g, "")
+    .trim();
+}
+
+function applyUciToFen(fen, uci) {
+  const parsed = parseFen(fen);
+  if (!parsed || typeof uci !== "string" || uci.length < 4) return null;
+  const fields = String(fen).trim().split(/\s+/);
+  let rights = fields[2] && fields[2] !== "-" ? fields[2] : "";
+  const halfmove = Number.isFinite(Number(fields[4])) ? Number(fields[4]) : 0;
+  const fullmove = Number.isFinite(Number(fields[5])) ? Number(fields[5]) : 1;
+  const cells = parsed.cells.slice();
+  const idx = (file, rank) => (8 - rank) * 8 + file;
+  const from = uci.slice(0, 2);
+  const to = uci.slice(2, 4);
+  const promo = uci.length > 4 ? uci[4] : "";
+  const fromFile = from.charCodeAt(0) - 97;
+  const fromRank = Number(from[1]);
+  const toFile = to.charCodeAt(0) - 97;
+  const toRank = Number(to[1]);
+  const squaresOk =
+    fromFile >= 0 && fromFile <= 7 && toFile >= 0 && toFile <= 7 && fromRank >= 1 && fromRank <= 8 && toRank >= 1 && toRank <= 8;
+  if (!squaresOk) return null;
+  const fromIdx = idx(fromFile, fromRank);
+  const toIdx = idx(toFile, toRank);
+  const piece = cells[fromIdx];
+  if (!piece) return null;
+  const isWhite = piece === piece.toUpperCase();
+  if ((parsed.side === "white") !== isWhite) return null;
+  const kind = piece.toUpperCase();
+  const target = cells[toIdx];
+  cells[fromIdx] = null;
+  if (kind === "P" && fromFile !== toFile && target === null) {
+    // En passant: the captured pawn stands on the destination file, source rank.
+    const victimIdx = idx(toFile, fromRank);
+    if (cells[victimIdx] === (isWhite ? "p" : "P")) cells[victimIdx] = null;
+  }
+  if (kind === "K" && Math.abs(toFile - fromFile) === 2) {
+    if (toFile === 6) {
+      cells[idx(5, fromRank)] = cells[idx(7, fromRank)];
+      cells[idx(7, fromRank)] = null;
+    } else if (toFile === 2) {
+      cells[idx(3, fromRank)] = cells[idx(0, fromRank)];
+      cells[idx(0, fromRank)] = null;
+    }
+  }
+  let placed = piece;
+  if (kind === "P" && (toRank === 8 || toRank === 1)) {
+    if (!promo) return null;
+    placed = isWhite ? promo.toUpperCase() : promo.toLowerCase();
+  } else if (promo) {
+    return null;
+  }
+  cells[toIdx] = placed;
+  const dropRight = (flag) => {
+    rights = rights.split(flag).join("");
+  };
+  if (from === "e1" || to === "h1") dropRight("K");
+  if (from === "e1" || to === "a1") dropRight("Q");
+  if (from === "e8" || to === "h8") dropRight("k");
+  if (from === "e8" || to === "a8") dropRight("q");
+  let ep = "-";
+  if (kind === "P" && Math.abs(toRank - fromRank) === 2) {
+    ep = String.fromCharCode(97 + fromFile) + String((toRank + fromRank) / 2);
+  }
+  const capture = target !== null || (kind === "P" && fromFile !== toFile);
+  const nextHalfmove = kind === "P" || capture ? 0 : halfmove + 1;
+  const nextFullmove = parsed.side === "black" ? fullmove + 1 : fullmove;
+  let placement = "";
+  for (let row = 0; row < 8; row += 1) {
+    let empty = 0;
+    for (let col = 0; col < 8; col += 1) {
+      const cell = cells[row * 8 + col];
+      if (cell) {
+        if (empty) {
+          placement += String(empty);
+          empty = 0;
+        }
+        placement += cell;
+      } else {
+        empty += 1;
+      }
+    }
+    if (empty) placement += String(empty);
+    if (row < 7) placement += "/";
+  }
+  const nextSide = parsed.side === "white" ? "b" : "w";
+  return [placement, nextSide, rights || "-", ep, String(nextHalfmove), String(nextFullmove)].join(" ");
+}
+
+function buildPvSteps(ply, moves) {
+  const steps = [];
+  if (!ply?.fen_before || !Array.isArray(moves)) return steps;
+  const startPly = Number(ply.ply);
+  let fen = ply.fen_before;
+  for (let i = 0; i < moves.length; i += 1) {
+    const absPly = startPly + i;
+    const mover = absPly % 2 === 1 ? "white" : "black";
+    const san = String(moves[i] || "").trim();
+    if (!san) break;
+    const uci = sanToUci(fen, san, mover);
+    if (!uci) break;
+    const fenAfter = applyUciToFen(fen, uci);
+    if (!fenAfter) break;
+    steps.push({
+      san,
+      uci,
+      fenAfter,
+      absPly,
+      mover,
+      label: `${moveLabel(absPly, mover)} ${san}`,
+    });
+    fen = fenAfter;
+  }
+  return steps;
+}
+
+function pvLinesFor(ply) {
+  const clean = (value) =>
+    Array.isArray(value)
+      ? value.filter((move) => typeof move === "string" && move.trim()).map((move) => move.trim())
+      : [];
+  const best = clean(ply?.best_pv);
+  const played = clean(ply?.played_pv);
+  const bestOk = best.length > 0 && (!ply?.best || normSan(best[0]) === normSan(ply.best));
+  const playedOk = played.length > 0 && (!ply?.san || normSan(played[0]) === normSan(ply.san));
+  return { best: bestOk ? best : [], played: playedOk ? played : [] };
+}
+
+function pvLineLabel(key) {
+  return key === "played" ? "Odehraná linie" : "Nejlepší linie";
+}
+
+function buildPvPlayer(ply) {
+  const lines = pvLinesFor(ply);
+  const keys = [];
+  if (lines.best.length) keys.push("best");
+  if (lines.played.length && (!lines.best.length || lines.played.join(" ") !== lines.best.join(" "))) {
+    keys.push("played");
+  }
+  for (const key of keys) {
+    const steps = buildPvSteps(ply, lines[key]);
+    if (!steps.length) continue;
+    return {
+      ply,
+      keys,
+      lines,
+      lineKey: key,
+      steps,
+      total: lines[key].length,
+      index: 0,
+      playing: false,
+      timer: null,
+    };
+  }
+  return null;
+}
+
+function initPvPlayer(ply) {
+  if (PV_PLAYER?.timer) clearTimeout(PV_PLAYER.timer);
+  PV_PLAYER = buildPvPlayer(ply);
+}
+
+function clearPvTimer() {
+  if (PV_PLAYER?.timer) {
+    clearTimeout(PV_PLAYER.timer);
+    PV_PLAYER.timer = null;
+  }
+}
+
+function stopPvPlayback() {
+  if (!PV_PLAYER) return;
+  clearPvTimer();
+  PV_PLAYER.playing = false;
+}
+
+function schedulePvTick() {
+  const player = PV_PLAYER;
+  if (!player || !player.playing) return;
+  player.timer = setTimeout(() => {
+    if (PV_PLAYER !== player || !player.playing) return;
+    player.timer = null;
+    if (player.index < player.steps.length) showPvStep(player.index + 1);
+    if (player.index >= player.steps.length) {
+      player.playing = false;
+      updatePvUi();
+      return;
+    }
+    schedulePvTick();
+  }, PV_STEP_MS);
+}
+
+function startPvPlayback() {
+  const player = PV_PLAYER;
+  if (!player || !player.steps.length) return;
+  clearPvTimer();
+  if (player.index >= player.steps.length) showPvStep(0);
+  player.playing = true;
+  schedulePvTick();
+  updatePvUi();
+}
+
+function togglePvPlayback() {
+  if (!PV_PLAYER) return;
+  if (PV_PLAYER.playing) {
+    stopPvPlayback();
+    updatePvUi();
+  } else {
+    startPvPlayback();
+  }
+}
+
+function showPvStep(index) {
+  const player = PV_PLAYER;
+  if (!player) {
+    if (CURRENT_PLY) renderBoard(CURRENT_PLY.fen_before, CURRENT_PLY);
+    return;
+  }
+  const count = player.steps.length;
+  const next = Math.max(0, Math.min(count, Number(index) || 0));
+  player.index = next;
+  const ply = player.ply;
+  if (next === 0) {
+    renderBoard(ply.fen_before, ply);
+    const status = $("board-status");
+    if (status) status.textContent = BOARD_STATUS_DEFAULT;
+  } else {
+    const step = player.steps[next - 1];
+    const color = player.lineKey === "best" ? BEST_ARROW_COLOR : PV_PLAYED_COLOR;
+    renderBoard(step.fenAfter, null, $("board"), {
+      boardMoveText: `linie ${next}/${count} · ${step.label}`,
+      lineMove: { uci: step.uci, san: step.san, color },
+      highlight: step.uci,
+    });
+    const status = $("board-status");
+    if (status) {
+      status.textContent = `krok ${next}/${count} linie · ${step.label} · 0 = zpět na pozici před tahem`;
+    }
+  }
+  updatePvUi();
+}
+
+function setPvLine(key) {
+  if (!PV_PLAYER || !PV_PLAYER.keys.includes(key)) return;
+  stopPvPlayback();
+  const steps = buildPvSteps(PV_PLAYER.ply, PV_PLAYER.lines[key]);
+  if (!steps.length) {
+    updatePvUi();
+    return;
+  }
+  PV_PLAYER.lineKey = key;
+  PV_PLAYER.steps = steps;
+  PV_PLAYER.total = PV_PLAYER.lines[key].length;
+  renderMomentPanel();
+  showPvStep(0);
+}
+
+function pvKeyHints() {
+  const wrap = document.createElement("div");
+  wrap.className = "pv-keys";
+  const add = (key, label) => {
+    const kbd = document.createElement("kbd");
+    kbd.textContent = key;
+    wrap.append(kbd, label + " ");
+  };
+  add(",", "krok zpět");
+  add(".", "krok vpřed");
+  add("mezerník", "přehrát");
+  add("0", "na začátek");
+  return wrap;
+}
+
+function updatePvUi() {
+  const box = $("moment");
+  if (!box || !PV_PLAYER) return;
+  const player = PV_PLAYER;
+  const count = player.steps.length;
+  const counter = box.querySelector(".pv-counter");
+  if (counter) {
+    counter.textContent = `krok ${player.index} z ${count}`;
+    counter.title = (player.lines[player.lineKey] || []).join(" ");
+  }
+  const prevBtn = box.querySelector('[data-act="prev"]');
+  const nextBtn = box.querySelector('[data-act="next"]');
+  const resetBtn = box.querySelector('[data-act="reset"]');
+  const playBtn = box.querySelector(".pv-play");
+  if (prevBtn) prevBtn.disabled = player.index <= 0;
+  if (nextBtn) nextBtn.disabled = player.index >= count;
+  if (resetBtn) resetBtn.disabled = player.index === 0;
+  if (playBtn) {
+    playBtn.textContent = player.playing ? "Pauza" : "Přehrát";
+    playBtn.setAttribute(
+      "aria-label",
+      player.playing ? "Pozastavit přehrání linie" : "Přehrát linii"
+    );
+    playBtn.disabled = count === 0;
+  }
+  for (const token of box.querySelectorAll(".pv-token")) {
+    const step = Number(token.dataset.step);
+    const active = step === player.index;
+    token.classList.toggle("active", active);
+    token.setAttribute("aria-pressed", String(active));
+  }
+  for (const tab of box.querySelectorAll(".pv-tab")) {
+    const active = tab.dataset.line === player.lineKey;
+    tab.classList.toggle("active", active);
+    tab.setAttribute("aria-selected", String(active));
+  }
+  const status = box.querySelector(".pv-status");
+  if (status) {
+    if (player.index === 0) {
+      status.textContent =
+        player.total > count
+          ? `Výchozí pozice před tahem. Sestaveno ${count} z ${player.total} tahů linie.`
+          : "Výchozí pozice před tahem: modrá = odehraný tah, zelená = nejlepší tah enginu.";
+    } else {
+      const step = player.steps[player.index - 1];
+      status.textContent = `${step.label} · krok ${player.index} z ${count} · ${pvLineLabel(player.lineKey)}`;
+    }
+  }
+}
+
+function momentNarrationFor(ply) {
+  if (!MOMENT_NARRATION || !ply) return null;
+  const key = Number(ply.ply);
+  const primary = MOMENT_NARRATION.primary.get(key);
+  if (primary) return primary;
+  const secondary = MOMENT_NARRATION.secondary.get(key);
+  return secondary && secondary.length ? secondary[0] : null;
+}
+
+function momentHead(title, note) {
+  const head = document.createElement("div");
+  head.className = "moment-head";
+  const heading = document.createElement("h3");
+  heading.className = "moment-title";
+  heading.textContent = title;
+  head.append(heading);
+  if (note) {
+    const span = document.createElement("span");
+    span.className = "moment-src";
+    span.textContent = note;
+    head.append(span);
+  }
+  return head;
+}
+
+function renderMomentPanel() {
+  const box = $("moment");
+  if (!box) return;
+  box.textContent = "";
+  const ply = CURRENT_PLY;
+  if (!ply) return;
+  const narrative = momentNarrationFor(ply);
+  if (narrative) {
+    const card = document.createElement("section");
+    card.className = "moment-card moment-narration";
+    card.setAttribute("aria-label", "Narace k tomuto tahu");
+    card.append(momentHead("Narace k momentu", narrative.title || "LLM rozbor"));
+    const p = document.createElement("p");
+    p.className = "moment-text";
+    appendWithMoves(p, narrative.text);
+    card.append(p);
+    box.append(card);
+  }
+
+  const card = document.createElement("section");
+  card.className = "moment-card pv-player";
+  card.setAttribute("aria-label", "Přehrávač linie enginu");
+  const player = PV_PLAYER;
+  if (!player) {
+    card.append(momentHead("Linie enginu", "PV není v datech"));
+    const note = document.createElement("p");
+    note.className = "moment-note";
+    if (!narrative && NARRATIVE_STATE === "loading") {
+      note.textContent = "Načítám naraci k tomuto tahu... V timeline zatím chybí PV linie k tomuto tahu.";
+    } else if (!narrative && NARRATIVE_STATE === "empty") {
+      note.textContent =
+        "Narace k tomuto tahu není k dispozici (generuje se na vyžádání) a v timeline chybí PV linie k tomuto tahu.";
+    } else if (!narrative) {
+      note.textContent =
+        "Rozbor tento tah samostatně nezmiňuje a v timeline chybí PV linie k tomuto tahu (engine_lines se pro tento tah neukládají).";
+    } else {
+      note.textContent =
+        "V datech timeline chybí PV linie k tomuto tahu (engine_lines se pro tento tah neukládají).";
+    }
+    card.append(note);
+    box.append(card);
+    return;
+  }
+
+  const head = momentHead("Linie enginu", pvLineLabel(player.lineKey));
+  const counter = document.createElement("span");
+  counter.className = "pv-counter";
+  head.append(counter);
+  card.append(head);
+  if (!narrative && NARRATIVE_STATE !== "ready") {
+    const note = document.createElement("p");
+    note.className = "moment-note";
+    note.textContent =
+      NARRATIVE_STATE === "loading"
+        ? "Načítám naraci k tomuto tahu... Zatím je zobrazena nejlepší linie enginu."
+        : "Narace k tomuto tahu není k dispozici (generuje se na vyžádání) - zobrazena je nejlepší linie enginu.";
+    card.append(note);
+  } else if (!narrative) {
+    const note = document.createElement("p");
+    note.className = "moment-note";
+    note.textContent = "Rozbor tento tah samostatně nezmiňuje - zobrazena je nejlepší linie enginu.";
+    card.append(note);
+  }
+  if (player.keys.length > 1) {
+    const tabs = document.createElement("div");
+    tabs.className = "pv-tabs";
+    tabs.setAttribute("role", "tablist");
+    tabs.setAttribute("aria-label", "Vyber linii");
+    for (const key of player.keys) {
+      const tab = document.createElement("button");
+      tab.type = "button";
+      tab.className = "pv-tab" + (key === player.lineKey ? " active" : "");
+      tab.dataset.line = key;
+      tab.setAttribute("role", "tab");
+      tab.setAttribute("aria-selected", String(key === player.lineKey));
+      tab.textContent = key === "best" ? "Nejlepší linie" : "Odehraná linie";
+      tab.title = (player.lines[key] || []).join(" ");
+      tab.addEventListener("click", () => setPvLine(key));
+      tabs.append(tab);
+    }
+    card.append(tabs);
+  }
+  const tokens = document.createElement("div");
+  tokens.className = "pv-tokens";
+  tokens.setAttribute("role", "group");
+  tokens.setAttribute("aria-label", "Tahy linie");
+  const start = document.createElement("button");
+  start.type = "button";
+  start.className = "pv-token pv-token-start";
+  start.dataset.step = "0";
+  start.textContent = "před tahem";
+  start.title = "Pozice před hodnoceným tahem";
+  start.addEventListener("click", () => {
+    stopPvPlayback();
+    showPvStep(0);
+  });
+  tokens.append(start);
+  player.steps.forEach((step, i) => {
+    const token = document.createElement("button");
+    token.type = "button";
+    token.className = "pv-token";
+    token.dataset.step = String(i + 1);
+    token.textContent = step.label;
+    token.title = `Zobrazit pozici po ${step.label}`;
+    token.addEventListener("click", () => {
+      stopPvPlayback();
+      showPvStep(i + 1);
+    });
+    tokens.append(token);
+  });
+  card.append(tokens);
+
+  const controls = document.createElement("div");
+  controls.className = "pv-controls";
+  const addButton = (act, label, title, onClick) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn pv-btn" + (act === "play" ? " pv-play" : "");
+    b.dataset.act = act;
+    b.textContent = label;
+    b.title = title;
+    b.addEventListener("click", onClick);
+    controls.append(b);
+  };
+  addButton("reset", "Na začátek", "Zpět na pozici před tahem (klávesa 0)", () => {
+    stopPvPlayback();
+    showPvStep(0);
+  });
+  addButton("prev", "Předchozí", "Předchozí krok linie (klávesa ,)", () => {
+    stopPvPlayback();
+    showPvStep(PV_PLAYER.index - 1);
+  });
+  addButton("play", "Přehrát", "Přehrát nebo pozastavit linii (mezerník)", () => togglePvPlayback());
+  addButton("next", "Další", "Další krok linie (klávesa .)", () => {
+    stopPvPlayback();
+    showPvStep(PV_PLAYER.index + 1);
+  });
+  card.append(controls);
+
+  const status = document.createElement("div");
+  status.className = "pv-status";
+  status.setAttribute("aria-live", "polite");
+  card.append(status);
+  card.append(pvKeyHints());
+  box.append(card);
+  updatePvUi();
+}
+
+function refreshMomentPanel() {
+  if (!CURRENT_PLY) return;
+  renderMomentPanel();
+}
+
 function select(ply, opts = {}) {
   if (!ply) return;
+  stopPvPlayback();
   CURRENT_PLY = ply;
   const stalePositionResult = $("position-result");
   if (stalePositionResult) {
@@ -1591,7 +2165,6 @@ function select(ply, opts = {}) {
     stalePositionStatus.textContent =
       "vybraný tah / pozice před ním; výsledek je derived anotace, nemění ACPL ani klasifikaci partie";
   }
-  renderBoard(ply.fen_before, ply);
   updateEvalBar(ply);
   const root = $("detail");
   root.textContent = "";
@@ -1697,6 +2270,9 @@ function select(ply, opts = {}) {
     nav.append(prev, next, counter);
     root.append(nav);
   }
+  initPvPlayer(ply);
+  renderMomentPanel();
+  showPvStep(0);
   syncChartSelection(ply.ply);
   if (opts.reveal) revealDetail();
 }
@@ -2059,26 +2635,146 @@ const NV_KEYS = {
   "Co se povedlo": "worked",
   "Do další hry": "next",
 };
-const NV_MOVE = /(\b\d{1,3}\.{1,3}\s?(?:O-O(?:-O)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)[+#]?)/g;
+// Move tokens such as "12. Rg1", "12... Qxf2+", "12\u2026 Qxf2+" or "13. Kd1".
+// The ellipsis escape covers the typographic ellipsis some LLM outputs use.
+const NV_MOVE =
+  /(\b\d{1,3}(?:\.{1,3}|\u2026)\s?(?:O-O(?:-O)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)[+#]?)/g;
+
+function parseMoveToken(token) {
+  const m = /^(\d{1,3})(\.{1,3}|\u2026)\s*(.+)$/.exec(String(token || "").trim());
+  if (!m) return null;
+  const number = Number(m[1]);
+  const black = m[2].length > 1 || m[2] === "\u2026";
+  return { ply: black ? number * 2 : number * 2 - 1, san: normSan(m[3]) };
+}
 
 // Resolve a narrative token such as "14... Rhe8" to a measured ply. Prefer a
 // flagged move (the story talks about errors), fall back to any timeline ply.
 function narrativeTarget(token) {
-  const m = /^(\d{1,3})(\.{1,3})\s*(.+)$/.exec(token.trim());
-  if (!m) return null;
-  const number = Number(m[1]);
-  const black = m[2].startsWith("...");
-  const ply = black ? number * 2 : number * 2 - 1;
-  const san = m[3].replace(/[+#?!]+$/, "").trim();
-  const norm = (value) => String(value || "").replace(/[+#?!]+$/, "").trim();
+  const parsed = parseMoveToken(token);
+  if (!parsed) return null;
   const plies = LAST_TIMELINE?.plies || [];
   const pool = [...ALL_FLAGGED, ...plies];
   // Also resolve "správně bylo 9... Be7": that is `best` of the same ply.
   return (
-    pool.find((item) => Number(item.ply) === ply && norm(item.san) === san) ||
-    pool.find((item) => Number(item.ply) === ply && norm(item.best) === san) ||
+    pool.find((item) => Number(item.ply) === parsed.ply && normSan(item.san) === parsed.san) ||
+    pool.find((item) => Number(item.ply) === parsed.ply && normSan(item.best) === parsed.san) ||
     null
   );
+}
+
+function parseNarrativeSections(text) {
+  const sections = [];
+  let current = null;
+  for (const raw of String(text || "").split(/\r?\n/)) {
+    const line = raw.trim();
+    const head = /^##\s+(.+)$/.exec(line);
+    if (head) {
+      current = { title: head[1].trim(), paras: [""] };
+      sections.push(current);
+    } else if (!current) {
+      if (line) {
+        current = { title: "", paras: [line] };
+        sections.push(current);
+      }
+    } else if (!line) {
+      if (current.paras[current.paras.length - 1]) current.paras.push("");
+    } else {
+      const i = current.paras.length - 1;
+      current.paras[i] = current.paras[i] ? current.paras[i] + " " + line : line;
+    }
+  }
+  return sections;
+}
+
+// Narrative section priority for the per-move box: a move described in
+// "Kriticke momenty" (deep) / "Klicovy moment" (compact) wins over a mention
+// in another section.
+function narrativeSectionRank(title) {
+  const t = String(title || "");
+  if (/kritick/i.test(t) && /moment|zlom/i.test(t)) return 0;
+  if (/kl[ií][cč]ov/i.test(t)) return 1;
+  return 2;
+}
+
+const MOMENT_PRIMARY_VERB =
+  /(?:zahr[aá]l[aai]?|p[rř]i[šs](?:el[aai]?|lo)|odpov[ěe]d[ěe]l[aai]?|ud[ěe]lal[aai]?)(?:\s+jsi)?\s*$/i;
+const MOMENT_ALT_MARKER =
+  /(?:spr[aá]vn[ěe]|m[íi]sto|nejlep[šs][íi]|m[ěe]lo\s+b[ýy]t|b[ýy]valo|bylo|b[ýy]t|varianta|pokra[čc]uje|mohl[aai]?|sta[čc]ilo)\s*$/i;
+
+// Index narrative paragraphs to flagged plies. Each paragraph has one primary
+// ply (the move the sentence is about, e.g. after "zahral / prisel / odpovedel")
+// and secondary mentions for other flagged moves it names.
+function buildMomentNarration(sections) {
+  const primary = new Map();
+  const secondary = new Map();
+  const plies = LAST_TIMELINE?.plies || [];
+  const byPly = new Map(plies.map((item) => [Number(item.ply), item]));
+  for (const section of sections || []) {
+    const rank = narrativeSectionRank(section.title);
+    for (const text of (section.paras || []).filter(Boolean)) {
+      const refs = [];
+      for (const match of text.matchAll(NV_MOVE)) {
+        const parsed = parseMoveToken(match[1]);
+        if (!parsed) continue;
+        const row = byPly.get(parsed.ply);
+        if (!row) continue;
+        const playedHit = normSan(row.san) === parsed.san;
+        const bestHit = normSan(row.best) === parsed.san;
+        if (!playedHit && !bestHit) continue;
+        refs.push({
+          index: match.index,
+          ply: parsed.ply,
+          playedHit,
+          bestHit,
+          flagged: Boolean(CLASS_COLOR[row.class]),
+        });
+      }
+      const flaggedRefs = refs.filter((ref) => ref.flagged);
+      if (!flaggedRefs.length) continue;
+      let chosen = null;
+      for (const ref of flaggedRefs) {
+        const before = text
+          .slice(Math.max(0, ref.index - 40), ref.index)
+          .replace(/\s+$/g, "");
+        let score = 0;
+        if (MOMENT_PRIMARY_VERB.test(before)) score += 3;
+        if (MOMENT_ALT_MARKER.test(before)) score -= 3;
+        if (!ref.playedHit && ref.bestHit) score -= 1;
+        if (!chosen || score > chosen.score) chosen = { ref, score };
+      }
+      const target = chosen.ref.ply;
+      const item = { text, title: section.title || "", rank };
+      const existing = primary.get(target);
+      if (!existing || rank < existing.rank) primary.set(target, item);
+      const seen = new Set([target]);
+      for (const ref of flaggedRefs) {
+        if (seen.has(ref.ply)) continue;
+        seen.add(ref.ply);
+        const list = secondary.get(ref.ply) || [];
+        if (!list.some((entry) => entry.text === text)) list.push(item);
+        list.sort((a, b) => a.rank - b.rank);
+        secondary.set(ref.ply, list);
+      }
+    }
+  }
+  return { primary, secondary };
+}
+
+function setMomentNarrative(text) {
+  NARRATIVE_TEXT = String(text || "");
+  NARRATIVE_STATE = NARRATIVE_TEXT ? "ready" : "empty";
+  MOMENT_NARRATION = NARRATIVE_TEXT
+    ? buildMomentNarration(parseNarrativeSections(NARRATIVE_TEXT))
+    : null;
+  refreshMomentPanel();
+}
+
+function clearMomentNarrative() {
+  NARRATIVE_TEXT = "";
+  MOMENT_NARRATION = null;
+  NARRATIVE_STATE = "empty";
+  refreshMomentPanel();
 }
 
 // Text -> DOM bez innerHTML: "## Nadpis" = sekce, prázdný řádek = odstavec,
@@ -2105,27 +2801,7 @@ function appendWithMoves(parent, text) {
 
 function renderNarrative(box, text) {
   box.textContent = "";
-  const sections = [];
-  let current = null;
-  for (const raw of String(text || "").split(/\r?\n/)) {
-    const line = raw.trim();
-    const head = /^##\s+(.+)$/.exec(line);
-    if (head) {
-      current = { title: head[1].trim(), paras: [""] };
-      sections.push(current);
-    } else if (!current) {
-      if (line) {
-        current = { title: "", paras: [line] };
-        sections.push(current);
-      }
-    } else if (!line) {
-      if (current.paras[current.paras.length - 1]) current.paras.push("");
-    } else {
-      const i = current.paras.length - 1;
-      current.paras[i] = current.paras[i] ? current.paras[i] + " " + line : line;
-    }
-  }
-  for (const sec of sections) {
+  for (const sec of parseNarrativeSections(text)) {
     // Untitled lead-in lines are plain blocks, not unnamed <section> landmarks.
     const node = document.createElement(sec.title ? "section" : "div");
     node.className = "nv-sec";
@@ -2339,6 +3015,8 @@ async function loadNarrative(id, mode = "cached") {
   retry.textContent = "Vygenerovat rozbor";
   retry.onclick = () => loadNarrative(id, "generate");
   exportBtn.hidden = true;
+  NARRATIVE_STATE = "loading";
+  refreshMomentPanel();
   try {
     const response = await chrome.runtime.sendMessage({
       type: "narrative",
@@ -2365,6 +3043,7 @@ async function loadNarrative(id, mode = "cached") {
       );
       retry.textContent = "Vygenerovat rozbor";
       retry.onclick = () => loadNarrative(id, "generate");
+      clearMomentNarrative();
       return;
     }
     if (!response?.ok || !data?.report) {
@@ -2380,6 +3059,7 @@ async function loadNarrative(id, mode = "cached") {
         retry.textContent = "Vygenerovat znovu";
         retry.onclick = () => loadNarrative(id, mode === "refresh" ? "refresh" : "generate");
       }
+      clearMomentNarrative();
       return;
     }
     if (data.publishable === false) {
@@ -2392,9 +3072,11 @@ async function loadNarrative(id, mode = "cached") {
       );
       retry.textContent = "Vygenerovat znovu";
       retry.onclick = () => loadNarrative(id, mode === "refresh" ? "refresh" : "generate");
+      clearMomentNarrative();
       return;
     }
     renderNarrative(box, data.report);
+    setMomentNarrative(data.report);
     const costText =
       typeof data.cost_usd === "number" && Number.isFinite(data.cost_usd)
         ? ` · $${data.cost_usd.toFixed(6).replace(/0+$/, "").replace(/\.$/, "")}`
@@ -2428,6 +3110,7 @@ async function loadNarrative(id, mode = "cached") {
     };
   } catch (error) {
     narrativeNote(box, "nv-empty", "Rozbor se nepodařilo načíst: " + (error?.message || "bez odpovědi"));
+    clearMomentNarrative();
   } finally {
     box.removeAttribute("aria-busy");
     retry.disabled = false;
@@ -2522,9 +3205,36 @@ $("board-resize").addEventListener("pointerdown", (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
-  if (event.target.matches("input, select, textarea, #board-resize")) return;
+  const target = event.target && event.target.nodeType === 1 ? event.target : null;
+  if (
+    target &&
+    target.matches("input, select, textarea, #board-resize, [contenteditable='true']")
+  ) {
+    return;
+  }
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  const key = event.key;
+  const isSpace = key === " " || key === "Spacebar" || event.code === "Space";
+  const onControl = Boolean(target && target.closest("button, a, [role='button']"));
+  if (PV_PLAYER && ((key === "," || key === "." || key === "0") || (isSpace && !onControl))) {
+    event.preventDefault();
+    if (key === ",") {
+      stopPvPlayback();
+      showPvStep(PV_PLAYER.index - 1);
+    } else if (key === ".") {
+      stopPvPlayback();
+      showPvStep(PV_PLAYER.index + 1);
+    } else if (key === "0") {
+      stopPvPlayback();
+      showPvStep(0);
+    } else if (!event.repeat) {
+      togglePvPlayback();
+    }
+    updatePvUi();
+    return;
+  }
   if (!FLAGGED.length) return;
-  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) return;
   let index = FLAGGED.findIndex(
     (ply) => Number(ply.ply) === Number(CURRENT_PLY?.ply)
   );
@@ -2535,11 +3245,11 @@ document.addEventListener("keydown", (event) => {
     if (index < 0) index = FLAGGED.length - 1;
   }
   const next =
-    event.key === "Home"
+    key === "Home"
       ? 0
-      : event.key === "End"
+      : key === "End"
         ? FLAGGED.length - 1
-        : event.key === "ArrowRight"
+        : key === "ArrowRight"
           ? Math.min(FLAGGED.length - 1, index + (onFlagged ? 1 : 0))
           : Math.max(0, index - 1);
   event.preventDefault();

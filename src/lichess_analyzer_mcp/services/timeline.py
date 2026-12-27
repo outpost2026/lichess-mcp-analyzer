@@ -56,9 +56,12 @@ _PLY_REQUIRED = {
     "rank",
     "analyzed",
 }
-# Additive over 1.0: old readers ignore it, new UI can highlight the forcing
-# piece that the engine actually published in the PV.
-_PLY_OPTIONAL = {"piece_reads"}
+# Additive over 1.0: old readers ignore them, new UI can highlight the forcing
+# piece that the engine actually published in the PV and replay the engine's
+# continuation move by move. Purely a projection of measured `engine_lines`;
+# a missing line stays absent, never fabricated.
+_PLY_OPTIONAL = {"piece_reads", "best_pv", "played_pv"}
+_MAX_PV_MOVES = 12
 
 
 class TimelineMismatchError(ValueError):
@@ -74,6 +77,58 @@ def _fail(path: str, message: str) -> NoReturn:
 def mover_color(ply: int) -> str:
     """Odd ply = White, even ply = Black. One definition, used everywhere."""
     return "white" if ply % 2 == 1 else "black"
+
+
+def _clean_pv(value: object) -> list[str]:
+    """SAN list of one measured engine line, or [] when absent/malformed."""
+    if not isinstance(value, list):
+        return []
+    moves = [item.strip() for item in value if isinstance(item, str) and len(item.strip()) >= 2]
+    return moves[:_MAX_PV_MOVES]
+
+
+def _engine_pv_fields(move: MoveAnalysis) -> dict[str, list[str]]:
+    """Project the measured PVs the UI may replay on the board.
+
+    `best_pv` is the rank-1 line (the engine's best continuation from this
+    position, starting with the best move). `played_pv` is the line the engine
+    measured for the move that was actually played, when that move was inside
+    the searched MultiPV window. Both are SAN lists from `engine_lines`; an
+    empty/missing line is omitted, never synthesised.
+    """
+    lines = [line for line in (move.engine_lines or []) if isinstance(line, dict)]
+    if not lines:
+        return {}
+    best_san = (move.best_move_san or "").strip()
+    played_san = (move.move_san or "").strip()
+    best_line: dict | None = None
+    for line in lines:
+        if line.get("rank") == 1:
+            best_line = line
+            break
+    if best_line is None and best_san:
+        for line in lines:
+            if str(line.get("san") or "").strip() == best_san:
+                best_line = line
+                break
+    played_line: dict | None = None
+    if played_san:
+        for line in lines:
+            if str(line.get("san") or "").strip() == played_san:
+                played_line = line
+                break
+    fields: dict[str, list[str]] = {}
+    best_pv = _clean_pv(best_line.get("pv")) if best_line else []
+    if not best_pv and best_line and str(best_line.get("san") or "").strip():
+        best_pv = [str(best_line["san"]).strip()]
+    if best_pv:
+        fields["best_pv"] = best_pv
+    played_pv = _clean_pv(played_line.get("pv")) if played_line else []
+    if not played_pv and played_line and str(played_line.get("san") or "").strip():
+        played_pv = [str(played_line["san"]).strip()]
+    if played_pv:
+        fields["played_pv"] = played_pv
+    return fields
 
 
 def _to_white_cp(value: float | None, color: str) -> float | None:
@@ -112,6 +167,7 @@ def _ply_entry(move: MoveAnalysis, color: str) -> dict:
     reads = reads_for_flag({"fen_before": move.fen, "engine_lines": move.engine_lines})
     if reads:
         entry["piece_reads"] = reads
+    entry.update(_engine_pv_fields(move))
     return entry
 
 
@@ -310,6 +366,20 @@ def validate_game_full(data: dict) -> None:
                         _fail(f"{path}.piece_reads", "kind must be capture/check/mate")
                     if read.get("semantic") not in ("threat", "recapture", "check"):
                         _fail(f"{path}.piece_reads", "semantic must be threat/recapture/check")
+
+        for pv_key in ("best_pv", "played_pv"):
+            if pv_key not in entry:
+                continue
+            pv = entry[pv_key]
+            if (
+                not isinstance(pv, list)
+                or not 1 <= len(pv) <= _MAX_PV_MOVES
+                or any(not isinstance(san, str) or len(san.strip()) < 2 for san in pv)
+            ):
+                _fail(
+                    f"{path}.{pv_key}",
+                    f"must be a list of 1..{_MAX_PV_MOVES} non-empty SAN strings",
+                )
 
         cp_loss = entry["cp_loss"]
         if analyzed:

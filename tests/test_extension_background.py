@@ -101,6 +101,38 @@ def test_all_message_handlers_receive_message_in_background():
         assert f"function {name}(message" in BACKGROUND or f"function {name}({{" in BACKGROUND
 
 
+def test_report_replays_engine_lines_and_shows_per_move_narration():
+    # game_full 1.0 additive PV fields drive the board replay.
+    assert "best_pv" in REPORT and "played_pv" in REPORT
+    assert "function buildPvSteps(" in REPORT
+    assert "function applyUciToFen(" in REPORT
+    assert "function showPvStep(" in REPORT
+    assert "function renderMomentPanel(" in REPORT
+    # PV moves are applied sequentially from fen_before (GT-075 / P59).
+    steps_body = re.search(r"function buildPvSteps\([^)]*\)\s*\{(.*?)\n\}", REPORT, flags=re.S)
+    assert steps_body and "sanToUci(fen, san, mover)" in steps_body.group(1)
+    assert "applyUciToFen(fen, uci)" in steps_body.group(1)
+    assert "break;" in steps_body.group(1)
+    # Narrative is matched to the move a sentence is about, not just mentioned.
+    assert "function buildMomentNarration(" in REPORT
+    assert "MOMENT_PRIMARY_VERB" in REPORT and "MOMENT_ALT_MARKER" in REPORT
+    assert "function momentNarrationFor(" in REPORT
+    # The unused space under the flag card hosts narration + the line player.
+    assert 'id="moment"' in REPORT_HTML
+    assert "moment-col" in REPORT_HTML and "pv-player" in REPORT_HTML
+    assert "swing-pv" in REPORT and "swing-play" in REPORT
+    assert "startPvPlayback();" in REPORT
+    # Fallback without narrative: the best line stays visible with a note.
+    assert "zobrazena je nejlepší linie enginu" in REPORT
+    # Keyboard: comma/period step the line, space toggles playback, 0 resets.
+    assert 'key === ","' in REPORT and 'key === "."' in REPORT
+    assert 'key === "0"' in REPORT
+    assert "togglePvPlayback()" in REPORT
+    # Untrusted narrative and PV SAN never enter the DOM through HTML markup.
+    assert "innerHTML =" not in REPORT and "innerHTML=" not in REPORT
+    assert "insertAdjacentHTML" not in REPORT
+
+
 def test_narrative_generation_always_uses_jobs_and_surfaces_error_detail():
     params, body = _function_body(BACKGROUND, "narrative")
     assert "message" in params

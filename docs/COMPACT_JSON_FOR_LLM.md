@@ -434,6 +434,7 @@ výsledek je `status="partial"` s pojmenovanou dírou.
 | `plies[].eval_*_white_cp` | White POV: pro Bílého stejné, pro Černého negované |
 | `plies[].win_prob_white_*` | White POV: pro Černého `1 − p` ( ne znaménkem) |
 | `plies[].cp_loss` | `>= 0`; `null` právě když `analyzed=false` |
+| `plies[].best_pv` / `played_pv` | aditivní volitelné od 2026-12-27 (ext 0.8.3): naměřená rank-1 linie / linie odehraného tahu z `engine_lines`, max 12 SAN; chybějící linie se vynechá, nedopočítává |
 
 **Invarianty `validate_game_full()`** (1–9): konstanty `schema`/`v`/`pov`, `status ∈ {complete,partial}`;
 plies striktně rostoucí bez duplicit v `1..plies_total`; `mover_color` dle parity;

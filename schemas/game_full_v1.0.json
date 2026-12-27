@@ -209,6 +209,20 @@
               "semantic": { "enum": ["threat", "recapture", "check"] }
             }
           }
+        },
+        "best_pv": {
+          "type": "array",
+          "description": "Additive 1.0: measured rank-1 engine line (SAN, starting with the best move) from engine_lines. Omitted when no measured line exists; never fabricated.",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": { "type": "string", "minLength": 2 }
+        },
+        "played_pv": {
+          "type": "array",
+          "description": "Additive 1.0: measured engine line (SAN, starting with the played move) when the played move was inside the searched MultiPV window. Omitted otherwise.",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": { "type": "string", "minLength": 2 }
         }
       }
     }
