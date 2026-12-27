@@ -53,7 +53,7 @@ git log --oneline -6
 node --check extension\report.js; node --check extension\background.js; node --check extension\options.js
 ```
 
-**Ověřeno 2026-12-27 (HEAD `d4d91a6`, `main = origin/main` 0/0, working tree clean):**
+**Ověřeno 2026-12-27 na kódovém HEAD `d4d91a6` (v době auditu `main == origin/main`, working tree clean; dokumentační korekce P127/P128 je nadstavbový commit beze změny kódu):**
 
 | Gate | Výsledek |
 |---|---|
