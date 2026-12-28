@@ -1930,6 +1930,19 @@
             <h2 id="my-notes-title">Moje poznámky ke hře</h2>
             <span class="axis-note">vlastními slovy: co a proč se stalo · uloží se k této hře</span>
           </div>
+          <div class="note-toolbar">
+            <span id="note-coverage" class="note-coverage" aria-live="polite"></span>
+            <span class="note-toolbar-actions">
+              <button id="note-next-gap" class="btn" type="button" hidden>Další neanotovaný →</button>
+              <button id="note-export-json" class="btn" type="button">Export JSON</button>
+              <button id="note-export-md" class="btn" type="button">Export MD</button>
+              <span id="note-export-status" class="note-status" aria-live="polite"></span>
+            </span>
+          </div>
+          <details id="note-gaps" class="note-gaps" hidden>
+            <summary id="note-gaps-summary">Chybějící poznámky</summary>
+            <div id="note-gap-list" class="note-gap-list"></div>
+          </details>
           <label class="sr-only" for="game-note-text">Moje poznámky ke hře</label>
           <textarea
             id="game-note-text"
@@ -2160,6 +2173,7 @@
     </main>
     <script src="pieces.js"></script>
     <script src="downloads.js"></script>
+    <script src="notes-tier1.js"></script>
     <script src="report.js"></script>
   </body>
 </html>

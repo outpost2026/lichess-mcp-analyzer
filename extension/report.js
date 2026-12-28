@@ -91,6 +91,10 @@ let GAME_NOTE_ERROR = "";
 const NOTE_DRAFTS = new Map(); // "m:<ply>" | "g:<id>" -> unsaved textarea text
 const NOTE_SAVING = new Set(); // keys currently in flight
 const MOVE_NOTE_ERRORS = new Map(); // "m:<ply>" -> last save error
+const NOTE_DRAFT_SAVE_MS = 400;
+let NOTE_DRAFTS_LOADED_FOR = "";
+let NOTE_DRAFT_TIMER = null;
+let NOTE_DRAFT_ERROR = "";
 function setupReanalysis() {
   const select = $("reanalysis-depth");
   const button = $("reanalysis-run");
@@ -2374,6 +2378,220 @@ function refreshMomentPanel() {
 // engine snapshot from the report, so the pairing survives reanalysis.
 // ---------------------------------------------------------------------------
 
+// UX Tier 1A helpers: local persistent drafts, coverage/gap queue, export.
+async function loadPersistedNoteDrafts() {
+  const id = reportGameId();
+  if (!id || NOTE_DRAFTS_LOADED_FOR === id) return;
+  NOTE_DRAFTS_LOADED_FOR = id;
+  if (!chrome?.storage?.local?.get) return;
+  try {
+    const key = LcbNotesTier1.draftStorageKey(id);
+    const stored = await chrome.storage.local.get(key);
+    const parsed = LcbNotesTier1.parseDrafts(stored ? stored[key] : null);
+    for (const [draftKey, entry] of Object.entries(parsed)) {
+      if (!NOTE_DRAFTS.has(draftKey)) NOTE_DRAFTS.set(draftKey, entry.text);
+    }
+    NOTE_DRAFT_ERROR = "";
+  } catch (error) {
+    NOTE_DRAFT_ERROR = "Draft se nepodařilo lokálně načíst";
+  }
+}
+
+function currentNoteDraftsPayload() {
+  const payload = {};
+  for (const [key, text] of NOTE_DRAFTS.entries()) {
+    payload[key] = { text: String(text ?? ""), updatedAt: new Date().toISOString() };
+  }
+  return payload;
+}
+
+async function persistNoteDraftsNow() {
+  const id = reportGameId();
+  if (!id || !chrome?.storage?.local?.set) return;
+  try {
+    const key = LcbNotesTier1.draftStorageKey(id);
+    await chrome.storage.local.set({ [key]: currentNoteDraftsPayload() });
+    NOTE_DRAFT_ERROR = "";
+  } catch (error) {
+    NOTE_DRAFT_ERROR = "Draft se nepodařilo lokálně uložit";
+  }
+}
+
+function scheduleNoteDraftPersist() {
+  if (NOTE_DRAFT_TIMER) clearTimeout(NOTE_DRAFT_TIMER);
+  NOTE_DRAFT_TIMER = setTimeout(() => {
+    NOTE_DRAFT_TIMER = null;
+    persistNoteDraftsNow();
+  }, NOTE_DRAFT_SAVE_MS);
+}
+
+function setNoteDraft(key, text) {
+  NOTE_DRAFTS.set(key, String(text ?? ""));
+  scheduleNoteDraftPersist();
+}
+
+function clearNoteDraftIfSaved(key, submittedText) {
+  if (!NOTE_DRAFTS.has(key)) return;
+  if (NOTE_DRAFTS.get(key).trim() === String(submittedText ?? "").trim()) {
+    NOTE_DRAFTS.delete(key);
+    scheduleNoteDraftPersist();
+  }
+}
+
+function noteGapQueue() {
+  return LcbNotesTier1.buildGapQueue(LAST_TIMELINE?.plies || [], HUMAN_NOTES, POV || "");
+}
+
+function findTimelinePly(plyNumber) {
+  return (LAST_TIMELINE?.plies || []).find((item) => Number(item.ply) === Number(plyNumber));
+}
+
+function goToNotePly(plyNumber) {
+  const ply = findTimelinePly(plyNumber);
+  if (!ply) return;
+  select(ply, { reveal: true });
+  requestAnimationFrame(() => {
+    const input = $("note-text");
+    if (input) input.focus();
+  });
+}
+
+function updateNextGapButton() {
+  const button = $("note-next-gap");
+  if (!button) return;
+  const queue = noteGapQueue();
+  button.hidden = queue.length === 0;
+  button.disabled = queue.length === 0;
+  button.textContent = queue.length ? `Další neanotovaný (${queue.length}) →` : "Další neanotovaný →";
+}
+
+function goToNextNoteGap() {
+  const queue = noteGapQueue();
+  if (!queue.length) return;
+  const next = LcbNotesTier1.nextGapAfter(queue, CURRENT_PLY?.ply);
+  if (next) goToNotePly(next.ply);
+}
+
+function renderNoteCoverage() {
+  const coverageNode = $("note-coverage");
+  if (!coverageNode) return;
+  if (!HUMAN_NOTES) {
+    coverageNode.textContent = "Poznámky: načítám…";
+    updateNextGapButton();
+    return;
+  }
+  const coverage = LcbNotesTier1.buildCoverage({
+    plies: LAST_TIMELINE?.plies || [],
+    notes: HUMAN_NOTES,
+    pov: POV || "",
+  });
+  coverageNode.textContent = coverage.summary;
+  coverageNode.title =
+    coverage.noteOnly.length > 0
+      ? `Poznámky mimo flagované tahy: ${coverage.noteOnly.length} (do coverage se nepočítají).`
+      : "Coverage = komentované flagy / všechny flagy hráče.";
+  const details = $("note-gaps");
+  const summary = $("note-gaps-summary");
+  const list = $("note-gap-list");
+  if (details && summary && list) {
+    const gaps = coverage.gaps || [];
+    details.hidden = gaps.length === 0;
+    summary.textContent = gaps.length
+      ? `Chybějící poznámky (${gaps.length})`
+      : "Chybějící poznámky";
+    list.textContent = "";
+    const shown = gaps.slice(0, 6);
+    for (const gap of shown) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "note-gap";
+      row.dataset.ply = String(gap.ply);
+      const move = document.createElement("span");
+      move.className = "note-gap-move";
+      move.textContent = gap.label;
+      const meta = document.createElement("span");
+      meta.className = "note-gap-meta";
+      const classText = CLASS_LABEL[gap.class] || gap.class || "";
+      meta.textContent = [classText, (gap.patterns || []).join("/")].filter(Boolean).join(" · ");
+      row.title = `${gap.label}${meta.textContent ? " · " + meta.textContent : ""}`;
+      row.setAttribute("aria-label", `${row.title}; otevřít a napsat poznámku`);
+      row.append(move, meta);
+      row.addEventListener("click", () => goToNotePly(gap.ply));
+      list.append(row);
+    }
+    if (gaps.length > shown.length) {
+      const more = document.createElement("span");
+      more.className = "note-gap-more";
+      more.textContent = `+${gaps.length - shown.length} dalších`;
+      list.append(more);
+    }
+  }
+  updateNextGapButton();
+}
+
+function paintNoteExportStatus(text, state) {
+  const node = $("note-export-status");
+  if (!node) return;
+  node.textContent = text;
+  node.dataset.state = state || "";
+}
+
+async function downloadNotesTextFile(dirKey, filename, text, mime) {
+  if (!chrome.downloads?.download) {
+    throw new Error("API chrome.downloads není dostupné");
+  }
+  const stored = await chrome.storage.local.get({ [dirKey]: LcbDownloads.DEFAULT_DIR });
+  const dir = LcbDownloads.normalizeDir(stored ? stored[dirKey] : "");
+  const path = `${dir}/${filename}`;
+  const blob = new Blob([text], { type: mime });
+  const url = URL.createObjectURL(blob);
+  try {
+    await chrome.downloads.download({
+      url,
+      filename: path,
+      conflictAction: "overwrite",
+      saveAs: false,
+    });
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+  return path;
+}
+
+async function exportNotesJson() {
+  try {
+    const doc = LcbNotesTier1.normalizeNotesDoc(HUMAN_NOTES);
+    const path = await downloadNotesTextFile(
+      "jsonDir",
+      `notes_${reportGameId()}.json`,
+      LcbNotesTier1.exportJsonText(doc),
+      "application/json;charset=utf-8"
+    );
+    paintNoteExportStatus(`Exportováno: ${path}`, "saved");
+  } catch (error) {
+    paintNoteExportStatus(`Export selhal: ${error?.message || error}`, "error");
+  }
+}
+
+async function exportNotesMd() {
+  try {
+    const md = LcbNotesTier1.buildNotesMarkdown(HUMAN_NOTES, {
+      gameId: reportGameId(),
+      game: LAST_TIMELINE?.game || {},
+      color: POV || "",
+    });
+    const path = await downloadNotesTextFile(
+      "mdDir",
+      `notes_${reportGameId()}.md`,
+      md,
+      "text/markdown;charset=utf-8"
+    );
+    paintNoteExportStatus(`Exportováno: ${path}`, "saved");
+  } catch (error) {
+    paintNoteExportStatus(`Export selhal: ${error?.message || error}`, "error");
+  }
+}
+
 function normalizeHumanNotes(doc, fallbackId) {
   const base = {
     schema: "human_notes_v1",
@@ -2432,8 +2650,12 @@ function noteStateText(saved, key, opts = {}) {
   const draft = NOTE_DRAFTS.has(key) ? NOTE_DRAFTS.get(key) : null;
   const savedText = saved?.text || "";
   if (draft !== null && draft.trim() !== savedText.trim()) {
-    return { text: "Neuloženo", state: "dirty" };
+    return {
+      text: opts.draftError ? opts.draftError : "Neuloženo",
+      state: opts.draftError ? "error" : "dirty",
+    };
   }
+  if (opts.draftError) return { text: opts.draftError, state: "error" };
   if (saved && saved.text) {
     return { text: `Uloženo ${formatNoteTime(saved.updated)}`, state: "saved" };
   }
@@ -2451,6 +2673,7 @@ async function loadHumanNotes() {
   const id = reportGameId();
   if (!id) return;
   HUMAN_NOTES_ERROR = "";
+  await loadPersistedNoteDrafts();
   try {
     const response = await chrome.runtime.sendMessage({ type: "notesGet", gameId: id });
     if (!response?.ok) throw new Error(response?.error || "bridge neodpověděl");
@@ -2462,6 +2685,7 @@ async function loadHumanNotes() {
   syncGameNoteInput();
   paintGameNoteBox();
   refreshNoteEditor(CURRENT_PLY);
+  renderNoteCoverage();
 }
 
 async function saveNoteRequest(note) {
@@ -2491,6 +2715,7 @@ function paintGameNoteBox() {
   const key = noteKey("game", "game");
   paintNoteStatus(status, savedGameNote("game"), key, {
     error: GAME_NOTE_ERROR || HUMAN_NOTES_ERROR,
+    draftError: NOTE_DRAFT_ERROR,
   });
 }
 
@@ -2504,17 +2729,19 @@ async function saveGameNote() {
   const button = $("game-note-save");
   if (button) button.disabled = true;
   paintGameNoteBox();
+  const submittedText = input.value.trim();
   try {
     await saveNoteRequest({
       kind: "game",
       id: "game",
-      text: input.value.trim(),
+      text: submittedText,
       written_after_analysis: true,
     });
-    NOTE_DRAFTS.delete(key);
+    clearNoteDraftIfSaved(key, submittedText);
     syncGameNoteInput();
     NOTE_SAVING.delete(key);
     paintGameNoteBox();
+    renderNoteCoverage();
   } catch (error) {
     GAME_NOTE_ERROR = `Uložení selhalo: ${error?.message || error}`;
     NOTE_SAVING.delete(key);
@@ -2556,11 +2783,14 @@ function buildMoveNoteEditor(ply) {
   status.setAttribute("aria-live", "polite");
   actions.append(button, status);
   wrap.append(label, input, actions);
-  paintNoteStatus(status, saved, key, { error: MOVE_NOTE_ERRORS.get(key) || "" });
+  paintNoteStatus(status, saved, key, {
+    error: MOVE_NOTE_ERRORS.get(key) || "",
+    draftError: NOTE_DRAFT_ERROR,
+  });
   input.addEventListener("input", () => {
-    NOTE_DRAFTS.set(key, input.value);
+    setNoteDraft(key, input.value);
     MOVE_NOTE_ERRORS.delete(key);
-    paintNoteStatus(status, savedMoveNote(ply), key);
+    paintNoteStatus(status, savedMoveNote(ply), key, { draftError: NOTE_DRAFT_ERROR });
   });
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
@@ -2579,19 +2809,23 @@ async function saveMoveNote(ply, input, status, button) {
   MOVE_NOTE_ERRORS.delete(key);
   if (button) button.disabled = true;
   paintNoteStatus(status, savedMoveNote(ply), key);
+  const submittedText = input ? input.value.trim() : "";
   try {
     await saveNoteRequest({
       kind: "move",
       ply: Number(ply.ply),
       san: ply.san || "",
       uci: String(ply.uci || "").toLowerCase(),
-      text: input ? input.value.trim() : "",
+      text: submittedText,
       written_after_analysis: true,
     });
-    NOTE_DRAFTS.delete(key);
-    if (input) input.value = savedMoveNote(ply)?.text || "";
+    clearNoteDraftIfSaved(key, submittedText);
+    if (input && input.value.trim() === submittedText) {
+      input.value = savedMoveNote(ply)?.text || "";
+    }
     NOTE_SAVING.delete(key);
     paintNoteStatus(status, savedMoveNote(ply), key);
+    renderNoteCoverage();
   } catch (error) {
     MOVE_NOTE_ERRORS.set(key, `Uložení selhalo: ${error?.message || error}`);
     NOTE_SAVING.delete(key);
@@ -2732,6 +2966,7 @@ function select(ply, opts = {}) {
   root.append(buildMoveNoteEditor(ply));
   initPvPlayer(ply);
   renderMomentPanel();
+  updateNextGapButton();
   // The flag opens on the position after the played move (index -1 = flag
   // view); the piece slides there from fen_before like a line step.
   showPvStep(PV_PLAYER ? (PV_PLAYER.flagFen ? -1 : 0) : -1, { snap: opts.animate === false });
@@ -3699,6 +3934,14 @@ document.addEventListener("keydown", (event) => {
     updatePvUi();
     return;
   }
+  if (!event.shiftKey && !onControl && (key === "n" || key === "N")) {
+    const queue = noteGapQueue();
+    if (queue.length) {
+      event.preventDefault();
+      goToNextNoteGap();
+      return;
+    }
+  }
   if (!FLAGGED.length) return;
   if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) return;
   let index = FLAGGED.findIndex(
@@ -3803,7 +4046,7 @@ $("position-run").addEventListener("click", runPositionDeepDive);
 
 // Human-feedback note listeners (game-level box; per-move editors are built in select()).
 $("game-note-text").addEventListener("input", (event) => {
-  NOTE_DRAFTS.set(noteKey("game", "game"), event.target.value);
+  setNoteDraft(noteKey("game", "game"), event.target.value);
   GAME_NOTE_ERROR = "";
   paintGameNoteBox();
 });
@@ -3814,5 +4057,18 @@ $("game-note-text").addEventListener("keydown", (event) => {
   }
 });
 $("game-note-save").addEventListener("click", saveGameNote);
+$("note-next-gap")?.addEventListener("click", goToNextNoteGap);
+$("note-export-json")?.addEventListener("click", exportNotesJson);
+$("note-export-md")?.addEventListener("click", exportNotesMd);
+window.addEventListener("pagehide", () => {
+  if (NOTE_DRAFT_TIMER) {
+    clearTimeout(NOTE_DRAFT_TIMER);
+    NOTE_DRAFT_TIMER = null;
+  }
+  persistNoteDraftsNow();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") persistNoteDraftsNow();
+});
 
 load(false);

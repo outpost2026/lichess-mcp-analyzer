@@ -8,6 +8,21 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [UX-T1A + RETRIEVAL-P0] 2026-12-28: persistentní draft, coverage/gap navigace, export notes; read-only human-feedback retrieval P0 (bridge 0.9.0, extension 0.9.1)
+
+- **Extension 0.9.1 (UX Tier 1A, `extension/notes-tier1.js`, `report.js`, `report.html`, `report-modern.css`):**
+  - persistentní drafty v `chrome.storage.local` (`lcb.noteDraft.v1:<gameId>`, debounce 400 ms, flush na `pagehide`/`visibilitychange`, restore po reloadu, race guard při uložení; draft se nikdy neukládá do `human_notes_v1` na server);
+  - coverage badge `Poznámky: X/Y flagů (%) · herní ✓/–` počítaný stejně jako `human_review` (flagy hráče dle POV; poznámky na neflagových tazích se do flag coverage nepočítají);
+  - sbalitelný seznam chybějících flagů (priority: mistake/blunder → B/T → ostatní), klik = `select(ply)` + focus do editoru, tlačítko „Další neanotovaný“ + klávesa `n` mimo inputy;
+  - export aktuálního `human_notes_v1` do JSON (`jsonDir`) a čitelného Markdown (`mdDir`) přes existující download složky; PGN export odložen (nemá kompletní PGN v report datech);
+  - minimální HTML delta (jeden toolbar + `<details>` blok), dynamické řádky jen přes `createElement`/`textContent`, žádné LLM volání v authoring surface.
+- **P0 read-only retrieval (`services/human_feedback_retrieval.py`, `scripts/human_feedback_retrieval.py`):**
+  - event store z `human_review × reports × pgn_cache` (fakta / tvrzení autora / interpretace odděleně; flagy, non-flag poznámky i top-spend unflagged `time_budget` karty);
+  - BM25 nad autorským textem + deterministickými faktickými tagy, strukturované filtry, RRF, abstention (`no_token_overlap`/`empty_query`/`no_filter_match`), case-card výstup;
+  - read-only `gap_report.json` (56 flagů / 47 komentovaných / 9 mezer na 7 hrách) a leave-one-game-out `eval_report.json` s proxy labely + negativními abstention kontrolami; `events.jsonl`, `games.jsonl`, `dataset_meta.json` v `data/human_retrieval/`;
+  - bez zásahu do deterministické pipeline, narrative kontraktu a bez trénování modelů.
+- **Ověřeno:** nové testy `tests/test_human_feedback_retrieval.py` + `tests/test_notes_tier1.py`; `node --check` na `notes-tier1.js`/`report.js`; plná fast pytest sada.
+
 ## [HUMAN-NOTES] 2026-12-28: S-vrstva (lidský komentář) — capture, human review, PATTERN v1.8 (bridge 0.9.0, extension 0.9.0)
 
 - **S1 capture (`human_notes_v1`):** nová služba `services/human_notes.py` + `schemas/human_notes_v1.json`; bridge `GET/POST /games/{id}/notes` (token, origin, `GAME_ID_RE`, limit 16 kB, atomický zápis `data/human_notes/{gameId}.json`); poznámka ukotvená k `ply + san + uci`, `written_after_analysis`, server-side `engine_snapshot` z aktuálního reportu (class, cp_loss, wp_loss, best, eval before/after, run_id, source_report) — párování přežije reanalýzu. Upsert dle ply/id, prázdný text = smazání, validace a `notes_store_corrupt` bez tichého přepisu.

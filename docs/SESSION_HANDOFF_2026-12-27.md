@@ -7,7 +7,7 @@ audited_head: d4d91a6 + audit-fix + EXT-MOMENT 0.8.3-0.8.6 + HUMAN-NOTES 0.9.0 (
 audited_date: 2026-12-28
 contracts: compact 3.0 | detailed 1.2 | cross-game 1.4 | game_full 1.0
 bridge_version: 0.9.0
-extension_version: 0.9.0
+extension_version: 0.9.1
 narrative: v2 / prompt 3.2 / fact pack 3.4 / validator 3.0 / vector 0.4 / deep blueprint 1.1 / claim audit 0.3
 detector: DBCL-20261117-dev
 tests: 1052 passed / 18 deselected
@@ -28,7 +28,7 @@ verzemi kontraktů**; ostatní aktivní docs na něj odkazují, ne duplikují č
 | Vrstva | Aktuální hodnota | Zdroj v kódu |
 |---|---|---|
 | Balíček / nástroje | `0.1.0` / 18 MCP toolů | `pyproject.toml`, `src/lichess_analyzer_mcp/server.py` |
-| Bridge / extension | **0.9.0 / 0.9.0** | `scripts/bridge.py:71`, `extension/manifest.json` |
+| Bridge / extension | **0.9.0 / 0.9.1** | `scripts/bridge.py:71`, `extension/manifest.json` |
 | S-vrstva (lidský komentář) | `human_notes_v1` (`schemas/human_notes_v1.json`, `data/human_notes/`) → `human_review_v1` (offline `scripts/human_review.py`); PATTERN metodologie **v1.8** | `services/human_notes.py`, `services/human_review.py` |
 | Report kontrakty | compact **3.0** (legacy read 2.6–2.9) / detailed **1.2** / cross-game **1.4** / `game_full` **1.0** | `services/compact_serializer.py:140`, `schemas/` |
 | Detektor | `DBCL-20261117-dev` | `models/analysis.py:6` |

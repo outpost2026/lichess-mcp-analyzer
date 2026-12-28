@@ -133,3 +133,69 @@ button.nv-mv:focus-visible {
   .panel { padding: var(--lcb-sp-3); }
   .nv-sec { padding: var(--lcb-sp-3); }
 }
+
+/* ---- UX Tier 1A: notes coverage, gaps, export ---- */
+.note-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lcb-sp-2);
+  margin: 0 0 var(--lcb-sp-2);
+}
+.note-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.note-toolbar .btn {
+  padding: 4px 9px;
+  font-size: var(--lcb-fs-xs);
+}
+.note-coverage {
+  font-size: var(--lcb-fs-xs);
+  color: var(--lcb-muted);
+  line-height: 1.4;
+}
+.note-gaps {
+  margin: 0 0 var(--lcb-sp-2);
+  padding: 6px 9px;
+  border: 1px solid var(--lcb-line);
+  border-radius: var(--lcb-r-md);
+  background: var(--lcb-surface-2);
+  font-size: var(--lcb-fs-xs);
+}
+.note-gaps summary {
+  cursor: pointer;
+  color: var(--lcb-muted);
+}
+.note-gap-list {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+}
+.note-gap {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 7px;
+  border: 1px solid var(--lcb-line);
+  border-radius: var(--lcb-r-sm, 4px);
+  background: transparent;
+  color: var(--lcb-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.note-gap:hover { background: var(--lcb-line); }
+.note-gap:focus-visible { outline: 2px solid var(--lcb-focus); outline-offset: 1px; }
+.note-gap-move { font-family: var(--lcb-mono); }
+.note-gap-meta { color: var(--lcb-muted); font-size: var(--lcb-fs-xs); }
+.note-gap-more { color: var(--lcb-muted); }
+@media (max-width: 560px) {
+  .note-toolbar { align-items: flex-start; flex-direction: column; }
+}
