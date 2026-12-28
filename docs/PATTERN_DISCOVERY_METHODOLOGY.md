@@ -320,8 +320,9 @@ Proč ne Page-Hinkley: jeho dvě konstanty (`delta` tolerance, `lambda` alarm) n
 
 ### 5.6 S-vrstva: protokol (1.8)
 
-- **Jednotka** = komentovaný tah (`game_id + ply`), join na hru a report; vždy se uvádí pokrytí (`comment_coverage`, `commented_any_share`) a chybějící komentáře (`uncommented_flagged_plies`).
-- **Kotvení:** `human_notes_v1` ukládá `ply + san + uci + text + created/updated + written_after_analysis` a server-side `engine_snapshot` (class, cp_loss, wp_loss, best, eval before/after, run_id, source report). Snapshot chrání párování při reanalýze. (V n=1 WiRmSpup komentář tvrdil „Re7“, odehráno bylo Ree8 — proto se identita tahu ověřuje deterministicky.)
+- **Jednotka** = komentovaný tah (`game_id + ply`), join na hru a report; vždy se uvádí pokrytí (`comment_coverage`, `commented_any_share`) a chybějící komentáře (`uncommented_flagged_plies`). Komentář je spárován **ukotvením** (`ply/san/uci`), ne číslem tahu v textu; `tokens_*` měří jen další číslované zmínky v próze (0 je normální).
+- **Kotvení:** `human_notes_v1` ukládá `ply + san + uci + text + created/updated + written_after_analysis` a server-side `engine_snapshot` (class, cp_loss, wp_loss, best, eval before/after, run_id, source report). Snapshot chrání párování při reanalýze. (V n=1 WiRmSpup komentář tvrdil „Re7“, odehráno bylo Ree8 — proto se identita tahu ověřuje deterministicky.) **Blind-first není podmínka:** report vždy zobrazuje engine verdikt; `written_after_analysis` je popisný příznak (v tomto workflow true).
+- **Doporučené pokrytí (ne gate):** každý `blunder`/`mistake` a každý zásah `B`/`T` má aspoň krátkou poznámku; `inaccuracy` volitelně. n=2: bez poznámky zůstaly právě 97 c4 (jediný blunder) a 67 Rxe6 (B+T).
 - **Ověření tvrzení:** `human_review_v1` deterministicky validuje číslované tahy v textu (`python-chess`: legalita, shoda s odehraným tahem / engine best) a identitu poznámky; LLM smí jen kódovat příčiny (`cause_codes` z verzovaného kódovníku), affect markery a claimy s **verbatim citací**; validátor odmítne necytovaný claim, neznámý kód, chybějící tah i slovo „pattern“.
 - **Žádný lift:** S-vrstva nemá `good_moves_control` → `lift = null` (`no_human_control`); frekvence kódů jsou popsány jen na `commented_moves` (Wilson CI) a nikdy se neprezentují jako rate hráče bez uvedení výběru a primingu (`written_after_analysis`).
 - **Agregace:** S3 report až od ≥10 komentovaných her; uvádí `n_games`, `n_moves`, výběrové srovnání komentované vs nekomentované flagy; kandidát z S-vrstvy jde do kroku 4–8 bez výjimky.
@@ -484,7 +485,7 @@ Interpretace, kterou report **nesmí** přeskočit:
 
 ### 11.8 S-vrstva: self-report bez kontroly (1.8, dopad: střední)
 
-Lidský komentář je zaujatý výběr (n=1: 6/9 flagů, 0 neflagovaných tahů), vzniká po zobrazení analýzy (priming), paměť je nedokonalá (Re7 vs Ree8) a LLM kódování je nedeterministické. **Mitigace:** kotvení na ply + engine snapshot, příznak `written_after_analysis`, verbatim citace + validátor, kódovník s verzí, vždy hlásit pokrytí a chybějící komentáře; S-vrstva nikdy netvrdí pattern ani lift. LLM kódování zůstává jen offline.
+Lidský komentář je zaujatý výběr (n=1: 6/9 flagů, 0 neflagovaných tahů), vzniká po zobrazení analýzy (priming), paměť je nedokonalá (Re7 vs Ree8) a LLM kódování je nedeterministické. **Mitigace:** kotvení na ply + engine snapshot, příznak `written_after_analysis` (blind-first se nepoužívá — engine je vždy viditelný), verbatim citace + validátor, kódovník s verzí, vždy hlásit pokrytí a chybějící komentáře; S-vrstva nikdy netvrdí pattern ani lift. LLM kódování zůstává jen offline.
 
 ---
 

@@ -190,10 +190,11 @@ def main(argv: list[str] | None = None) -> int:
 
     summary = review["engine_summary"]
     print(
-        f"human review: {game_id} | notes={summary['notes_total']} | "
+        f"human review: {game_id} | notes={summary['notes_total']} "
+        f"(anchored ok={summary['notes_identity_ok']}/{summary['notes_total']}) | "
         f"flagged={summary['flagged_total']} commented={len(summary['commented_flags'])} "
-        f"coverage={summary['comment_coverage']} | tokens={summary['tokens_total']} "
-        f"| status={review['status']}"
+        f"coverage={summary['comment_coverage']} | "
+        f"mention_tokens={summary['tokens_total']} | status={review['status']}"
     )
     if review.get("llm_error"):
         print("llm_error:", review["llm_error"])

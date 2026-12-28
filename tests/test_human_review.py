@@ -186,6 +186,9 @@ def test_build_human_review_joins_engine_facts_and_verifies_tokens():
     assert summary["uncommented_flagged_plies"] == []
     assert summary["identity_mismatch_plies"] == [9]
     assert summary["notes_identity_ok"] == 2
+    # Comment text needs no move number: the note is paired by its ply anchor;
+    # tokens_* only count extra numbered move mentions inside the prose.
+    assert "ply/san/uci" in summary["tokens_scope"]
 
     by_ply = {n["ply"]: n for n in review["notes"]}
     n8 = by_ply[8]

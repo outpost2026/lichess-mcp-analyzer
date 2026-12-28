@@ -370,6 +370,10 @@ def build_human_review(
         "written_before_analysis": [
             n["ply"] for n in reviewed_notes if not n["written_after_analysis"]
         ],
+        "tokens_scope": (
+            "tokens_* meri jen dalsi cislovane zminky tahu v textu komentare; "
+            "poznamka sama je sparovana ukotvenim (ply/san/uci) a cislo tahu v textu nepotrebuje."
+        ),
         "coverage_note": (
             "comment_coverage = komentované flagy / všechny flagy; "
             "commented_any_share = komentované tahy / všechny tahy v PGN. "
