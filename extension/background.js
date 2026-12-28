@@ -155,6 +155,13 @@ async function notesGet({ gameId }) {
   return api(`/games/${encodeURIComponent(gameId)}/notes`);
 }
 
+async function clocksGet({ gameId }) {
+  if (!/^[A-Za-z0-9]{8}$/.test(gameId || "")) {
+    throw new Error("Neplatné ID hry.");
+  }
+  return api(`/games/${encodeURIComponent(gameId)}/clocks`);
+}
+
 async function notesSave({ gameId, note, color, depth }) {
   if (!/^[A-Za-z0-9]{8}$/.test(gameId || "")) {
     throw new Error("Neplatné ID hry.");
@@ -348,6 +355,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     jobs: () => jobs(),
     games: () => games(),
     timeline: () => timeline(message),
+    clocksGet: () => clocksGet(message),
     notesGet: () => notesGet(message),
     notesSave: () => notesSave(message),
     narrative: () => narrative(message),

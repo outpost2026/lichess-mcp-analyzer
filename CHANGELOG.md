@@ -8,6 +8,13 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [UX-T1B + CODEBOOK v1] 2026-12-28: top time-spend tahy v dashboardu, kódovník AUTO_SCRIPT / ENGINE_UNDERSTANDING / CALCULATION_NARROWING (bridge 0.9.1, extension 0.9.2)
+
+- **Bridge 0.9.1 (`/games/{id}/clocks`, `clock_timeline_for_game`):** read-only measured clock timeline z `data/pgn_cache/<id>.clocks.pgn` (SAN, mover_color, `time_spent_s`, `clock_remaining_s`); žádné dopočítané hodnoty, chybějící clock = `clock_data_unavailable` / vynechaný řádek.
+- **Extension 0.9.2 (dashboard):** `background.js` `clocksGet`; `report.js` načte clocks (`loadGameClocks`) a v panelu „Moje poznámky ke hře“ zobrazí sbalitelný blok **Top časové investice** (top 3 tahy hráče dle `time_spent_s`, label `6...Be6 · 41 s · unflagged · bez poznámky`); klik = `select(ply)` + focus do editoru. Pure helper `buildTimeBudget` v `notes-tier1.js`; `top spend` tahy jsou nyní v dashboardu identifikovatelné a anotovatelné.
+- **Codebook LLM v1 (`services/human_review.py`):** přidán `calculation_narrowing` (oddělený od `affect_emotional`), `auto_script` (AUTO_SCRIPT / P10), `engine_understanding` (autor nechápe engine verdikt/refutaci, např. `mhvhm 18 9...Bd5`); `CODEBOOK_VERSION = "v1"`. Handoff kódovník 0.2 aktualizován (CALCULATION_NARROWING vs AFFECT, AUTO_SCRIPT, ENGINE_UNDERSTANDING).
+- **Ověřeno:** nové testy clock timeline, `/clocks` route, codebook v1, buildTimeBudget; plná fast pytest sada.
+
 ## [UX-T1A + RETRIEVAL-P0] 2026-12-28: persistentní draft, coverage/gap navigace, export notes; read-only human-feedback retrieval P0 (bridge 0.9.0, extension 0.9.1)
 
 - **Extension 0.9.1 (UX Tier 1A, `extension/notes-tier1.js`, `report.js`, `report.html`, `report-modern.css`):**

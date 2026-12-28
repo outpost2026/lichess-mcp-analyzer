@@ -72,7 +72,19 @@ const md = n.buildNotesMarkdown(notes, {
   gameId: "VjBUGkGs",
   game: { opening: "Sicilian", result: "0-1", termination: "time_forfeit" },
 });
+const clocks = { status: "ok", plies: [
+  { ply: 2, san: "e5", mover_color: "black", time_spent_s: 41, clock_remaining_s: 107 },
+  { ply: 7, san: "f4", mover_color: "white", time_spent_s: 3, clock_remaining_s: 179 },
+  { ply: 18, san: "Bd5", mover_color: "black", time_spent_s: 9, clock_remaining_s: 94 },
+  { ply: 35, san: "fxg6", mover_color: "white", time_spent_s: 67, clock_remaining_s: 74 },
+  { ply: 39, san: "Qb3", mover_color: "white", time_spent_s: 30, clock_remaining_s: 32 },
+  { ply: 5, san: "Bb5", mover_color: "white", time_spent_s: null, clock_remaining_s: 180 },
+]};
+const timeWhite = n.buildTimeBudget(plies, clocks, notes, "white", 3);
+const timeBlack = n.buildTimeBudget(plies, clocks, notes, "black", 3);
 console.log(JSON.stringify({
+  timeWhite,
+  timeBlack,
   draftKey: n.draftStorageKey("VjBUGkGs"),
   key: n.noteKey("move", 7),
   drafts,
@@ -127,6 +139,17 @@ console.log(JSON.stringify({
     assert data["nextNull"]["ply"] == 59
     assert data["nextWrap"]["ply"] == 59
 
+    # Top time spends respect POV and ignore missing measurement (null).
+    assert [row["ply"] for row in data["timeWhite"]] == [35, 39, 7]
+    assert data["timeWhite"][0]["label"] == "18. fxg6"
+    assert data["timeWhite"][0]["time_spent_s"] == 67
+    assert data["timeWhite"][0]["is_flag"] is False
+    assert data["timeWhite"][0]["has_note"] is False
+    assert data["timeWhite"][1]["is_flag"] is True
+    assert data["timeWhite"][1]["has_note"] is True
+    assert [row["ply"] for row in data["timeBlack"]] == [2, 18]
+    assert data["timeBlack"][0]["time_spent_s"] == 41
+
     # Black POV: only black flags, none commented -> 1/0 coverage.
     assert data["covBlack"]["flaggedTotal"] == 1
     assert data["covBlack"]["commentedCount"] == 0
@@ -168,6 +191,9 @@ def test_notes_tier1_wiring_and_minimal_html():
         "note-gaps",
         "note-gaps-summary",
         "note-gap-list",
+        "note-time-budget",
+        "note-time-summary",
+        "note-time-list",
     ):
         assert f'id="{node_id}"' in html
     assert '<details id="note-gaps"' in html
@@ -185,11 +211,20 @@ def test_notes_tier1_wiring_and_minimal_html():
         "goToNextNoteGap",
         "exportNotesJson",
         "exportNotesMd",
+        "loadGameClocks",
+        "clocksGet",
         "LcbNotesTier1.buildCoverage",
         "LcbNotesTier1.buildGapQueue",
+        "LcbNotesTier1.buildTimeBudget",
+        "note-time-budget",
+        "note-time-list",
         'key === "n"',
     ):
         assert needle in report
+    background = _read("extension/background.js")
+    assert "async function clocksGet({ gameId })" in background
+    assert "clocksGet: () => clocksGet(message)" in background
+    assert "/clocks" in background
     assert "lcb.noteDraft.v1:" in tier1
     assert "chrome.storage.local.get(key)" in report
     assert "chrome.storage.local.set({ [key]: currentNoteDraftsPayload() })" in report

@@ -86,6 +86,7 @@ let NARRATIVE_TEXT = "";
 let NARRATIVE_STATE = "idle"; // idle | loading | ready | empty
 let PV_PLAYER = null; // active engine-line replay for the selected ply
 let HUMAN_NOTES = null; // human_notes_v1 document from the bridge (S-layer capture)
+let GAME_CLOCKS = null; // game_clocks_v1 from the bridge (measured %clk only)
 let HUMAN_NOTES_ERROR = "";
 let GAME_NOTE_ERROR = "";
 const NOTE_DRAFTS = new Map(); // "m:<ply>" | "g:<id>" -> unsaved textarea text
@@ -2379,6 +2380,18 @@ function refreshMomentPanel() {
 // ---------------------------------------------------------------------------
 
 // UX Tier 1A helpers: local persistent drafts, coverage/gap queue, export.
+async function loadGameClocks() {
+  const id = reportGameId();
+  if (!id) return;
+  try {
+    const response = await chrome.runtime.sendMessage({ type: "clocksGet", gameId: id });
+    if (!response?.ok) throw new Error(response?.error || "bridge neodpověděl");
+    GAME_CLOCKS = response.data || null;
+  } catch (error) {
+    GAME_CLOCKS = null;
+  }
+}
+
 async function loadPersistedNoteDrafts() {
   const id = reportGameId();
   if (!id || NOTE_DRAFTS_LOADED_FOR === id) return;
@@ -2524,6 +2537,47 @@ function renderNoteCoverage() {
       more.className = "note-gap-more";
       more.textContent = `+${gaps.length - shown.length} dalších`;
       list.append(more);
+    }
+  }
+  const timeDetails = $("note-time-budget");
+  const timeSummary = $("note-time-summary");
+  const timeList = $("note-time-list");
+  if (timeDetails && timeSummary && timeList) {
+    const timeRows = LcbNotesTier1.buildTimeBudget(
+      LAST_TIMELINE?.plies || [],
+      GAME_CLOCKS,
+      HUMAN_NOTES,
+      POV || "",
+      3
+    );
+    timeDetails.hidden = timeRows.length === 0;
+    timeSummary.textContent = timeRows.length
+      ? `Top časové investice (${timeRows.length})`
+      : "Top časové investice";
+    timeList.textContent = "";
+    for (const row of timeRows) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "note-gap";
+      button.dataset.ply = String(row.ply);
+      const move = document.createElement("span");
+      move.className = "note-gap-move";
+      move.textContent = row.label;
+      const meta = document.createElement("span");
+      meta.className = "note-gap-meta";
+      const bits = [
+        `${row.time_spent_s} s`,
+        row.is_flag ? CLASS_LABEL[row.class] || row.class : "unflagged",
+        row.has_note ? "poznámka" : "bez poznámky",
+      ];
+      meta.textContent = bits.filter(Boolean).join(" · ");
+      button.title =
+        `${row.label} · ${row.time_spent_s} s` +
+        (row.clock_remaining_s !== null ? ` · zbývá ${row.clock_remaining_s} s` : "");
+      button.setAttribute("aria-label", `${button.title}; otevřít a napsat poznámku`);
+      button.append(move, meta);
+      button.addEventListener("click", () => goToNotePly(row.ply));
+      timeList.append(button);
     }
   }
   updateNextGapButton();
@@ -2685,6 +2739,7 @@ async function loadHumanNotes() {
   syncGameNoteInput();
   paintGameNoteBox();
   refreshNoteEditor(CURRENT_PLY);
+  await loadGameClocks();
   renderNoteCoverage();
 }
 

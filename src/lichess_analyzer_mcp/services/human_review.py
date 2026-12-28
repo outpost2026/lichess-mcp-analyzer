@@ -23,16 +23,19 @@ from typing import Any
 
 SCHEMA = "human_review_v1"
 VERSION = "1.0"
-CODEBOOK_VERSION = "v0"
+CODEBOOK_VERSION = "v1"
 LLM_PROMPT_VERSION = "hr-v1"
 
 CAUSE_CODES: dict[str, str] = {
     "tactical_oversight": "přehlédnutý taktický prostředek soupeře nebo vlastní (šach, braní, vidlička, mat)",
+    "calculation_narrowing": "zúžení kalkulace / attention tunneling: přehlédnuté alternativy, překomplikovaná taktika, pseudoútok, ztráta plánu při výpočtu (bez nutně afektivní složky)",
     "no_plan_default": "chybějící plán / výchozí nebo reaktivní tah v klidné pozici",
     "threat_avoidance": "tah motivovaný obavou z hrozby (i když hrozba nemusí být reálná)",
-    "affect_emotional": "emoce, spěch, nervozita, zbrklost, únava podle slov hráče",
+    "affect_emotional": "emoce, spěch, nervozita, zbrklost, únava podle slov hráče (oddělené od calculation_narrowing)",
     "time_pressure": "časová tíseň výslovně zmíněná hráčem",
     "opening_knowledge_gap": "neznalost nebo nejistota v zahájení podle slov hráče",
+    "auto_script": "automatický/šablonový režim bez kalkulace: šablonovitý vývoj, skript z jiné struktury, automatická výměna (AUTO_SCRIPT / P10)",
+    "engine_understanding": "autor nerozumí engine verdiktu nebo nevidí refutaci (např. „nevím, proč je to tak hrubá chyba“)",
     "other": "jiná příčina, která se nehodí do žádné z výše uvedených kategorií",
 }
 CLAIM_TYPES = ("chess_mechanism", "move_identity", "self_report", "causal_attribution", "other")

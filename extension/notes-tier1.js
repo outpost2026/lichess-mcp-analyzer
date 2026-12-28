@@ -207,6 +207,50 @@
     };
   }
 
+  function buildTimeBudget(plies, clocks, notes, pov, limit) {
+    const clockRows = Array.isArray(clocks)
+      ? clocks
+      : clocks && Array.isArray(clocks.plies)
+        ? clocks.plies
+        : [];
+    const plyByNumber = new Map();
+    for (const ply of Array.isArray(plies) ? plies : []) {
+      if (ply && Number.isFinite(Number(ply.ply))) plyByNumber.set(Number(ply.ply), ply);
+    }
+    const notePlies = new Set(
+      moveNotesOf(notes)
+        .map((note) => Number(note?.ply))
+        .filter((n) => Number.isFinite(n))
+    );
+    const rows = [];
+    for (const row of clockRows) {
+      if (!row || typeof row.time_spent_s !== "number" || !Number.isFinite(row.time_spent_s)) {
+        continue;
+      }
+      if (pov && row.mover_color && row.mover_color !== pov) continue;
+      const ply = Number(row.ply);
+      const plyRow = plyByNumber.get(ply) || {};
+      const san = String(row.san || plyRow.san || "");
+      const cls = plyRow.class || null;
+      const isFlag = Boolean(cls && Object.prototype.hasOwnProperty.call(FLAG_CLASSES, cls));
+      rows.push({
+        ply,
+        san,
+        label: `${Math.ceil(ply / 2)}${ply % 2 === 0 ? "…" : "."} ${san || "?"}`,
+        mover_color: row.mover_color || moverColorOf(plyRow),
+        time_spent_s: row.time_spent_s,
+        clock_remaining_s:
+          typeof row.clock_remaining_s === "number" ? row.clock_remaining_s : null,
+        class: cls,
+        is_flag: isFlag,
+        has_note: notePlies.has(ply),
+      });
+    }
+    rows.sort((a, b) => b.time_spent_s - a.time_spent_s || a.ply - b.ply);
+    const cap = Number.isFinite(Number(limit)) ? Math.max(0, Number(limit)) : 3;
+    return rows.slice(0, cap);
+  }
+
   function nextGapAfter(gaps, currentPly) {
     const rows = Array.isArray(gaps) ? gaps : [];
     if (!rows.length) return null;
@@ -311,6 +355,7 @@
     patternsOf,
     buildGapQueue,
     buildCoverage,
+    buildTimeBudget,
     formatCoverageSummary,
     nextGapAfter,
     exportJsonText,

@@ -676,6 +676,19 @@ def test_dedup_response_contains_card(bridge):
 # --------------------------------------------------------------------------- #
 
 
+def test_clocks_requires_token_and_is_honest_when_unavailable(bridge):
+    status, payload, _ = call(bridge["base"], "/games/abcd1234/clocks")
+    assert status == 401
+    status, payload, _ = call(bridge["base"], f"/games/short/clocks?token={TOKEN}")
+    assert status == 400
+    status, payload, _ = call(bridge["base"], f"/games/abcd1234/clocks?token={TOKEN}")
+    assert status == 200
+    assert payload["schema"] == "game_clocks_v1"
+    assert payload["game_id"] == "abcd1234"
+    assert payload["status"] == "clock_data_unavailable"
+    assert payload["plies"] == []
+
+
 def test_timeline_requires_token(bridge):
     status, payload, _ = call(bridge["base"], "/games/abcd1234/timeline")
     assert status == 401

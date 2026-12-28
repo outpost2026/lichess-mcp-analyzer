@@ -275,6 +275,52 @@ def test_llm_coding_validation_is_fail_closed():
         hr.parse_llm_coding("not json", review)
 
 
+def test_codebook_v1_adds_auto_script_engine_understanding_and_calculation_split():
+    assert hr.CODEBOOK_VERSION == "v1"
+    for code in (
+        "auto_script",
+        "engine_understanding",
+        "calculation_narrowing",
+        "affect_emotional",
+    ):
+        assert code in hr.CAUSE_CODES
+    review = hr.build_human_review(_notes(), _report(), PGN)
+    coding = {
+        "summary": "Kódy jsou přiřazené podle slov hráče.",
+        "notes": [
+            {
+                "ply": 8,
+                "cause_codes": ["auto_script", "affect_emotional"],
+                "affect_markers": ["bál"],
+                "claims": [
+                    {
+                        "quote": "bál jsem se Nxe4",
+                        "claim": "obava z Nxe4",
+                        "claim_type": "self_report",
+                    }
+                ],
+            },
+            {
+                "ply": 10,
+                "cause_codes": ["engine_understanding", "calculation_narrowing"],
+                "affect_markers": [],
+                "claims": [
+                    {
+                        "quote": "nevšiml jsem si",
+                        "claim": "přehlédnutí",
+                        "claim_type": "self_report",
+                    }
+                ],
+            },
+            {"ply": 9, "cause_codes": ["other"], "affect_markers": [], "claims": []},
+        ],
+    }
+    clean = hr.validate_llm_coding(coding, review)
+    by_ply = {item["ply"]: item["cause_codes"] for item in clean["notes"]}
+    assert by_ply[8] == ["auto_script", "affect_emotional"]
+    assert by_ply[10] == ["engine_understanding", "calculation_narrowing"]
+
+
 def test_human_review_cli_deterministic_and_llm_failure(tmp_path, monkeypatch):
     # Keep repo .env keys out of the pytest process; LLM is stubbed below.
     monkeypatch.setattr(hr_script, "_load_env", lambda: None)

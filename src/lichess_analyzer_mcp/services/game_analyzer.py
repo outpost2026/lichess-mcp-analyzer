@@ -5,6 +5,7 @@ import json
 import os
 import re
 import time
+from typing import Any
 
 import chess
 
@@ -192,6 +193,71 @@ def clock_data_for_game(game_id: str) -> dict:
             return parse_clock_data(fh.read())
     except Exception:
         return {"status": "clock_data_unavailable"}
+
+
+def clock_timeline_for_game(game_id: str) -> dict:
+    """Return measured clock fields per ply from the clock-aware PGN cache.
+
+    Read-only helper for the report dashboard (top time-spend moves). Values
+    are measured from ``[%clk]`` only; missing clocks/plies are never guessed.
+    """
+    safe = _sanitize_id(game_id)
+    path = os.path.join(os.path.dirname(CACHE_DIR), "pgn_cache", f"{safe}.clocks.pgn")
+    unavailable: dict[str, Any] = {
+        "schema": "game_clocks_v1",
+        "game_id": safe,
+        "status": "clock_data_unavailable",
+        "time_control": None,
+        "plies": [],
+    }
+    try:
+        if not os.path.isfile(path):
+            return unavailable
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            pgn = fh.read()
+        clock_info = parse_clock_data(pgn)
+        if clock_info.get("status") != "ok":
+            return unavailable
+        import io
+
+        import chess.pgn
+
+        game = chess.pgn.read_game(io.StringIO(pgn))
+        if game is None:
+            return unavailable
+        time_control = str(game.headers.get("TimeControl") or "")
+        clock_plies = clock_info.get("plies") or {}
+        board = game.board()
+        rows: list[dict] = []
+        for index, move in enumerate(game.mainline_moves(), start=1):
+            san = board.san(move)
+            mover_color = "white" if index % 2 == 1 else "black"
+            board.push(move)
+            spent, remaining = clock_fields_for_ply(
+                clock_plies, ply=index, time_control=time_control
+            )
+            if remaining is None:
+                continue
+            rows.append(
+                {
+                    "ply": index,
+                    "san": san,
+                    "mover_color": mover_color,
+                    "time_spent_s": spent,
+                    "clock_remaining_s": remaining,
+                }
+            )
+    except Exception:
+        return unavailable
+    if not rows:
+        return unavailable
+    return {
+        "schema": "game_clocks_v1",
+        "game_id": safe,
+        "status": "ok",
+        "time_control": time_control,
+        "plies": rows,
+    }
 
 
 def _sanitize_id(raw: str) -> str:

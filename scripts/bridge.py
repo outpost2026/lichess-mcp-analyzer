@@ -61,6 +61,9 @@ from scripts.acpl_metrics import (  # noqa: E402  (ROOT must be on sys.path)
     clean_phases as _phases_without_mate_outliers,
 )
 
+from lichess_analyzer_mcp.services.game_analyzer import (  # noqa: E402
+    clock_timeline_for_game,
+)
 from lichess_analyzer_mcp.services.human_notes import (  # noqa: E402
     NotesError,
     apply_note as _apply_human_note,
@@ -76,7 +79,7 @@ COACH = os.path.join(ROOT, "scripts", "coach_single.py")
 COACH_FULL = os.path.join(ROOT, "scripts", "coach.py")
 POSITION_SCRIPT = os.path.join(ROOT, "scripts", "analyze_position.py")
 
-VERSION = "0.9.0"
+VERSION = "0.9.1"
 # Narrative generation always runs as an async /jobs task in the extension.
 # Both depths use the deep coach budget (120 s total, 85 s engine) so a cold
 # long-game analysis can complete and be cached instead of leaving only a few
@@ -2577,6 +2580,17 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 self._json(code, {"error": exc.code, "detail": exc.detail})
                 return
             self._json(200, notes)
+            return
+
+        if path.startswith("/games/") and path.endswith("/clocks"):
+            if not self._token_ok(query):
+                self._json(401, {"error": "unauthorized"})
+                return
+            game_id = path[len("/games/") : -len("/clocks")].strip("/")
+            if not GAME_ID_RE.match(game_id):
+                self._json(400, {"error": "invalid_game_id", "detail": "expected 8 alphanumerics"})
+                return
+            self._json(200, clock_timeline_for_game(game_id))
             return
 
         if path.startswith("/games/") and path.endswith("/timeline"):
