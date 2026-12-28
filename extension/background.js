@@ -146,6 +146,29 @@ async function timeline({ gameId, refresh, depth }) {
   return api(`/games/${gameId}/timeline${query.length ? "?" + query.join("&") : ""}`);
 }
 
+// Human-feedback notes (S-layer capture): the bridge owns storage and attaches
+// the engine snapshot from the report; the service worker only forwards.
+async function notesGet({ gameId }) {
+  if (!/^[A-Za-z0-9]{8}$/.test(gameId || "")) {
+    throw new Error("Neplatné ID hry.");
+  }
+  return api(`/games/${encodeURIComponent(gameId)}/notes`);
+}
+
+async function notesSave({ gameId, note, color, depth }) {
+  if (!/^[A-Za-z0-9]{8}$/.test(gameId || "")) {
+    throw new Error("Neplatné ID hry.");
+  }
+  const query = [];
+  if (color === "white" || color === "black") query.push(`color=${color}`);
+  const chosen = Number(depth);
+  if (DEPTH_CHOICES.includes(chosen)) query.push(`depth=${chosen}`);
+  return api(`/games/${encodeURIComponent(gameId)}/notes${query.length ? "?" + query.join("&") : ""}`, {
+    method: "POST",
+    body: JSON.stringify(note || {}),
+  });
+}
+
 async function openReport({ gameId, pov }) {
   const side = ["white", "black"].includes(pov) ? pov : "";
   const query = new URLSearchParams({ game: gameId || "" });
@@ -325,6 +348,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     jobs: () => jobs(),
     games: () => games(),
     timeline: () => timeline(message),
+    notesGet: () => notesGet(message),
+    notesSave: () => notesSave(message),
     narrative: () => narrative(message),
     deepRecommendation: () => deepRecommendation(message),
     positionDeepDive: () => positionDeepDive(message),

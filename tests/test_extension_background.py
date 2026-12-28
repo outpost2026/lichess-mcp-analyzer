@@ -7,6 +7,7 @@ that only fail when the extension is loaded.
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -101,6 +102,39 @@ def test_all_message_handlers_receive_message_in_background():
     # Direct handlers that take the message object are defined with it in scope.
     for name in ("narrative", "narrativeJob", "positionDeepDive", "analyze", "status", "timeline"):
         assert f"function {name}(message" in BACKGROUND or f"function {name}({{" in BACKGROUND
+
+
+def test_human_notes_capture_wiring():
+    # Service worker forwards notes to the bridge; no token ever reaches the page.
+    assert "async function notesGet({ gameId })" in BACKGROUND
+    assert "async function notesSave({ gameId, note, color, depth })" in BACKGROUND
+    assert "notesGet: () => notesGet(message)" in BACKGROUND
+    assert "notesSave: () => notesSave(message)" in BACKGROUND
+    assert "/notes" in BACKGROUND and 'method: "POST"' in BACKGROUND
+    # Report page: per-move editor + game-level box, both persisted via bridge.
+    assert 'id="my-notes"' in REPORT_HTML and 'id="game-note-text"' in REPORT_HTML
+    assert 'id="game-note-save"' in REPORT_HTML
+    assert "function loadHumanNotes()" in REPORT
+    assert "function saveNoteRequest(note)" in REPORT
+    assert "function buildMoveNoteEditor(ply)" in REPORT
+    assert "function saveMoveNote(" in REPORT
+    assert "function saveGameNote()" in REPORT
+    assert 'label.textContent = "Můj komentář k tahu";' in REPORT
+    assert "root.append(buildMoveNoteEditor(ply));" in REPORT
+    assert "await loadHumanNotes();" in REPORT
+    assert 'type: "notesGet"' in REPORT and 'type: "notesSave"' in REPORT
+    assert "written_after_analysis: true" in REPORT
+    assert "NOTE_DRAFTS" in REPORT and "MOVE_NOTE_ERRORS" in REPORT
+    # Notes are captured only: no LLM or detection call from the notes code.
+    notes_block = REPORT[
+        REPORT.index("function normalizeHumanNotes") : REPORT.index("function select(ply")
+    ]
+    assert "narrative" not in notes_block.lower() and "pattern" not in notes_block.lower()
+    assert "innerHTML" not in notes_block
+    # Machine schema for the capture document ships with the repo.
+    schema = json.loads((ROOT / "schemas" / "human_notes_v1.json").read_text(encoding="utf-8"))
+    assert schema["properties"]["schema"]["const"] == "human_notes_v1"
+    assert "engine_snapshot" in schema["properties"]["move_notes"]["items"]["properties"]
 
 
 def test_report_replays_engine_lines_and_shows_per_move_narration():

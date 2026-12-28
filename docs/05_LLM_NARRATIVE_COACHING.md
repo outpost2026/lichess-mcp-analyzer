@@ -31,7 +31,7 @@ Historický audit z 2026-12-21 (E01–E16, měření tří her, rešerše a star
 
 ## 2. Architektura a tok dat (stav 2026-12-27, D71 + audit-fix)
 
-Bridge **0.8.2**, extension **0.8.6** (verze viz `SESSION_HANDOFF_2026-12-27.md` §0).
+Bridge **0.9.0**, extension **0.9.0** (verze viz `SESSION_HANDOFF_2026-12-27.md` §0).
 
 ```
 html report (extension/report.html + report.js)
@@ -77,6 +77,7 @@ services/coaching_base.safe_llm_call -> services/llm_client.py
 - `scripts/narrative_telemetry.py` (N8): JSON-first agregace submission JSON + evaluation reportů (latence a stage p50/p95/max, tokeny/cena, gate, claim totals, critical counts, verze faktů); read-only, bez zápisu do `analytics.db`.
 - `scripts/render_narrative_review_pack.py` → `samples/narrative_review_gold.md`: commitovaný lidský pack **plných textů** 16 partií × 6 variant (base-v2/glm, gold-v1/glm, gold-v1/luna, gold-v2/luna, gold-v3/luna, gold-v1/haiku) s fact packem, gate a LLM recenzemi. Pro jednu partii: `--fixture gold-02`.
 - Slepá LLM recenze: `scripts` mimo produkční kontrakt; lokální runnery v ignored `data/` (baseline, DeepSeek). Lidská rubrika zůstává pending.
+- **Lidský komentář (S-vrstva, 2026-12-28):** `human_notes_v1` (volné poznámky hráče ukotvené k ply + server-side engine snapshot) → `human_review_v1` (`scripts/human_review.py`, deterministický join + validace tahů, volitelný `--llm` s validátorem citací a kódovníku). Není součástí narrative fact packu, promptu ani kontraktu v2; LLM kódování je jen offline (viz `PATTERN_DISCOVERY_METHODOLOGY.md` §1.1.2, §5.6).
 
 ---
 

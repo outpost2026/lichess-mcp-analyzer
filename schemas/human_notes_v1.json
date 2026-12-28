@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "human_notes_v1",
+  "title": "human_notes 1.0 - human-feedback capture (S-layer)",
+  "description": "Per-game subjective notes written by the player in the report UI. Notes are anchored to a ply (move_notes) or to the whole game (game_notes) and carry a server-side snapshot of the engine facts at the time of saving. This is self-report input for coaching and for human-seeded candidate generation; it is not a pattern and never enters deterministic detection or the narrative fact pack.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "game_id", "updated", "game_notes", "move_notes"],
+  "properties": {
+    "schema": { "const": "human_notes_v1" },
+    "game_id": { "type": "string", "pattern": "^[A-Za-z0-9]{8}$" },
+    "updated": { "type": "string", "description": "UTC timestamp of the last change; empty string for a never-saved document." },
+    "game_notes": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "text", "created", "updated", "written_after_analysis"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,24}$" },
+          "text": { "type": "string", "minLength": 1, "maxLength": 4000 },
+          "created": { "type": "string" },
+          "updated": { "type": "string" },
+          "written_after_analysis": { "type": "boolean" }
+        }
+      }
+    },
+    "move_notes": {
+      "type": "array",
+      "maxItems": 400,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ply",
+          "san",
+          "uci",
+          "text",
+          "created",
+          "updated",
+          "written_after_analysis",
+          "engine_snapshot"
+        ],
+        "properties": {
+          "ply": { "type": "integer", "minimum": 1, "maximum": 400 },
+          "san": { "type": "string", "maxLength": 16 },
+          "uci": { "type": "string", "pattern": "^([a-h][1-8][a-h][1-8][qrbn]?)?$" },
+          "text": { "type": "string", "minLength": 1, "maxLength": 4000 },
+          "created": { "type": "string" },
+          "updated": { "type": "string" },
+          "written_after_analysis": { "type": "boolean" },
+          "engine_snapshot": {
+            "oneOf": [
+              { "type": "null" },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "color",
+                  "depth",
+                  "classification",
+                  "cp_loss",
+                  "wp_loss",
+                  "best_move_san",
+                  "eval_before_mover_cp",
+                  "eval_after_mover_cp",
+                  "run_id",
+                  "eval_source",
+                  "source_report"
+                ],
+                "properties": {
+                  "color": { "enum": ["white", "black", null] },
+                  "depth": { "type": ["integer", "null"], "minimum": 0 },
+                  "classification": { "type": ["string", "null"] },
+                  "cp_loss": { "type": ["number", "null"] },
+                  "wp_loss": { "type": ["number", "null"] },
+                  "best_move_san": { "type": ["string", "null"] },
+                  "eval_before_mover_cp": { "type": ["number", "null"] },
+                  "eval_after_mover_cp": { "type": ["number", "null"] },
+                  "run_id": { "type": ["string", "null"] },
+                  "eval_source": { "type": ["string", "null"] },
+                  "source_report": { "type": ["string", "null"] }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

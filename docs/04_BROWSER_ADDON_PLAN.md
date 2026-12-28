@@ -627,6 +627,10 @@ pouze po kliknutí na tlačítko „Uložit .md“ (stejná cesta `mdDir` a jmé
 `analyza_<id>_<barva>_d<hloubka>.md`). Důvod: externí LLM výstup se nemá
 ukládat bez vědomého stažení uživatelem.
 
+### 13.19 bridge/ext v0.9.0 - lidský komentář (S-vrstva, 2026-12-28)
+
+Bridge **0.9.0** + extension **0.9.0**: `GET/POST /games/{id}/notes` (token + origin, limit 16 KB, atomický zápis `data/human_notes/{gameId}.json`, schema `human_notes_v1`, server-side `engine_snapshot`, `written_after_analysis`). `report.js`: pole „Můj komentář k tahu" v detailu + panel „Moje poznámky ke hře" nahoře; ukládá se k `ply/san/uci`, ne k textu; bez LLM. `scripts/human_review.py`: offline `human_review_v1` (deterministický join + validace tahů; volitelný `--llm` s validátorem). Self-report není pattern (`PATTERN_DISCOVERY_METHODOLOGY.md` v1.8 §5.6).
+
 ---
 
 ## 14. Zdroje

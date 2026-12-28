@@ -85,6 +85,12 @@ let MOMENT_NARRATION = null; // { primary: Map<ply, entry>, secondary: Map<ply, 
 let NARRATIVE_TEXT = "";
 let NARRATIVE_STATE = "idle"; // idle | loading | ready | empty
 let PV_PLAYER = null; // active engine-line replay for the selected ply
+let HUMAN_NOTES = null; // human_notes_v1 document from the bridge (S-layer capture)
+let HUMAN_NOTES_ERROR = "";
+let GAME_NOTE_ERROR = "";
+const NOTE_DRAFTS = new Map(); // "m:<ply>" | "g:<id>" -> unsaved textarea text
+const NOTE_SAVING = new Set(); // keys currently in flight
+const MOVE_NOTE_ERRORS = new Map(); // "m:<ply>" -> last save error
 function setupReanalysis() {
   const select = $("reanalysis-depth");
   const button = $("reanalysis-run");
@@ -2361,6 +2367,249 @@ function refreshMomentPanel() {
   renderMomentPanel();
 }
 
+// ---------------------------------------------------------------------------
+// Human feedback notes (S-layer capture): per-move and per-game notes saved
+// through the bridge (`human_notes_v1`). Self-report only: it never feeds
+// deterministic detection or the narrative contract. The bridge attaches the
+// engine snapshot from the report, so the pairing survives reanalysis.
+// ---------------------------------------------------------------------------
+
+function normalizeHumanNotes(doc, fallbackId) {
+  const base = {
+    schema: "human_notes_v1",
+    game_id: fallbackId || "",
+    updated: "",
+    game_notes: [],
+    move_notes: [],
+  };
+  if (!doc || typeof doc !== "object") return base;
+  return {
+    schema: doc.schema || "human_notes_v1",
+    game_id: doc.game_id || base.game_id,
+    updated: typeof doc.updated === "string" ? doc.updated : "",
+    game_notes: Array.isArray(doc.game_notes) ? doc.game_notes : [],
+    move_notes: Array.isArray(doc.move_notes) ? doc.move_notes : [],
+  };
+}
+
+function reportGameId() {
+  return LAST_TIMELINE?.game?.id || gameId || "";
+}
+
+function noteKey(kind, id) {
+  return (kind === "game" ? "g:" : "m:") + String(id);
+}
+
+function moveNoteKey(ply) {
+  return "m:" + String(Number(ply?.ply ?? 0));
+}
+
+function savedMoveNote(ply) {
+  const rows = HUMAN_NOTES?.move_notes || [];
+  return rows.find((item) => Number(item.ply) === Number(ply?.ply)) || null;
+}
+
+function savedGameNote(id = "game") {
+  const rows = HUMAN_NOTES?.game_notes || [];
+  return rows.find((item) => item.id === id) || null;
+}
+
+function formatNoteTime(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleString("cs-CZ", {
+    day: "numeric",
+    month: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function noteStateText(saved, key, opts = {}) {
+  if (opts.error) return { text: opts.error, state: "error" };
+  if (NOTE_SAVING.has(key)) return { text: "Ukládám...", state: "saving" };
+  const draft = NOTE_DRAFTS.has(key) ? NOTE_DRAFTS.get(key) : null;
+  const savedText = saved?.text || "";
+  if (draft !== null && draft.trim() !== savedText.trim()) {
+    return { text: "Neuloženo", state: "dirty" };
+  }
+  if (saved && saved.text) {
+    return { text: `Uloženo ${formatNoteTime(saved.updated)}`, state: "saved" };
+  }
+  return { text: "Zatím bez komentáře", state: "empty" };
+}
+
+function paintNoteStatus(node, saved, key, opts = {}) {
+  if (!node) return;
+  const info = noteStateText(saved, key, opts);
+  node.textContent = info.text;
+  node.dataset.state = info.state;
+}
+
+async function loadHumanNotes() {
+  const id = reportGameId();
+  if (!id) return;
+  HUMAN_NOTES_ERROR = "";
+  try {
+    const response = await chrome.runtime.sendMessage({ type: "notesGet", gameId: id });
+    if (!response?.ok) throw new Error(response?.error || "bridge neodpověděl");
+    HUMAN_NOTES = normalizeHumanNotes(response.data, id);
+  } catch (error) {
+    HUMAN_NOTES = normalizeHumanNotes(null, id);
+    HUMAN_NOTES_ERROR = `Poznámky se nepodařilo načíst: ${error?.message || error}`;
+  }
+  syncGameNoteInput();
+  paintGameNoteBox();
+  refreshNoteEditor(CURRENT_PLY);
+}
+
+async function saveNoteRequest(note) {
+  const id = reportGameId();
+  const response = await chrome.runtime.sendMessage({
+    type: "notesSave",
+    gameId: id,
+    note,
+    color: POV,
+    depth: GAME_DEPTH || undefined,
+  });
+  if (!response?.ok) throw new Error(response?.error || "bridge neodpověděl");
+  HUMAN_NOTES = normalizeHumanNotes(response.data, id);
+  return HUMAN_NOTES;
+}
+
+function syncGameNoteInput() {
+  const input = $("game-note-text");
+  if (!input) return;
+  const key = noteKey("game", "game");
+  input.value = NOTE_DRAFTS.has(key) ? NOTE_DRAFTS.get(key) : savedGameNote("game")?.text || "";
+}
+
+function paintGameNoteBox() {
+  const status = $("game-note-status");
+  if (!status) return;
+  const key = noteKey("game", "game");
+  paintNoteStatus(status, savedGameNote("game"), key, {
+    error: GAME_NOTE_ERROR || HUMAN_NOTES_ERROR,
+  });
+}
+
+async function saveGameNote() {
+  const input = $("game-note-text");
+  if (!input) return;
+  const key = noteKey("game", "game");
+  if (NOTE_SAVING.has(key)) return;
+  NOTE_SAVING.add(key);
+  GAME_NOTE_ERROR = "";
+  const button = $("game-note-save");
+  if (button) button.disabled = true;
+  paintGameNoteBox();
+  try {
+    await saveNoteRequest({
+      kind: "game",
+      id: "game",
+      text: input.value.trim(),
+      written_after_analysis: true,
+    });
+    NOTE_DRAFTS.delete(key);
+    syncGameNoteInput();
+    NOTE_SAVING.delete(key);
+    paintGameNoteBox();
+  } catch (error) {
+    GAME_NOTE_ERROR = `Uložení selhalo: ${error?.message || error}`;
+    NOTE_SAVING.delete(key);
+    paintGameNoteBox();
+  } finally {
+    NOTE_SAVING.delete(key);
+    if (button) button.disabled = false;
+  }
+}
+
+function buildMoveNoteEditor(ply) {
+  const key = moveNoteKey(ply);
+  const saved = savedMoveNote(ply);
+  const wrap = document.createElement("div");
+  wrap.id = "note-editor";
+  wrap.className = "note-editor";
+  const label = document.createElement("label");
+  label.className = "note-label";
+  label.htmlFor = "note-text";
+  label.textContent = "Můj komentář k tahu";
+  const input = document.createElement("textarea");
+  input.id = "note-text";
+  input.className = "note-input";
+  input.rows = 2;
+  input.maxLength = 4000;
+  input.dataset.ply = String(Number(ply.ply));
+  input.placeholder = "Proč jsem to zahrál? Co jsem přehlédl? (1-2 věty stačí)";
+  input.value = NOTE_DRAFTS.has(key) ? NOTE_DRAFTS.get(key) : saved?.text || "";
+  const actions = document.createElement("div");
+  actions.className = "note-actions";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "btn note-save";
+  button.textContent = "Uložit komentář";
+  button.title = "Uložit komentář (Ctrl+Enter)";
+  const status = document.createElement("span");
+  status.id = "note-status";
+  status.className = "note-status";
+  status.setAttribute("aria-live", "polite");
+  actions.append(button, status);
+  wrap.append(label, input, actions);
+  paintNoteStatus(status, saved, key, { error: MOVE_NOTE_ERRORS.get(key) || "" });
+  input.addEventListener("input", () => {
+    NOTE_DRAFTS.set(key, input.value);
+    MOVE_NOTE_ERRORS.delete(key);
+    paintNoteStatus(status, savedMoveNote(ply), key);
+  });
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      saveMoveNote(ply, input, status, button);
+    }
+  });
+  button.addEventListener("click", () => saveMoveNote(ply, input, status, button));
+  return wrap;
+}
+
+async function saveMoveNote(ply, input, status, button) {
+  const key = moveNoteKey(ply);
+  if (NOTE_SAVING.has(key)) return;
+  NOTE_SAVING.add(key);
+  MOVE_NOTE_ERRORS.delete(key);
+  if (button) button.disabled = true;
+  paintNoteStatus(status, savedMoveNote(ply), key);
+  try {
+    await saveNoteRequest({
+      kind: "move",
+      ply: Number(ply.ply),
+      san: ply.san || "",
+      uci: String(ply.uci || "").toLowerCase(),
+      text: input ? input.value.trim() : "",
+      written_after_analysis: true,
+    });
+    NOTE_DRAFTS.delete(key);
+    if (input) input.value = savedMoveNote(ply)?.text || "";
+    NOTE_SAVING.delete(key);
+    paintNoteStatus(status, savedMoveNote(ply), key);
+  } catch (error) {
+    MOVE_NOTE_ERRORS.set(key, `Uložení selhalo: ${error?.message || error}`);
+    NOTE_SAVING.delete(key);
+    paintNoteStatus(status, savedMoveNote(ply), key, { error: MOVE_NOTE_ERRORS.get(key) });
+  } finally {
+    NOTE_SAVING.delete(key);
+    if (button) button.disabled = false;
+  }
+}
+
+// Replace the editor in place (used when notes finish loading after select).
+function refreshNoteEditor(ply) {
+  const old = $("note-editor");
+  if (!old || !ply || String(Number(ply.ply)) !== old.querySelector("textarea")?.dataset.ply) return;
+  if (document.activeElement === old.querySelector("textarea")) return;
+  old.replaceWith(buildMoveNoteEditor(ply));
+}
+
 function select(ply, opts = {}) {
   if (!ply) return;
   stopPvPlayback();
@@ -2480,6 +2729,7 @@ function select(ply, opts = {}) {
     nav.append(prev, next, counter);
     root.append(nav);
   }
+  root.append(buildMoveNoteEditor(ply));
   initPvPlayer(ply);
   renderMomentPanel();
   // The flag opens on the position after the played move (index -1 = flag
@@ -2696,6 +2946,7 @@ async function render(data) {
   renderGameStat(data);
   drawChart(data);
   renderErrors(data);
+  await loadHumanNotes();
   const initial =
     FLAGGED[0] ||
     (data.plies || []).find((ply) => typeof ply.fen_before === "string");
@@ -3549,5 +3800,19 @@ if ($("narrative-history")) {
 }
 $("reanalysis-run").addEventListener("click", runReanalysis);
 $("position-run").addEventListener("click", runPositionDeepDive);
+
+// Human-feedback note listeners (game-level box; per-move editors are built in select()).
+$("game-note-text").addEventListener("input", (event) => {
+  NOTE_DRAFTS.set(noteKey("game", "game"), event.target.value);
+  GAME_NOTE_ERROR = "";
+  paintGameNoteBox();
+});
+$("game-note-text").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    saveGameNote();
+  }
+});
+$("game-note-save").addEventListener("click", saveGameNote);
 
 load(false);

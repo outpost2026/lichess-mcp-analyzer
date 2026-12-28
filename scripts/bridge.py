@@ -61,14 +61,22 @@ from scripts.acpl_metrics import (  # noqa: E402  (ROOT must be on sys.path)
     clean_phases as _phases_without_mate_outliers,
 )
 
+from lichess_analyzer_mcp.services.human_notes import (  # noqa: E402
+    NotesError,
+    apply_note as _apply_human_note,
+    empty_notes as _empty_notes,
+    validate_notes as _validate_human_notes,
+)
+
 DATA_DIR = os.path.join(ROOT, "data")
 REPORTS_DIR = os.path.join(DATA_DIR, "reports")
+HUMAN_NOTES_DIR = os.path.join(DATA_DIR, "human_notes")
 TOKEN_PATH = os.path.join(DATA_DIR, "bridge_token")
 COACH = os.path.join(ROOT, "scripts", "coach_single.py")
 COACH_FULL = os.path.join(ROOT, "scripts", "coach.py")
 POSITION_SCRIPT = os.path.join(ROOT, "scripts", "analyze_position.py")
 
-VERSION = "0.8.2"
+VERSION = "0.9.0"
 # Narrative generation always runs as an async /jobs task in the extension.
 # Both depths use the deep coach budget (120 s total, 85 s engine) so a cold
 # long-game analysis can complete and be cached instead of leaving only a few
@@ -91,6 +99,9 @@ JOB_TIMEOUT_S = 900
 TIMELINE_TIMEOUT_S = 240
 TIMELINE_TTL_S = 300
 MAX_BODY_BYTES = 4096
+# A human note may be up to 4000 characters, so the notes route gets its own
+# body ceiling while every other route keeps the strict 4 KB limit.
+NOTES_MAX_BODY_BYTES = 16384
 
 
 class PipelineError(RuntimeError):
@@ -294,6 +305,105 @@ def _latest_compact_report(
         compact = _compact_block(doc, color)
         if compact:
             return compact
+    return None
+
+
+def _snapshot_number(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _latest_flag_snapshot(
+    reports_dir: str,
+    game_id: str,
+    ply: int,
+    color: str = "",
+    depth: int | None = None,
+) -> dict[str, Any] | None:
+    """Engine facts of one flagged ply from the newest matching report.
+
+    The snapshot is attached to a human note at save time so the pairing
+    survives later reanalysis. Only measured report fields are copied; a move
+    that is not flagged in any report yields ``None`` (the note is still saved,
+    with ``engine_snapshot: null``).
+    """
+    if not os.path.isdir(reports_dir):
+        return None
+    prefix = f"single_game_{game_id}_"
+    hits = sorted(
+        (
+            os.path.join(reports_dir, name)
+            for name in os.listdir(reports_dir)
+            if name.startswith(prefix) and name.endswith(".json")
+        ),
+        key=os.path.getmtime,
+        reverse=True,
+    )
+    wanted_color = color if color in NARRATIVE_COLORS else ""
+    for path in hits:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(doc, dict):
+            continue
+        if depth is not None and _doc_depth(doc) != depth:
+            continue
+        detailed, found_color = _detailed_block(doc, wanted_color)
+        if wanted_color and found_color and found_color != wanted_color:
+            continue
+        compact = _compact_block(doc, wanted_color or found_color)
+        flag: dict[str, Any] | None = None
+        if isinstance(detailed, dict):
+            for item in detailed.get("flagged_moves") or []:
+                if not isinstance(item, dict):
+                    continue
+                try:
+                    item_ply = int(item.get("ply"))
+                except (TypeError, ValueError):
+                    continue
+                if item_ply == ply:
+                    flag = item
+                    break
+        cflag: dict[str, Any] | None = None
+        if compact:
+            for item in compact.get("flags") or []:
+                if not isinstance(item, dict):
+                    continue
+                try:
+                    item_ply = int(item.get("ply"))
+                except (TypeError, ValueError):
+                    continue
+                if item_ply == ply:
+                    cflag = item
+                    break
+        if flag is None and cflag is None:
+            continue
+        analysis = detailed.get("analysis") if isinstance(detailed, dict) else None
+        snapshot = {
+            "color": found_color or wanted_color or None,
+            "depth": _doc_depth(doc),
+            "classification": (flag or {}).get("classification")
+            or (cflag or {}).get("class")
+            or None,
+            "cp_loss": _snapshot_number((flag or {}).get("cp_loss", (cflag or {}).get("cp"))),
+            "wp_loss": _snapshot_number((flag or {}).get("wp_loss", (cflag or {}).get("wp_loss"))),
+            "best_move_san": (flag or {}).get("best_move_san") or (cflag or {}).get("best") or None,
+            "eval_before_mover_cp": _snapshot_number((flag or {}).get("eval_before_mover_cp")),
+            "eval_after_mover_cp": _snapshot_number(
+                (flag or {}).get("eval_after_mover_cp", (cflag or {}).get("eval_after_mover_cp"))
+            ),
+            "run_id": (analysis or {}).get("run_id") if isinstance(analysis, dict) else None,
+            "eval_source": (flag or {}).get("eval_source") or None,
+            "source_report": os.path.basename(path),
+        }
+        return {
+            "snapshot": snapshot,
+            "san": str((flag or {}).get("san") or (cflag or {}).get("move") or ""),
+            "uci": str((flag or {}).get("uci") or ""),
+        }
     return None
 
 
@@ -1666,10 +1776,15 @@ class BridgeServer(ThreadingHTTPServer):
         analytics_path: str | None = None,
         llm_config_path: str | None = None,
         position_runner: Callable[..., dict[str, Any]] | None = None,
+        notes_dir: str | None = None,
     ) -> None:
         super().__init__(address, BridgeHandler)
         self.token = token
         self.reports_dir = reports_dir
+        self.human_notes_dir = notes_dir or os.path.join(
+            os.path.dirname(os.path.abspath(reports_dir)), "human_notes"
+        )
+        self._notes_lock = threading.Lock()
         self.position_runner = position_runner or run_position
         self.analytics_path = analytics_path or default_db_path(reports_dir)
         self.llm_config_path = llm_config_path or os.path.join(
@@ -1700,6 +1815,82 @@ class BridgeServer(ThreadingHTTPServer):
 
     def _run_position_job(self, fen: str, depth: int, multipv: int) -> dict[str, Any]:
         return self.position_runner(fen, depth, multipv)
+
+    # -- human-feedback notes (S-layer, capture only) -------------------------
+
+    def _notes_path(self, game_id: str) -> str:
+        return os.path.join(self.human_notes_dir, f"{game_id}.json")
+
+    def _load_notes_locked(self, game_id: str) -> dict[str, Any]:
+        path = self._notes_path(game_id)
+        if not os.path.isfile(path):
+            return _empty_notes(game_id)
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except (OSError, json.JSONDecodeError) as exc:
+            raise NotesError("notes_store_corrupt", "stored notes are unreadable") from exc
+        try:
+            _validate_human_notes(doc)
+        except NotesError as exc:
+            raise NotesError("notes_store_corrupt", exc.detail or exc.code) from exc
+        if not isinstance(doc, dict) or doc.get("game_id") != game_id:
+            raise NotesError("notes_store_corrupt", "stored notes belong to another game")
+        return doc
+
+    def _write_notes_locked(self, game_id: str, doc: dict[str, Any]) -> None:
+        os.makedirs(self.human_notes_dir, exist_ok=True)
+        path = self._notes_path(game_id)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
+            json.dump(doc, fh, ensure_ascii=False, indent=2)
+            fh.write("\n")
+        os.replace(tmp, path)
+
+    def get_notes(self, game_id: str) -> dict[str, Any]:
+        with self._notes_lock:
+            return self._load_notes_locked(game_id)
+
+    def upsert_note(
+        self,
+        game_id: str,
+        payload: Any,
+        *,
+        color: str = "",
+        depth: int | None = None,
+    ) -> dict[str, Any]:
+        """Upsert/delete one anchored note; engine facts come from the report."""
+        with self._notes_lock:
+            doc = self._load_notes_locked(game_id)
+            snapshot: dict[str, Any] | None = None
+            flag_san = ""
+            flag_uci = ""
+            if isinstance(payload, dict) and payload.get("kind") == "move":
+                ply = payload.get("ply")
+                text = payload.get("text")
+                if (
+                    isinstance(ply, int)
+                    and not isinstance(ply, bool)
+                    and 1 <= ply <= 400
+                    and isinstance(text, str)
+                    and text.strip()
+                ):
+                    found = _latest_flag_snapshot(
+                        self.reports_dir, game_id, ply, color=color, depth=depth
+                    )
+                    if found is not None:
+                        snapshot = found["snapshot"]
+                        flag_san = found["san"]
+                        flag_uci = found["uci"]
+            updated = _apply_human_note(
+                doc,
+                payload,
+                engine_snapshot=snapshot,
+                flag_san=flag_san,
+                flag_uci=flag_uci,
+            )
+            self._write_notes_locked(game_id, updated)
+            return updated
 
     def narrative_lock(self, game_id: str, color: str) -> threading.Lock:
         """Per-perspective lock: one game's narrative must not block other games."""
@@ -2064,7 +2255,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _read_body(self) -> tuple[dict[str, Any] | None, bool]:
+    def _read_body(self, max_bytes: int = MAX_BODY_BYTES) -> tuple[dict[str, Any] | None, bool]:
         """Read and drain the request body. Returns (payload, size_ok).
 
         Draining matters: an HTTP/1.1 keep-alive connection with unread body
@@ -2076,7 +2267,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
         except ValueError:
             self.close_connection = True
             return None, False
-        if length < 0 or length > MAX_BODY_BYTES:
+        if length < 0 or length > max_bytes:
             self.close_connection = True
             return None, False
         raw = self.rfile.read(length) if length else b""
@@ -2371,6 +2562,23 @@ class BridgeHandler(BaseHTTPRequestHandler):
             self._json(200, narrative)
             return
 
+        if path.startswith("/games/") and path.endswith("/notes"):
+            if not self._token_ok(query):
+                self._json(401, {"error": "unauthorized"})
+                return
+            game_id = path[len("/games/") : -len("/notes")].strip("/")
+            if not GAME_ID_RE.match(game_id):
+                self._json(400, {"error": "invalid_game_id", "detail": "expected 8 alphanumerics"})
+                return
+            try:
+                notes = self.server.get_notes(game_id)
+            except NotesError as exc:
+                code = 500 if exc.code == "notes_store_corrupt" else 400
+                self._json(code, {"error": exc.code, "detail": exc.detail})
+                return
+            self._json(200, notes)
+            return
+
         if path.startswith("/games/") and path.endswith("/timeline"):
             if not self._token_ok(query):
                 self._json(401, {"error": "unauthorized"})
@@ -2479,10 +2687,50 @@ class BridgeHandler(BaseHTTPRequestHandler):
         self._json(404, {"error": "not_found"})
 
     def do_POST(self) -> None:  # noqa: N802 - http.server API
-        path = urlparse(self.path).path
-        body, size_ok = self._read_body()
+        parsed = urlparse(self.path)
+        path = parsed.path
+        query = parse_qs(parsed.query)
+        is_notes = path.startswith("/games/") and path.endswith("/notes")
+        body_limit = NOTES_MAX_BODY_BYTES if is_notes else MAX_BODY_BYTES
+        body, size_ok = self._read_body(body_limit)
         if not size_ok:
-            self._json(413, {"error": "body_too_large", "max": MAX_BODY_BYTES})
+            self._json(413, {"error": "body_too_large", "max": body_limit})
+            return
+        if is_notes:
+            if not self._origin_allowed():
+                self._json(403, {"error": "origin_forbidden", "detail": self._origin()})
+                return
+            if not self._token_ok(query):
+                self._json(401, {"error": "unauthorized"})
+                return
+            game_id = path[len("/games/") : -len("/notes")].strip("/")
+            if not GAME_ID_RE.match(game_id):
+                self._json(400, {"error": "invalid_game_id", "detail": "expected 8 alphanumerics"})
+                return
+            if body is None:
+                self._json(400, {"error": "invalid_body"})
+                return
+            color = str((query.get("color") or [""])[0]).strip().lower()
+            if color not in ("", "white", "black"):
+                self._json(400, {"error": "invalid_color", "detail": list(NARRATIVE_COLORS)})
+                return
+            depth: int | None = None
+            depth_raw = str((query.get("depth") or [""])[0]).strip()
+            if depth_raw:
+                try:
+                    depth = int(depth_raw)
+                except ValueError:
+                    depth = -1
+                if depth not in DEPTHS:
+                    self._json(400, {"error": "invalid_depth", "allowed": list(DEPTHS)})
+                    return
+            try:
+                notes = self.server.upsert_note(game_id, body, color=color, depth=depth)
+            except NotesError as exc:
+                code = 500 if exc.code == "notes_store_corrupt" else 400
+                self._json(code, {"error": exc.code, "detail": exc.detail})
+                return
+            self._json(200, notes)
             return
         if path == "/llm/config":
             if not self._origin_allowed():
@@ -2786,6 +3034,7 @@ def main(argv: list[str] | None = None) -> int:
         token=token,
         reports_dir=REPORTS_DIR,
         verbose=args.verbose,
+        notes_dir=HUMAN_NOTES_DIR,
     )
     host, port = server.server_address[:2]
     print(f"bridge listening on http://{host}:{port}")

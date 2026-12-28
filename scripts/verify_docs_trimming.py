@@ -1,6 +1,6 @@
 """Verify docs trimming (81 -> 9 active files 2026-11-18; active set stabilized at 12
 with dated CURRENT STATE handoff rotation via _ARCHIVE, latest 2026-12-27).
-Budget 322 kB. P127/GT-143 and P128/GT-144: gate checks current-state pointer,
+Budget 335 kB (raised 2026-12-28 for PATTERN v1.8 S-layer). P127/GT-143 and P128/GT-144: gate checks current-state pointer,
 SUPERSEDED banners and the authoritative version snapshot against runtime code.
 
 Mirror of B2B-Knowledge-Base/TEMP_TRIMMING/gt_v2_parts/assemble_verify.py:
@@ -232,7 +232,7 @@ def stat(d):
 dn, db = stat(DOCS)
 an, ab = stat(ARCHIVE)
 print("     docs: %d files / %d B | _ARCHIVE: %d files / %d B" % (dn, db, an, ab))
-chk("docs byte budget < 322 KB", db < 322_000, "= %d B" % db)
+chk("docs byte budget < 335 KB", db < 335_000, "= %d B" % db)
 
 # 10. gates presence (actual gate commands are run separately)
 chk(

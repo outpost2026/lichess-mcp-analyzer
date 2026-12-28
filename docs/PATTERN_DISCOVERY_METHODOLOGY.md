@@ -1,7 +1,7 @@
 ---
 title: Metodologie pattern discovery a detection
-date: 2026-11-14
-verze: 1.7
+date: 2026-12-28
+verze: 1.8
 status: ZÁVAZNÝ METODOLOGICKÝ ARTEFAKT
 účel: Popsat, jak vznikají a jak se ověřují kandidátní chess patterny; porovnat metodologii s pattern discovery v jiných doménách; vyhodnotit originalitu a efektivitu.
 návaznost: AUDIT_INTEGRATION_2026-11-13.md, COMPACT_JSON_FOR_LLM.md, 01_EVIDENCE_DIGEST.md, SESSION_HANDOFF_2026-12-27.md, 00_DOCS_CONTRACT.md
@@ -12,6 +12,7 @@ změny_1_4: P2 krok B — skutečná dvoučlenná MDL (`services/mdl.py`, §11.1
 změny_1_5: P2 krok C — split-half stabilita a časový drift (§5.5, §11.5); Page-Hinkley zamítnut pro nekalibrovatelnost `delta`/`lambda`, nahrazen dvouvýběrovým z-testem na chronologických polovinách; schema 1.4, `PatternMatch.stability`; roadmap P2 split-half uzavřen.
 změny_1_6: Integrace auditu 2026-11-13 — hranice single-game (event, 1.2/2.7) vs cross-game (pattern, 1.4) v §1.1.1; důkazová úroveň opravena v §2.5; nová slabina §11.7 (jednoperspektivní single-game); paralelní track §12.2 s odkazem na `AUDIT_INTEGRATION_2026-11-13.md`. Cross-game kontrakty se nemění.
 změny_1_7: Tier 3 hotov — `game_full` 1.0 implementován (`services/timeline.py`, `COMPACT_JSON_FOR_LLM.md` Appendix A); §11.7 fix označen jako hotový, `interaction` events zůstávají neimplementované (T3.3 čeká na measurement spec). Cross-game kontrakty se nemění.
+změny_1_8: S-vrstva (lidský komentář) — definice self-reportu (§1.1), univerzum `commented_moves` bez liftu (§2.1–2.2), S-levels S0–S3 (§2.5), human seed v discovery loopu (§3), mimo detection path (§4.4), protokol S-vrstvy (§5.6), n=1 pilot WiRmSpup (§6), slabina self-reportu (§11.8), roadmapa S1–S4 (§12). Admission gate a E-hierarchie beze změny.
 ---
 
 ## 0. TL;DR
@@ -24,6 +25,7 @@ změny_1_7: Tier 3 hotov — `game_full` 1.0 implementován (`services/timeline.
 6. Efektivita: **vysoká explanační, nízká discovery výtěžnost, neprokázaná diskriminační validita**. `compressibility_validator` je od 2026-11-13 **coverage validator** (`coverage_score`, `support`), ne MDL; `confidence` je jen alias `strength` a nikde se nečte jako pravděpodobnost. Skutečná dvoučlenná MDL je od 2026-11-13 implementovaná v měřicí vrstvě (§11.1); kalibrace zůstává P2.
 7. Stabilita je od 2026-11-13 **měřená, ne tvrzená**: split-half s deterministickým hashem a časový drift na chronologických polovinách (§5.5). `unstable` je příznak k prošetření, ne verdikt; když není co testovat, je `null`, nikdy `false`.
 8. Hranice produktu je od 2026-11-13 explicitní: **single-game vrstva vydává eventy jedné perspektivy** (detailed 1.2 / compact 3.0), **cross-game vrstva vydává patterny** (schema 1.4). Celopartiová timeline a dva pohledy jsou nový artefakt `game_full` 1.0, ne rozšíření 1.2/2.7 (§1.1.1, §11.7, §12.2).
+9. **(1.8) Lidský komentář je S-vrstva (self-report), ne pattern.** Je to kandidátní mechanismus a coachingová vrstva; nemá `good_moves_control`, takže jeho `lift` je `null` (`no_human_control`), nikdy sám neprojde D4 gate a nikdy nevstupuje do runtime detekce ani do narrative fact packu (§1.1.2, §5.6).
 
 ---
 
@@ -36,8 +38,11 @@ změny_1_7: Tier 3 hotov — `game_full` 1.0 implementován (`services/timeline.
 | **Event** | Jednotlivé rozhodnutí s měřeným dopadem | `B` capture s cp_loss >= 100 | počet tahů | 1 tah |
 | **Pattern** | Opakující se event s kontrastem proti referenci | „hráč grabuje materiál, když je v napětí“ | počet rozhodnutí / her | více her |
 | **Lesson** | Pattern → příčina → trénink → měřený výsledek | „dril: napětí před grabem“ | počet tréninkových cyklů | týdny |
+| **Self-report (S)** | Subjektivní výpověď hráče ukotvená k tahu/hře | „bál jsem se Re1, proto Be7“ | `commented_moves` | 1 hra (kontext) |
 
 Současný systém je na úrovni **event + pattern**; lesson vrstva (tréninkový loop) zatím chybí. To je klíčové pro produktové hodnocení v §10.
+
+**§1.1.2 S-vrstva (1.8):** S není třetí úroveň důkazu ani typ patternu. Je to paralelní stream: (a) generátor kandidátních mechanismů („hráč sám pojmenoval příčinu“) a (b) coachingová vrstva (kauzální slovník hráče, affect markery, plán). Zachycení je deterministické (`human_notes_v1`: ukotvení na `ply`, `san`, `uci`, server-side snapshot engine faktů, příznak `written_after_analysis`); sémantické kódování je offline, verzované kódovníkem a validované citacemi (`human_review_v1`).
 
 #### 1.1.1 Dvě produktové schopnosti a jejich artefakty
 
@@ -55,6 +60,7 @@ Single-game výstup dnes nese **eventy jedné perspektivy** (detailed 1.2 / comp
 - Není to engine label (`blunder`, `mistake`, `inaccuracy`). Label je vstup, ne výstup.
 - Není to jednorázová anomálie (viz `Z` — evidence gap).
 - Není to LLM hypotéza bez měření (§6 v `01_EVIDENCE_DIGEST.md` je explicitně označena jako offline, ne runtime).
+- Není to LLM-kódovaný self-report bez kontroly: „hráč to řekl“ je kandidátní mechanismus, ne měřený pattern (§5.6).
 - Není to nový pattern ID bez taxonomie a FP kalibrace (rozhodnutí D4).
 
 ### 1.3 Proč je to doménově agnostické
@@ -88,6 +94,10 @@ Pravidla, která z toho plynou:
 - **FP strop** se počítá vždy z `good_moves_control`. „Všechny neflagged tahy“ je chybný jmenovatel: míchá `good` a `inaccuracy` a tím uměle snižuje FP.
 - `flagged_factsheets_dedup` je jediné univerzum pro čtení mechanismu; obsahuje jen flagged tahy, takže nemá kontrast a **nesmí** sloužit jako support jmenovatel.
 - Duplikáty hloubek nejsou data navíc. Dedup je `game_id + color + ply` pro tahy a `game_id + color` pro hru; bez něj 63 duplicitních sheetů zkreslí všechny poměry.
+
+**S-univerzum `commented_moves` (1.8):** ukotvené `move_notes` z `human_notes_v1` joinuté na `all_moves_dedup` dle `game_id + color + ply`. Používá se **jen** pro popisné statistiky S-vrstvy a generování kandidátů; nikdy není support/lift jmenovatel. Lidská kontrola dobrých tahů neexistuje → `lift = null`, důvod `no_human_control`. Citace a kódování jsou v `human_review_v1` (offline).
+
+**S-metry (1.8):** `comment_coverage` = komentované flagy / flagy (n=1 WiRmSpup 6/9 = 0,667); `commented_any_share` = komentované tahy / všechny tahy v PGN (6/67 = 0,0896); `verified_claim_share`, `refuted_claim_rate`, `corrected_move_identity_rate`, `self_report_share`, `engine_agreement` (kód příčiny vs engine class/pattern). Vše s Wilson CI; žádný lift.
 
 ### 2.1.1 Identita datasetu
 
@@ -160,6 +170,8 @@ support           = games_with_pattern / total_games
 
 Současný stav: **cross-game korpus je na E1–E3** (E2 kontrast se měří při admission, E3 split-half a drift jsou implementované od 2026-11-13), **single-game výstup zůstává na E1** — jedna hra nemá kontrast ani stabilitu, takže její eventy nesmí být prezentovány jako potvrzený pattern. E1–E3 stačí na coaching report; na produktové tvrzení „toto je váš hlavní problém“ nestačí. E4 (external validity) a E5 (intervence) zůstávají otevřené.
 
+**S-levels (1.8, oddělené od E):** S0 raw poznámka → S1 ukotveno + kód + verbatim citace → S2 engine-verified claims (legalita tahů, identita, shoda se snapshotem) → S3 agregace ≥10 komentovaných her se selection caveat. S3 není E2/E3 a nikdy nenahrazuje D4 gate; S seeduje E2–E5 (hypotéza → kontrast → stabilita → external validity → intervence).
+
 ---
 
 ## 3. Discovery loop
@@ -171,6 +183,7 @@ Discovery je osmi-krokový deterministický proces. Každý krok má vstup, výs
 | 1 | **Inventory** | cache her, engine lines | seznam kritických momentů | dedup `game_id + color + ply` |
 | 2 | **Proxy extrakce** | FEN, SAN, board_facts | free_capture_after, missed_capture, hanging_piece | deterministické predikáty |
 | 3 | **Kandidát** | shluky proxy + digest | hypotéza mechanismu (F1-F8) | musí být falsifikovatelná |
+| 2b/3b | **Human seed (1.8, volitelný)** | `human_notes` + `human_review` | kandidátní mechanismy `source=human_report` | verbatim citace + kódovník; kroky 4–8 bez výjimky |
 | 4 | **Měření kontrastu** | kandidát + `all_moves_dedup` + `good_moves_control` | support, lift, fp_ceiling, N | `lift >= 1.4`, `N >= 30` |
 | 5 | **FP kalibrace** | `good_moves_control` | FP strop | pokud `lift < 1.4` → ZAMÍTNOUT |
 | 6 | **Taxonomie** | mechanismus | zařazení F1-F8/Z | žádný nový mechanismus bez definice |
@@ -234,6 +247,7 @@ Pravidla:
 - Každý flag musí být rekonstruovatelný z `(game_id, color, ply, depth)`.
 - Stejný vstup → stejný výstup; žádná náhodná složka.
 - Cache se deduplikuje přes `game_id + color + ply` (jinak 63 duplicate depth sheets zkreslí všechny poměry).
+- **S-vrstva mimo detection path (1.8):** LLM kódování komentářů je jen offline (review/admission), nikdy runtime; úložiště poznámek není detection input; `unclassified.reason` zůstává měřený tvar tahu a případná hypotéza hráče je jen oddělené pole `human_hypothesis`.
 
 ---
 
@@ -304,6 +318,14 @@ Kontraktní pravidla:
 
 Proč ne Page-Hinkley: jeho dvě konstanty (`delta` tolerance, `lambda` alarm) nelze zvolit bez ladění na datech, což tento projekt zakazuje (§3.1, D4). Dvouvýběrový z-test na chronologických polovinách nepotřebuje žádnou novou konstantu — znovu použije `Z95` — a efekt (`delta`) reportuje, místo aby ho předpokládal. Vícenásobný scan s Bonferroniho korekcí je pozdější rozšíření, ne podmínka.
 
+### 5.6 S-vrstva: protokol (1.8)
+
+- **Jednotka** = komentovaný tah (`game_id + ply`), join na hru a report; vždy se uvádí pokrytí (`comment_coverage`, `commented_any_share`) a chybějící komentáře (`uncommented_flagged_plies`).
+- **Kotvení:** `human_notes_v1` ukládá `ply + san + uci + text + created/updated + written_after_analysis` a server-side `engine_snapshot` (class, cp_loss, wp_loss, best, eval before/after, run_id, source report). Snapshot chrání párování při reanalýze. (V n=1 WiRmSpup komentář tvrdil „Re7“, odehráno bylo Ree8 — proto se identita tahu ověřuje deterministicky.)
+- **Ověření tvrzení:** `human_review_v1` deterministicky validuje číslované tahy v textu (`python-chess`: legalita, shoda s odehraným tahem / engine best) a identitu poznámky; LLM smí jen kódovat příčiny (`cause_codes` z verzovaného kódovníku), affect markery a claimy s **verbatim citací**; validátor odmítne necytovaný claim, neznámý kód, chybějící tah i slovo „pattern“.
+- **Žádný lift:** S-vrstva nemá `good_moves_control` → `lift = null` (`no_human_control`); frekvence kódů jsou popsány jen na `commented_moves` (Wilson CI) a nikdy se neprezentují jako rate hráče bez uvedení výběru a primingu (`written_after_analysis`).
+- **Agregace:** S3 report až od ≥10 komentovaných her; uvádí `n_games`, `n_moves`, výběrové srovnání komentované vs nekomentované flagy; kandidát z S-vrstvy jde do kroku 4–8 bez výjimky.
+
 ---
 
 ## 6. Současný stav měření
@@ -324,6 +346,8 @@ Dataset: 259 dedup her / 2137 flagged tahů (`all_moves_dedup` flagged subset). 
 
 **Co NENÍ cíl:** zvýšit matched na 50 % uvolněním gate. Cíl je zvýšit **kalibrovaný lift na held-out hrách**, i kdyby matched zůstal 20 %.
 
+**S-vrstva (1.8):** n=1 pilot WiRmSpup (2026-12-28, `human_notes_v1` → `human_review_v1`): 6 komentovaných z 9 flagů (0,667), oba bludery; deterministicky 13 tvrzení potvrzeno, 1 vyvráceno enginem (strach z 5.Re1: 5...d5! +122 cp pro černého), 1 oprava identity tahu (Re7 vs Ree8), 6 self-report; `U unseen_threat_quiet_blunder` (conf 1,0, freq 2) = přesně plies 44 a 66, které hráč popisuje jako nepozornost; `B+T` = ply 48 bez komentáře. Frekvence kódů z n=1 jsou neinterpretovatelné.
+
 ---
 
 ## 7-9. Cross-domain srovnání a originalita — přesunuto
@@ -341,7 +365,8 @@ historii před `[DOCS] W3`. Jádro metodologie zůstává v §1-§6 a §11-§12.
 | **Precision** | dobrá u matched | blunder matched 56,4 %; žádný pattern bez `good_moves_control` |
 | **Generalizace** | neprokázaná | žádný held-out test, žádná stylometrie |
 | **Stabilita** | částečně prokázaná | split-half bez rozdílu (max `abs(z) = 1,58`, N=2), cosine 0,9962; drift: 4 příznaky z 24 testů, Bonferroni přežívá jen `B` (§11.5) |
-| **Actionability** | střední | pattern → mitigation text, chybí tréninkový loop |
+| **Actionability** | střední | pattern → mitigation text, chybí tréninkový loop; S-vrstva: kauzální slovník hráče + okamžitá zpětná vazba (1.8) |
+| **S-vrstva (1.8)** | explanace vysoká, actionability střední–vysoká, discovery výtěžnost neznámá (n=1) | self-report bez `good_moves_control` → jen kandidáti + coaching; riziko selection/priming |
 | **Škálovatelnost** | dobrá | determinismus, cache, 2s runtime |
 
 ### 10.1 Kde systém funguje
@@ -457,6 +482,10 @@ Interpretace, kterou report **nesmí** přeskočit:
 
 **Co se nesmí stát:** oba pohledy nesmí vstoupit do jednoho `detect_all` cohortu — `n_units` by se zdvojnásobil a stejná hra by se počítala dvakrát (D8).
 
+### 11.8 S-vrstva: self-report bez kontroly (1.8, dopad: střední)
+
+Lidský komentář je zaujatý výběr (n=1: 6/9 flagů, 0 neflagovaných tahů), vzniká po zobrazení analýzy (priming), paměť je nedokonalá (Re7 vs Ree8) a LLM kódování je nedeterministické. **Mitigace:** kotvení na ply + engine snapshot, příznak `written_after_analysis`, verbatim citace + validátor, kódovník s verzí, vždy hlásit pokrytí a chybějící komentáře; S-vrstva nikdy netvrdí pattern ani lift. LLM kódování zůstává jen offline.
+
 ---
 
 ## 12. Roadmap s acceptance criteria
@@ -474,6 +503,10 @@ Interpretace, kterou report **nesmí** přeskočit:
 | **P6** | External validity (stylometrie) | few-shot identifikace hráče nad baseline |
 | **P7** | Pattern vector store + drift dashboard | `v_p` per hráč, stabilní schema, competitive scan |
 | **P8** ✅ | `game_full` 1.0 — timeline + dvě perspektivy | hotovo 2026-11-14: merge dvou `GameAnalysis` bez nového engine volání; každý ply jednou; White POV eval; `status="partial"` pro chybějící data; `interaction` zůstává mimo 1.0 (T3.3, D4 gate); viz `COMPACT_JSON_FOR_LLM.md` Appendix A |
+| **S1** ✅ | Capture & persistence (`human_notes_v1`) | hotovo 2026-12-28 (bridge/ext 0.9.0): `GET/POST /games/{id}/notes`, `data/human_notes/{gameId}.json`, per-move + game editor v reportu, server-side engine snapshot, `written_after_analysis`; 0 LLM volání |
+| **S2** ✅ | Human review (`human_review_v1`, offline) | hotovo 2026-12-28: `scripts/human_review.py` deterministický join + validace tahů (`python-chess`) + optional `--llm` kódování s validátorem (citace, kódovník, žádné pattern); n=1 WiRmSpup reprodukován |
+| **S3** | Coaching konzumace (S3 → P5 lesson loop) | UI ukáže „tvůj komentář vs engine“; po ≥10 hrách měřit pokles kódované příčiny; neměnit narrative fact pack bez nového kontraktu |
+| **S4** | Human-seeded discovery | až ≥10–20 komentovaných her: `commented_moves` frekvence s Wilson CI, cross-tab kód × pattern × fáze, kandidáti → standardní D4 gate (N≥30, lift≥1,4, FP strop, deterministický detektor); bez gate jen hypothesis backlog |
 
 ### 12.1 Pořadí je závazné
 

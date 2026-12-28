@@ -435,6 +435,7 @@ výsledek je `status="partial"` s pojmenovanou dírou.
 | `plies[].win_prob_white_*` | White POV: pro Černého `1 − p` ( ne znaménkem) |
 | `plies[].cp_loss` | `>= 0`; `null` právě když `analyzed=false` |
 | `plies[].best_pv` / `played_pv` | aditivní volitelné od 2026-12-27 (ext 0.8.3): naměřená rank-1 linie / linie odehraného tahu z `engine_lines`, max 12 SAN; chybějící linie se vynechá, nedopočítává |
+| `human_notes_v1` / `human_review_v1` | samostatné artefakty S-vrstvy (2026-12-28): `schemas/human_notes_v1.json`, `data/human_notes/`, `data/human_review/`; nejsou poli tohoto kontraktu |
 
 **Invarianty `validate_game_full()`** (1–9): konstanty `schema`/`v`/`pov`, `status ∈ {complete,partial}`;
 plies striktně rostoucí bez duplicit v `1..plies_total`; `mover_color` dle parity;

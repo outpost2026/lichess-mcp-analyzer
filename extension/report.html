@@ -1783,6 +1783,72 @@
           box-shadow: none;
         }
       }
+      /* ---- human feedback notes (S-layer capture; never feeds detection) ---- */
+      .note-panel {
+        margin-top: 12px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+      }
+      .note-panel .panel-head {
+        margin-bottom: 8px;
+        padding-bottom: 6px;
+      }
+      .note-input {
+        width: 100%;
+        box-sizing: border-box;
+        min-height: 52px;
+        padding: 8px 10px;
+        resize: vertical;
+        border: 1px solid #30363c;
+        border-radius: 8px;
+        background: #0f1214;
+        color: #e8e8e8;
+        font: inherit;
+        font-size: 13px;
+        line-height: 1.5;
+      }
+      .note-input::placeholder {
+        color: var(--dim);
+      }
+      .note-input:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 1px;
+      }
+      .note-editor {
+        margin-top: 10px;
+        padding-top: 10px;
+        border-top: 1px solid #242424;
+      }
+      .note-label {
+        display: block;
+        margin-bottom: 4px;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: #e8e8e8;
+      }
+      .note-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-top: 6px;
+      }
+      .note-status {
+        font-size: 11px;
+        line-height: 1.5;
+        color: var(--dim);
+      }
+      .note-status[data-state="saved"] {
+        color: var(--green);
+      }
+      .note-status[data-state="dirty"] {
+        color: var(--amber);
+      }
+      .note-status[data-state="error"] {
+        color: var(--red);
+      }
     </style>
     <link rel="stylesheet" href="report-modern.css" />
   </head>
@@ -1858,6 +1924,25 @@
           <button id="reanalysis-run" class="btn" type="button">Přepočítat hru</button>
           <span id="reanalysis-status" class="axis-note">nový běh enginu; čísla nejsou srovnatelná s původní hloubkou</span>
         </div>
+
+        <section class="panel note-panel" id="my-notes" aria-labelledby="my-notes-title">
+          <div class="panel-head">
+            <h2 id="my-notes-title">Moje poznámky ke hře</h2>
+            <span class="axis-note">vlastními slovy: co a proč se stalo · uloží se k této hře</span>
+          </div>
+          <label class="sr-only" for="game-note-text">Moje poznámky ke hře</label>
+          <textarea
+            id="game-note-text"
+            class="note-input"
+            rows="2"
+            maxlength="4000"
+            placeholder="Co si z této hry odnáším? Plán, pocity, čas... (nepovinné)"
+          ></textarea>
+          <div class="note-actions">
+            <button id="game-note-save" class="btn note-save" type="button">Uložit poznámku</button>
+            <span id="game-note-status" class="note-status" aria-live="polite"></span>
+          </div>
+        </section>
 
         <section class="panel" id="flow">
           <div class="panel-head">

@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""Human review (S-layer): join player notes with engine facts and PGN.
+
+Deterministic by default; optional ``--llm`` adds validated semantic coding
+(claim quotes, cause codes, affect markers). Output is ``human_review_v1`` in
+``data/human_review/`` and is never fed into deterministic detection or the
+narrative fact pack.
+
+Examples
+--------
+    .venv\\Scripts\\python.exe -X utf8 scripts\\human_review.py --game-id WiRmSpup
+    .venv\\Scripts\\python.exe -X utf8 scripts\\human_review.py --game-id WiRmSpup --llm
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from datetime import UTC, datetime
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+from lichess_analyzer_mcp.services.human_notes import GAME_ID_RE  # noqa: E402
+from lichess_analyzer_mcp.services.human_review import (  # noqa: E402
+    apply_llm_coding,
+    build_human_review,
+    build_llm_messages,
+    parse_llm_coding,
+)
+
+DATA_DIR = os.path.join(ROOT, "data")
+REPORTS_DIR = os.path.join(DATA_DIR, "reports")
+NOTES_DIR = os.path.join(DATA_DIR, "human_notes")
+PGN_DIR = os.path.join(DATA_DIR, "pgn_cache")
+OUT_DIR = os.path.join(DATA_DIR, "human_review")
+
+
+def _load_env() -> None:
+    path = os.path.join(ROOT, ".env")
+    if not os.path.isfile(path):
+        return
+    with open(path, encoding="utf-8-sig") as fh:
+        for line in fh:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, _, value = line.partition("=")
+                if key.strip() and key.strip() not in os.environ:
+                    os.environ[key.strip()] = value.strip()
+
+
+def _find_report(game_id: str, color: str = "") -> str | None:
+    if not os.path.isdir(REPORTS_DIR):
+        return None
+    prefix = f"single_game_{game_id}_"
+    hits = sorted(
+        (
+            os.path.join(REPORTS_DIR, name)
+            for name in os.listdir(REPORTS_DIR)
+            if name.startswith(prefix) and name.endswith(".json")
+        ),
+        key=os.path.getmtime,
+        reverse=True,
+    )
+    if not color:
+        return hits[0] if hits else None
+    for path in hits:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except (OSError, json.JSONDecodeError):
+            continue
+        compact = doc.get("compact") if isinstance(doc.get("compact"), dict) else {}
+        found = str(
+            ((compact.get("game") or {}).get("color"))
+            or (doc.get("detailed") or {}).get("color")
+            or ""
+        )
+        if found == color:
+            return path
+    return None
+
+
+def _find_pgn(game_id: str) -> str | None:
+    for name in (f"{game_id}.clocks.pgn", f"{game_id}.pgn"):
+        path = os.path.join(PGN_DIR, name)
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+def _call_llm_messages(system: str, user: str, provider_name: str, model: str, timeout_s: float):
+    from lichess_analyzer_mcp.services import llm_client
+
+    providers = llm_client.PROVIDERS
+    wanted = (provider_name or "").strip().lower()
+    config = next((item for item in providers if str(item.get("name", "")).lower() == wanted), None)
+    if config is None:
+        raise ValueError(f"unknown_provider:{provider_name}")
+    content, log = llm_client._call_llm(  # noqa: SLF001 - script-side provider call
+        system,
+        user,
+        config,
+        timeout_s=timeout_s,
+        model_override=model or None,
+    )
+    return content, log
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Human review of player notes (S-layer, offline).")
+    parser.add_argument("--game-id", default="", help="8-character Lichess game id")
+    parser.add_argument("--notes", default="", help="path to human_notes_v1 JSON")
+    parser.add_argument("--report", default="", help="path to report JSON (default: newest)")
+    parser.add_argument("--pgn", default="", help="path to PGN (default: data/pgn_cache)")
+    parser.add_argument("--out", default="", help="output path (default: data/human_review)")
+    parser.add_argument("--color", default="", choices=["", "white", "black"])
+    parser.add_argument("--llm", action="store_true", help="add validated LLM semantic coding")
+    parser.add_argument("--provider", default="OpenRouter")
+    parser.add_argument("--model", default="")
+    parser.add_argument("--timeout", type=float, default=90.0)
+    args = parser.parse_args(argv)
+
+    game_id = args.game_id.strip()
+    if not game_id and args.notes:
+        game_id = os.path.splitext(os.path.basename(args.notes))[0]
+    if not GAME_ID_RE.fullmatch(game_id):
+        print("error: --game-id must be 8 alphanumerics (or derive from --notes filename)")
+        return 2
+
+    notes_path = args.notes or os.path.join(NOTES_DIR, f"{game_id}.json")
+    if not os.path.isfile(notes_path):
+        print(f"error: notes not found: {notes_path}")
+        return 2
+    report_path = args.report or _find_report(game_id, args.color)
+    if not report_path or not os.path.isfile(report_path):
+        print(f"error: report not found for {game_id} (color={args.color or 'any'})")
+        return 2
+    pgn_path = args.pgn or _find_pgn(game_id) or ""
+
+    with open(notes_path, encoding="utf-8") as fh:
+        notes_doc = json.load(fh)
+    with open(report_path, encoding="utf-8") as fh:
+        report_doc = json.load(fh)
+    pgn_text = ""
+    if pgn_path and os.path.isfile(pgn_path):
+        with open(pgn_path, encoding="utf-8", errors="replace") as fh:
+            pgn_text = fh.read()
+
+    review = build_human_review(
+        notes_doc,
+        report_doc,
+        pgn_text,
+        color=args.color,
+        notes_source=os.path.basename(notes_path),
+        report_source=os.path.basename(report_path),
+        pgn_source=os.path.basename(pgn_path) if pgn_path else "",
+        generated=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    )
+    exit_code = 0
+    if args.llm:
+        _load_env()
+        system, user = build_llm_messages(review)
+        try:
+            content, log = _call_llm_messages(system, user, args.provider, args.model, args.timeout)
+            if not content or not content.strip():
+                raise RuntimeError(f"empty_llm_content: {log.get('error') or 'no content'}")
+            coding = parse_llm_coding(content, review)
+            apply_llm_coding(
+                review,
+                coding,
+                provider=str(log.get("provider") or args.provider),
+                model=str(log.get("model") or args.model or ""),
+            )
+        except Exception as exc:  # noqa: BLE001 - keep the deterministic review
+            review["llm_error"] = f"{type(exc).__name__}: {exc}"
+            exit_code = 1
+
+    out_path = args.out or os.path.join(
+        OUT_DIR,
+        f"{game_id}_{review.get('color') or 'game'}_{datetime.now(UTC).strftime('%Y%m%d')}.json",
+    )
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    with open(out_path, "w", encoding="utf-8", newline="\n") as fh:
+        json.dump(review, fh, ensure_ascii=False, indent=2)
+        fh.write("\n")
+
+    summary = review["engine_summary"]
+    print(
+        f"human review: {game_id} | notes={summary['notes_total']} | "
+        f"flagged={summary['flagged_total']} commented={len(summary['commented_flags'])} "
+        f"coverage={summary['comment_coverage']} | tokens={summary['tokens_total']} "
+        f"| status={review['status']}"
+    )
+    if review.get("llm_error"):
+        print("llm_error:", review["llm_error"])
+    print("out:", out_path)
+    return exit_code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
