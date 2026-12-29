@@ -7,7 +7,6 @@ sys.path.insert(0, "src")
 from lichess_analyzer_mcp.models.game import GameSummary, MoveAnalysis, GameAnalysis
 from lichess_analyzer_mcp.models.analysis import WeaknessReport
 from lichess_analyzer_mcp.models.pattern import PatternDef, PatternMatch, PatternLibrary
-from lichess_analyzer_mcp.models.srs_card import SRSCard
 from lichess_analyzer_mcp.models.player_profile import PlayerProfile
 from lichess_analyzer_mcp.services.compressibility_validator import (
     compute_compression,
@@ -97,23 +96,6 @@ class TestModels:
             severity="high",
         )
         assert m.pattern_id == "A"
-
-    def test_srs_card(self):
-        c = SRSCard(
-            card_id="c1",
-            fen="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
-            correct_move_uci="e2e4",
-            correct_move_san="e4",
-            pattern_id="B",
-            game_id="g1",
-            opening="",
-            phase="opening",
-            centipawn_loss=300,
-            created_at="2026-01-01",
-            due="2026-01-01",
-        )
-        assert c.card_id == "c1"
-        assert c.state == "New"
 
     def test_player_profile(self):
         p = PlayerProfile(username="test", platform="lichess")

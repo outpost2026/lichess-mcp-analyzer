@@ -12,7 +12,6 @@ from .analysis import (
     WeaknessReport,
 )
 from .pattern import PatternDef, PatternMatch, PatternLibrary
-from .srs_card import SRSCard, FSRSState
 
 __all__ = [
     "GameSummary",
@@ -31,6 +30,4 @@ __all__ = [
     "PatternDef",
     "PatternMatch",
     "PatternLibrary",
-    "SRSCard",
-    "FSRSState",
 ]

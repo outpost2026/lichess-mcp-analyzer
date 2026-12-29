@@ -2,7 +2,7 @@
 
 # Lichess MCP Analyzer
 
-**An MCP server for analyzing chess games, detecting recurring mistake patterns (the pattern library as a compression model per T. Mikolov), and spaced-repetition training (SM-2-like; FSRS is not implemented yet).**
+**An MCP server for analyzing chess games and detecting recurring mistake patterns (the pattern library as a compression model per T. Mikolov). Spaced repetition (SRS) is not part of the core - interval scheduling is handled externally by Anki or Lichess Study.**
 
 > **New session:** start at `docs/SESSION_HANDOFF_2026-12-27.md` (single current state + version snapshot, commands, open items).
 
@@ -15,7 +15,7 @@ This repository has a **dual purpose**:
 
 1. **Chess analyzer** — a personalized training tool that downloads your games from Lichess, analyzes every move with Stockfish, detects 17 recurring patterns (A-S + U/V) from your game history, diagnoses phase-specific weaknesses, and helps you learn from them with spaced repetition.
 
-2. **MCP building block** — a demonstration project for validating MCP server design principles in practice. Every component (Lichess API, Stockfish engine, pattern detection engine, SRS, B2B-Knowledge-Base persistence) is independently usable and transferable to another domain.
+2. **MCP building block** — a demonstration project for validating MCP server design principles in practice. Every component (Lichess API, Stockfish engine, pattern detection engine, B2B-Knowledge-Base persistence) is independently usable and transferable to another domain.
 
 > "Build tools for yourself first. If they solve a real problem, they solve a general one."
 
@@ -360,7 +360,6 @@ lichess-analyzer-mcp/
 │       │   ├── game.py          <- GameSummary, MoveAnalysis, GameAnalysis
 │       │   ├── analysis.py      <- BlunderFactSheet, PositionAnalysis, WeaknessReport
 │       │   ├── pattern.py       <- PatternDef, PatternMatch, PatternLibrary
-│       │   ├── srs_card.py      <- SRSCard, FSRSState
 │       │   └── player_profile.py <- PlayerProfile, OpeningStats
 │       ├── services/
 │       │   ├── lichess_client.py    <- berserk wrapper (fetch, index, cache)
@@ -373,7 +372,6 @@ lichess-analyzer-mcp/
 │       │   ├── narrative_validator.py <- LLM hallucination guard (5 claims)
 │       │   ├── pattern_detector.py  <- 16 detectors (A-S + U/V; I manual_only)
 │       │   ├── diagnostician.py     <- cross-game weakness report
-│       │   ├── srs_engine.py        <- SM-2 spaced repetition
 │       │   ├── compressibility_validator.py <- compression ratio validation
 │       │   └── pattern_artifact_validator.py <- pattern semantic contract
 │       ├── tools/               <- 18 MCP tools
@@ -423,7 +421,7 @@ lichess-analyzer-mcp/
 | Framework | FastMCP (mcp>=1.0.0) |
 | Lichess API | berserk>=0.14.0 |
 | Chess engine | chess>=1.11.0 (python-chess) + Stockfish 18 BMI2 |
-| Spaced repetition | SM-2-like (FSRS needs a separate implementation and state migration) |
+| Spaced repetition | not in core: handled externally by Anki (FSRS) or Lichess Study |
 | HTTP / LLM API | httpx>=0.28.0 |
 | LLM providers | OpenRouter (default; openai/gpt-6-luna) / OpenCode Go (fallback; OpenCode API mix) / Groq / Gemini / DeepSeek |
 | Documents | python-docx>=1.2.0 |
@@ -454,7 +452,6 @@ This project is not a fork - it is an original architecture - but valuable inspi
 | [python-chess](https://github.com/niklasf/python-chess) | Niklas Fiekas | PGN/FEN parsing, UCI wrapper |
 | [Stockfish](https://github.com/official-stockfish/Stockfish) | The Stockfish team | Local chess engine |
 | [fastmcp](https://github.com/jlowin/fastmcp) | Jeremiah Lowin | FastMCP framework |
-| [py-fsrs](https://github.com/open-spaced-repetition/py-fsrs) | Open Spaced Repetition | FSRS algorithm |
 
 ### Sibling MCP servers in the portfolio
 

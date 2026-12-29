@@ -3,7 +3,7 @@
 import pytest
 
 from lichess_analyzer_mcp.models.game import GameAnalysis, GameSummary
-from lichess_analyzer_mcp.services import diagnostician, srs_engine
+from lichess_analyzer_mcp.services import diagnostician
 
 
 @pytest.mark.asyncio
@@ -23,22 +23,6 @@ async def test_opponent_pool_persist_uses_keyword_args(monkeypatch):
         "opponent_pool", {"game_ids": ["abc12345", "def67890"], "username": "u", "depth": 12}
     )
     assert captured == {"game_ids": "abc12345,def67890", "username": "u", "depth": 12}
-
-
-def test_srs_retention_rate_survives_reload(monkeypatch, tmp_path):
-    """P1: _load() dropped retention_rate, collapsing the running mean."""
-    path = tmp_path / "srs_cards.json"
-    monkeypatch.setattr(srs_engine, "SRS_FILE", str(path))
-    monkeypatch.setattr(srs_engine, "DATA_DIR", str(tmp_path))
-
-    first = srs_engine.SRSEngine()
-    first.state.total_reviews = 4
-    first.state.retention_rate = 0.75
-    first._save()
-
-    second = srs_engine.SRSEngine()
-    assert second.state.retention_rate == 0.75
-    assert second.state.total_reviews == 4
 
 
 def _analysis(opening: str, blunders: int) -> GameAnalysis:

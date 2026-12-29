@@ -8,6 +8,12 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [CP0-SRS-REMOVAL] 2026-12-29: odstranění SM-2 SRS z jádra (git rm), úklid README/pyproject
+
+- **Smazáno (`git rm` po P84 echo-back):** `src/lichess_analyzer_mcp/services/srs_engine.py` a `src/lichess_analyzer_mcp/models/srs_card.py` (SM-2 prototyp, `SRSCard`/`FSRSState`; `srs_engine.py` sám uváděl, že FSRS neimplementuje). `data/srs_cards.json` (gitignored) zůstává nedotčeno; historie `CHANGELOG.md` se nepřepisuje.
+- **Úpravy:** `src/lichess_analyzer_mcp/models/__init__.py` bez importu/`__all__` SRS; `tests/test_review_fixes_2026_11_18.py` (odebrán `test_srs_retention_rate_survives_reload`, 9 -> 8 testů) a `tests/test_services.py` (odebrán `TestModels::test_srs_card`, 17 -> 16); `README.md` + `README_en.md` bez SM-2/FSRS textů a nepravdivého `py-fsrs` řádku (místo toho věta, že intervalové opakování řeší externě Anki (FSRS) nebo Lichess Study); `pyproject.toml` description bez "spaced repetition" (dependencies beze změny, `py-fsrs`/`torch` se nepřidávají).
+- **Ověřeno:** `pytest -q` **1090 passed / 18 deselected** (1108 collected, `collected_after == collected_before - 2`, exit 0); `ruff check src/ tests/` PASS; `mypy src --ignore-missing-imports` PASS (93 souborů); grep `srs_engine|srs_card|SRSCard|FSRSState|SRSEngine|py-fsrs` v `src/`, `scripts/`, `tests/`, `README.md`, `README_en.md`, `pyproject.toml` = **0 shod**; `verify_docs_trimming.py` PASS (11 souborů / 312 321 B, rezerva 22 679 B); `verify_bridge_version.py --base HEAD` PASS bez změny (bridge 0.9.4 / extension 0.9.7); A/B strukturální kontrola PASS. P87 snapshot před: `docs/` 11 / 312 068 B, `_ARCHIVE/` 127 / 1 705 187 B.
+
 ## [DOCS-ROADMAP-REVIEW] 2026-12-29: zapracování nezávislé revize A/B (Haiku 5.5, effort high)
 
 - **Sjednocení čísel (snapshot 2026-12-29):** A, B i `SESSION_HANDOFF_2026-12-27.md` §3 nyní shodně: 27 her / 175 živých `move_notes`, 20 `game_notes` (5 her jen s `game_notes`), 27/27 report + PGN `{gid}.clocks.pgn`, review v1 pokrývá 14 her / 107 poznámek, 13 her / 68 poznámek bez aktuálního review, všech 107 review `llm=None`; A dostala datum snapshotu.

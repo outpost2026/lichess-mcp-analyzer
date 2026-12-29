@@ -2,7 +2,7 @@
 
 # Lichess MCP Analyzer
 
-**MCP server pro analýzu šachových partií, detekci vzorových chyb (pattern library jako kompresní model dle T. Mikolova) a spaced repetition trénink (SM-2-like; FSRS zatím neimplementován).**
+**MCP server pro analýzu šachových partií a detekci vzorových chyb (pattern library jako kompresní model dle T. Mikolova). Intervalové opakování (SRS) není součástí jádra - plánování řeší externě Anki nebo Lichess Study.**
 
 > **Nová session:** začni v `docs/SESSION_HANDOFF_2026-12-27.md` (jediný current state + verzový snapshot, příkazy, otevřené položky). Roadmapy: `docs/ROADMAP_HUMAN_CZ.md` (lidský přehled) a `docs/ROADMAP_AGENT_LIVE.md` (live operační specifikace pro agenty).
 
@@ -17,7 +17,7 @@ Tento repozitář vzniká se **dvojím účelem**:
 
 1. **Šachový analyzátor** — personalizovaný tréninkový nástroj, který stáhne tvoje partie z Lichess, analyzuje každý tah Stockfishem, detekuje 17 vzorových patternů (A–S + U/V) z herní historie, diagnostikuje fázové slabiny a pomáhá se z nich učit pomocí spaced repetition.
 
-2. **MCP stavebnice** — demonstrační projekt, na kterém se ověřují principy tvorby MCP serverů v praxi. Každá komponenta (Lichess API, Stockfish engine, pattern detection engine, SRS, B2B-Knowledge-Base persistence) je samostatně použitelná a přenositelná do jiné domény.
+2. **MCP stavebnice** — demonstrační projekt, na kterém se ověřují principy tvorby MCP serverů v praxi. Každá komponenta (Lichess API, Stockfish engine, pattern detection engine, B2B-Knowledge-Base persistence) je samostatně použitelná a přenositelná do jiné domény.
 
 > "Build tools for yourself first. If they solve a real problem, they solve a general one."
 
@@ -485,7 +485,6 @@ lichess-analyzer-mcp/
 │       │   ├── game.py          ← GameSummary, MoveAnalysis, GameAnalysis
 │       │   ├── analysis.py      ← BlunderFactSheet, PositionAnalysis, WeaknessReport
 │       │   ├── pattern.py       ← PatternDef, PatternMatch, PatternLibrary
-│       │   ├── srs_card.py      ← SRSCard, FSRSState
 │       │   └── player_profile.py ← PlayerProfile, OpeningStats
 │       ├── services/
 │       │   ├── lichess_client.py    ← berserk wrapper (fetch, index, cache)
@@ -498,7 +497,6 @@ lichess-analyzer-mcp/
 │       │   ├── narrative_validator.py ← LLM hallucination guard (5 claims)
 │       │   ├── pattern_detector.py  ← 16 detektorů (A–S + U/V; I manual_only)
 │       │   ├── diagnostician.py     ← cross-game weakness report
-│       │   ├── srs_engine.py        ← SM-2 spaced repetition
 │       │   ├── compressibility_validator.py ← compression ratio validation
 │       │   └── pattern_artifact_validator.py ← pattern semantic contract
 │       ├── tools/               ← 19 MCP toolů
@@ -571,7 +569,7 @@ lichess-analyzer-mcp/
 | Framework | FastMCP (mcp>=1.0.0) |
 | Lichess API | berserk>=0.14.0 |
 | Šachový engine | chess>=1.11.0 (python-chess) + Stockfish 18 BMI2 |
-| Spaced repetition | SM-2-like (FSRS vyžaduje samostatnou implementaci a migraci stavu) |
+| Intervalové opakování | mimo jádro: externě Anki (FSRS) nebo Lichess Study |
 | HTTP / LLM API | httpx>=0.28.0 |
 | LLM providers | OpenRouter (výchozí; openai/gpt-6-luna) / OpenCode Go (záložní; OpenCode API mix) / Groq / Gemini / DeepSeek |
 | Dokuments | python-docx>=1.2.0 |
@@ -604,7 +602,6 @@ Tento projekt není fork — je vlastní architekturou, ale cenná inspirace a i
 | [python-chess](https://github.com/niklasf/python-chess) | Niklas Fiekas | PGN/FEN parsing, UCI wrapper |
 | [Stockfish](https://github.com/official-stockfish/Stockfish) | The Stockfish team | Lokální šachový engine |
 | [fastmcp](https://github.com/jlowin/fastmcp) | Jeremiah Lowin | FastMCP framework |
-| [py-fsrs](https://github.com/open-spaced-repetition/py-fsrs) | Open Spaced Repetition | FSRS algoritmus |
 
 ### Sesterské MCP servery v portfoliu
 
