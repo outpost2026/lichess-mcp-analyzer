@@ -8,6 +8,17 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [DOCS-ROADMAP-REVIEW] 2026-12-29: zapracování nezávislé revize A/B (Haiku 5.5, effort high)
+
+- **Sjednocení čísel (snapshot 2026-12-29):** A, B i `SESSION_HANDOFF_2026-12-27.md` §3 nyní shodně: 27 her / 175 živých `move_notes`, 20 `game_notes` (5 her jen s `game_notes`), 27/27 report + PGN `{gid}.clocks.pgn`, review v1 pokrývá 14 her / 107 poznámek, 13 her / 68 poznámek bez aktuálního review, všech 107 review `llm=None`; A dostala datum snapshotu.
+- **CP5a engine (ověřeno):** `_analysis_lock` v `engine_client.py` je jen `threading.Lock` v jednom procesu a `scripts/bridge.py` spouští reportovou analýzu v podprocesech (`subprocess.run`); practice proto nesmí volat `get_engine(hash_mb,threads)` s jinými parametry ani měnit sdílený engine - založí vlastní samostatný Stockfish proces (pinovaná binárka, pevný malý Hash, `Threads=1`, `quit()` v `finally`), test hlídá beze změny `get_current_hash()`/`get_current_threads()`; `Mate(0)` v POV strany na tahu = `-20000`; report a practice mohou běžet souběžně (CPU/RAM benchmark). Opraveno v B i v A.
+- **Definice:** `dokončená session` = session v `practice_attempts.jsonl` s >=5 pozicemi s `attempt_verdict` (ne jen `attempt_cdm`); `is_control` pozice = baseline pro kalibraci `confidence` a falešnou pozitivitu, vyhodnocuje se až v CP6.
+- **CP0:** zpřesněno baseline 1092 vs po CP0 1090 (`test_review_fixes_2026_11_18.py` 9 testů z toho 1 SRS, `test_services.py` 1 SRS); poznámka recenzenta "6 testů" neplatí, 9 ověřeno `--collect-only`.
+- **CP1:** k přejmenování `blind_spot` -> `pattern_bt_priority` doplněny `PRIORITY_LABELS` L37, `_priority_label` L689-L695 a test `tests/test_human_feedback_retrieval.py` L404; referenční počty `27/175`, `14/107`, `0` a podíl pokrytí CP2 `>=45 z 175 (>=25,7 %)`.
+- **CP3/CP4:** gold se dělí na vývoj (~2/3, max 2 revize promptu) a test (~1/3); kappa s 95% bootstrap CI (cluster po `game_id`); plný běh až po vyhodnocení 14denního okna CP5b (>=5 dokončených sessions) a s předem schváleným stropem USD (parametr `--max-cost-usd`, při dosažení zastavit); Track S v CP4 až po CP3 gate a 14denním okně, Track F lze po CP1; CP6 přidává přenosovou metriku (mistake+blunder na 10 nových partií před/po okně, jen počty, rating nikdy).
+- **Pomocná kontrola A/B:** popsána jako read-only skript v `.session` mimo repo; pravidla zůstávají v B 2.2.
+- **Ověřeno:** `verify_docs_trimming.py` PASS (11 souborů / **312 068 B**, rezerva **22 932 B**; `_ARCHIVE/` 127 souborů / 1 705 187 B); `check_ab.py` PASS (A 7 633 B, B 69 375 B); `verify_bridge_version.py` PASS bez změny (0.9.4 / 0.9.7).
+
 ## [DOCS-ROADMAP-CONSOLIDATION] 2026-12-29: kanonické roadmapy A+B, archivace 3 plánů (docs gate PASS, 11 aktivních docs)
 
 - **Nová kanonická roadmapa:** `docs/ROADMAP_HUMAN_CZ.md` (lidský přehled, 7 237 B) a `docs/ROADMAP_AGENT_LIVE.md` (live operační specifikace pro LLM agenty: protokol, karty CP se statusy, gate prahy, anti-Goodhart, pravidla údržby a trimu).
