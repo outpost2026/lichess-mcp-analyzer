@@ -1,3 +1,4 @@
+> SUPERSEDED: 2026-12-29 - konsolidace roadmap do ROADMAP_HUMAN_CZ.md a ROADMAP_AGENT_LIVE.md v docs/
 # LLM narativní coaching — aktuální kánon
 
 **Datum:** 2026-12-27 · **Status:** AKTIVNÍ kánon pro LLM narativní coaching (verze viz `SESSION_HANDOFF_2026-12-27.md` §0)  

@@ -1,3 +1,4 @@
+> SUPERSEDED: 2026-12-29 - konsolidace roadmap do ROADMAP_HUMAN_CZ.md a ROADMAP_AGENT_LIVE.md v docs/
 # 04 Browser Add-on — plán, ověření a rešerše
 
 **Datum:** 2026-12-04 | **Status:** implementováno (fáze 1–2), D49 registrovaná | **Typ:** specifikace nového rozhraní, nikoli deník

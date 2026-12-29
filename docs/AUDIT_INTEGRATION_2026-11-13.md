@@ -330,8 +330,8 @@ evidence, ne autorita.
 > implementován 2026-11-18 (`CHANGELOG [D23]`), export Lichess PGN byl opraven
 > 2026-11-19 (`CHANGELOG [CLOCK-API]`, `clocks=True`). Původní věta výše je
 > historické znění decide; aktuální stav drží `SESSION_HANDOFF` a `CHANGELOG`.
-> Lichess parita `%clk` zůstává neověřena a je přiřazena k I3 v
-> `docs/03_ASPIRATIONAL_ROADMAP.md`.
+> Lichess parita `%clk` zůstává neověřena a je přiřazena k I3 v archivované
+> aspirační roadmapě (`_ARCHIVE/`).
 
 ## Appendix — jak nálezy znovu ověřit
 
@@ -395,7 +395,7 @@ Souhrn aktuálního stavu a předávací artifact: `docs/SESSION_HANDOFF_2026-12
 
 ## 16. Rozhodnutí D42-D45 (2026-11-20) - kalibrační vlákno
 
-Podklady: `docs/03_ASPIRATIONAL_ROADMAP.md` §1-§2 (Lichess Tutor + Insights UI,
+Podklady: archivovaná aspirační roadmapa (`_ARCHIVE/`) §1-§2 (Lichess Tutor + Insights UI,
 přímá interakce s nástrojem) a komparace s §6, `PATTERN_DISCOVERY` §12,
 `SESSION_HANDOFF` §5, `EVIDENCE_DIGEST` §11. Žádné z rozhodnutí níže nemění
 runtime, schémata, detektor ani admitční gate.
@@ -407,8 +407,8 @@ runtime, schémata, detektor ani admitční gate.
 | **D44** | A2 (rolling self-baseline) **nahrazuje, neobnovuje** ELO ETL. Referencí je vlastní historie her bez identity a bez ratingu; ELO zůstává v DEFER, protože nemá ground truth. | Záměr A2. Nesmí vzniknout rating-derived pole v kompaktu ani v reportu. |
 | **D45** | A3 (SRS labely) a A4 (single-game drill) jsou odděleny od cross-game P5 (lesson compiler + A/B měřený outcome). P5 zůstává ve svém tracku s jednotkou `event`; A4 pracuje s jednotkou `game` a nesmí fabrikovat obtížnost úlohy. | Záměry A3/A4. Zabraňuje dvěma pravdám o "tréninkovém loopu". |
 
-Aktuální plán, pořadí a gates jsou v `docs/03_ASPIRATIONAL_ROADMAP.md`;
-current state v `docs/SESSION_HANDOFF_2026-12-27.md`.
+Aktuální plán, pořadí a gates jsou v `docs/ROADMAP_AGENT_LIVE.md` (roadmapa pro agenty;
+lidský přehled `docs/ROADMAP_HUMAN_CZ.md`); current state v `docs/SESSION_HANDOFF_2026-12-27.md`.
 
 ### 16.1 Rozhodnutí D46 (2026-11-20) - uzavření Q4 experimentu (I7)
 
@@ -451,14 +451,14 @@ kanonicky defer.
 
 ## 16.3 Rozhodnutí D49-D51 (2026-12-04) - browser add-on a UX analýza
 
-Podklad: `04_BROWSER_ADDON_PLAN.md` §5.1/§12/§13.2-13.3, kalibrace 24 souborů /
+Podklad: archivovaný plán prohlížečového rozšíření (`_ARCHIVE/`) §5.1/§12/§13.2-13.3, kalibrace 24 souborů /
 26 bloků v `C:\Users\PC\Downloads\chess\` a GT-072/P57, GT-106/P97, GT-074/P58.
-D49 byl dříve návrh v `04_BROWSER_ADDON_PLAN.md` §12; fáze 0-2 jsou hotové,
+D49 byl dříve návrh v archivovaném plánu prohlížečového rozšíření (§12); fáze 0-2 jsou hotové,
 proto se registruje.
 
 | ID | Rozhodnutí | Dopad |
 |---|---|---|
-| **D49** | Browser add-on je kanonická cesta zachycení **anonymních** her. Bridge je výhradně localhost s tokenem a Origin allowlistem; ID se stageuje při načtení hry. Add-on je rozhraní: nemění `compact 2.9`, `detailed 1.2`, cross-game 1.4 ani `game_full 1.0`, detektor ani prompt. | Registrace dřívějšího návrhu. Fáze 0-2 hotovo (`04_BROWSER_ADDON_PLAN.md` §13); Dockerfile/Python frontend zůstává v DROP. |
+| **D49** | Browser add-on je kanonická cesta zachycení **anonymních** her. Bridge je výhradně localhost s tokenem a Origin allowlistem; ID se stageuje při načtení hry. Add-on je rozhraní: nemění `compact 2.9`, `detailed 1.2`, cross-game 1.4 ani `game_full 1.0`, detektor ani prompt. | Registrace dřívějšího návrhu. Fáze 0-2 hotovo (§13 archivovaného plánu prohlížečového rozšíření v `_ARCHIVE/`); Dockerfile/Python frontend zůstává v DROP. |
 | **D50** | Analytické nástroje extensionu jsou **report-only projekce**. Každá metrika v UI nese `n`, rozlišuje `ts` (čas analýzy) od `game.date` a White POV od POV hráče; `speed` je hrubý koš z `tc`, ne měření time-troublingu. Nesmí se publikovat `precision`, `behavioral_confidence` ani rating/peer/ ELO odvozeniny. | Žádný schema/detector bump; nové pole jen v odvozené `result.card` nebo v `chrome.storage.local`. `A1/A2/A5` zůstávají aspiration track. |
 | **D51** | ACPL napříč hrami je srovnatelný **jen po K0 filtru**: shodný `summary.src`, depth, hash/engine timeouts a `detector_version`. Chybí-li provenance nebo se liší, UI napíše „ne porovnatelné" a neřadí/trenduje. Hry s `acc_warning = contains_mate_level_outlier` se zobrazují zvlášť. | Doplněk D50: GT-072 (d12 vs d14 = 171 cp), GT-106 (0 ACPL po hash degradaci), GT-074 (stale cache bez verze). Prakticky: `card` měl nést `engine_policy`/`depth`/`detector_version`; dokud ne, ACPL karta je orientační. |
 
@@ -468,7 +468,7 @@ proto se registruje.
 ## 16.4 Rozhodnutí D52-D53 (2026-12-05) - SQLite a studijní pattern vektor
 
 Podklad: průzkum `outprep` (šachové monorepo v `_github/outprep`), E-track
-v `03_ASPIRATIONAL_ROADMAP.md` §3.1 a odpovědi autora na decision-gated dotazy
+v archivované aspirační roadmapě (`_ARCHIVE/`) §3.1 a odpovědi autora na decision-gated dotazy
 (bridge-side DB, analytika + pattern výskyty, statický replay desky).
 
 | ID | Rozhodnutí | Dopad |
@@ -481,7 +481,7 @@ Obě rozhodnutí jsou v souladu s D49-D51 a zachovávají deterministickou vrstv
 
 ## 16.5 Rozhodnutí D54 (2026-12-23) — JSON-first archiv narativních experimentů
 
-Podklad: otevřené položky P6/P9/P10 v `docs/05_LLM_NARRATIVE_COACHING.md`,
+Podklad: otevřené položky P6/P9/P10 v archivovaném plánu LLM narativy (`_ARCHIVE/`),
 odložený store bez čtenáře (roadmapa §2, A5), stávající gold submissions /
 evaluation report / review pack a zjištěný rozsah resume identity v
 `scripts/prepare_gold_narratives.py`.
@@ -491,7 +491,7 @@ evaluation report / review pack a zjištěný rozsah resume identity v
 | **D54** | Další narativní bakeoff nejprve použije **oddělené, verzované JSON artefakty** nad existující gold sadou (16 partií). Identita běhu musí zahrnout hash datasetu/fact packu, verzi a hash promptu, hloubku pipeline (`compact`/`deep`), draft/editor provider a model, generovací parametry, validátor a commit runneru. Resume smí převzít výstup **pouze při shodě celé identity**; jeden běh nikdy nepřevezme výsledek jiné konfigurace. | Před maticí modelů opravit run identity/resume v harnessu (P10) a zachovat minimální sanitizovaná metadata po stage/provider attempt (P32). Hotový běh je neměnný artefakt; další konfigurace = nový soubor. Hodnocení člověkem zůstává priorita; LLM judge je doplněk s verzí zaznamenanou. **Bez nového SQLite schématu**, bez bridge endpointu, bez změny runtime kontraktu a bez změny produkčního defaultu (`base-v2 + compact`). Archivní SQLite sidecar lze znovu posoudit až po definici čtenáře/query kontraktu (stejná logika jako A5) a po doložení, že JSON přestává stačit. Produkční `analytics.db` (D52/D53) zůstává oddělená. |
 
 **Změny 2026-12-23:** D54 je plánovací rozhodnutí; neznamená implementaci ani
-změnu produkčního chování. Pořadí práce viz `03_ASPIRATIONAL_ROADMAP.md` §8.1.
+změnu produkčního chování. Pořadí práce viz `docs/ROADMAP_AGENT_LIVE.md` (roadmapa pro agenty).
 
 ## 16.6 Rozhodnutí D55-D59 (2026-12-25) — deep režim, single-user historie, hranice handoffů
 
@@ -513,7 +513,7 @@ marginální přínos.
 **Změny 2026-12-25:** D55-D59 registrují rozhodnutí z analýzy handoffu v2;
 P1/P2 (historie + `recommend_deep` + UI) jsou implementované commitem
 `328bba2`; P3-P5 (deep facts, claims audit/editor bakeoff, evaluace) jsou
-naplánované v `03_ASPIRATIONAL_ROADMAP.md` §9.
+naplánované v archivované aspirační roadmapě (`_ARCHIVE/`); aktuální pořadí a stav drží `docs/ROADMAP_AGENT_LIVE.md`.
 
 ## 16.7 Rozhodnutí D60-D63 (2026-12-25) — audit handoffu v3 (gambit KB, comeback, board_phase, deep PV probe)
 

@@ -1,3 +1,4 @@
+> SUPERSEDED: 2026-12-29 - konsolidace roadmap do ROADMAP_HUMAN_CZ.md a ROADMAP_AGENT_LIVE.md v docs/
 ---
 title: Aspirační roadmapa - kalibrační vlákno 2026-11-20
 status: AKTIVNI (living document, ne jednorazovy plan)

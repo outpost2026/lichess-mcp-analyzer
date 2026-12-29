@@ -1,5 +1,7 @@
 """Verify docs trimming (81 -> 9 active files 2026-11-18; active set stabilized at 12
-with dated CURRENT STATE handoff rotation via _ARCHIVE, latest 2026-12-27).
+with dated CURRENT STATE handoff rotation via _ARCHIVE, latest 2026-12-27; consolidated
+to 11 active files 2026-12-29: roadmap canon ROADMAP_HUMAN_CZ.md + ROADMAP_AGENT_LIVE.md,
+3 historical plans archived to _ARCHIVE/).
 Budget 335 kB (raised 2026-12-28 for PATTERN v1.8 S-layer). P127/GT-143 and P128/GT-144: gate checks current-state pointer,
 SUPERSEDED banners and the authoritative version snapshot against runtime code.
 
@@ -29,9 +31,8 @@ ACTIVE = {
     "COMPACT_JSON_FOR_LLM.md",
     "HALUCINACE_ROOT_CAUSE_ANALYSIS.md",
     "PATTERN_DISCOVERY_METHODOLOGY.md",
-    "03_ASPIRATIONAL_ROADMAP.md",
-    "04_BROWSER_ADDON_PLAN.md",
-    "05_LLM_NARRATIVE_COACHING.md",
+    "ROADMAP_AGENT_LIVE.md",
+    "ROADMAP_HUMAN_CZ.md",
     "SESSION_HANDOFF_2026-12-27.md",
 }
 # Digests and the contract may legitimately cite archived files as historical
@@ -69,8 +70,8 @@ docs_files = sorted(f for f in os.listdir(DOCS) if os.path.isfile(os.path.join(D
 
 # 1. active doc count
 chk(
-    "active docs count == 12",
-    len(docs_files) == 12 and set(docs_files) == ACTIVE,
+    "active docs count == 11",
+    len(docs_files) == 11 and set(docs_files) == ACTIVE,
     "= %d" % len(docs_files),
 )
 

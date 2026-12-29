@@ -4,7 +4,7 @@
 
 **MCP server pro analýzu šachových partií, detekci vzorových chyb (pattern library jako kompresní model dle T. Mikolova) a spaced repetition trénink (SM-2-like; FSRS zatím neimplementován).**
 
-> **Nová session:** začni v `docs/SESSION_HANDOFF_2026-12-27.md` (jediný current state + verzový snapshot, příkazy, otevřené položky). LLM narativní coaching (kánon, fact pack, pipeline, volba modelu): `docs/05_LLM_NARRATIVE_COACHING.md`.
+> **Nová session:** začni v `docs/SESSION_HANDOFF_2026-12-27.md` (jediný current state + verzový snapshot, příkazy, otevřené položky). Roadmapy: `docs/ROADMAP_HUMAN_CZ.md` (lidský přehled) a `docs/ROADMAP_AGENT_LIVE.md` (live operační specifikace pro agenty).
 
 > **Standing goal (dev notes 2026-12-21):** vytvořit custom originální coaching a analytický nástroj pro zlepšení a pochopení šachové hry. Každá iterace zvyšuje SNR (deterministický fakt → narativ → board), ne objem dat.
 

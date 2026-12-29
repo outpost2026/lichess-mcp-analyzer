@@ -4,7 +4,8 @@ Pure, deterministic, no I/O and no LLM. The module never invents an
 observation count: when compact does not publish the denominator, ``n`` is
 ``None`` and the card is reported as insufficient instead of being graded.
 
-Scope (docs/03_ASPIRATIONAL_ROADMAP.md):
+Scope (original aspirational roadmap now archived in _ARCHIVE/; current
+roadmap: docs/ROADMAP_HUMAN_CZ.md and docs/ROADMAP_AGENT_LIVE.md):
 - I1: named metric + n + dimension + publish threshold;
 - I4: deterministic drill-down (ply / SAN / cp) on every publishable card;
 - I5: balanced highlights (half strengths, half issues) with dimension dedup.

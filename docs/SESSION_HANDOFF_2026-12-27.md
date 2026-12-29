@@ -78,11 +78,10 @@ EXT-MOMENT 2026-12-27 (ext 0.8.3–0.8.6): `game_full` aditivně `best_pv`/`play
 |---|---|
 | `docs/00_DOCS_CONTRACT.md` | **Start** — read order, autorita, pravidla P1–P5, P84–P89, P127–P128 |
 | `docs/SESSION_HANDOFF_2026-12-27.md` | **Tento dokument** — current state + verzový snapshot |
-| `docs/05_LLM_NARRATIVE_COACHING.md` | **Kánon LLM narativu** — kontrakt, fact pack, compact/deep pipeline, modely/klíče, cache identita, reanalýza |
+| `docs/ROADMAP_HUMAN_CZ.md` | Lidský přehled roadmapy — co a proč, pořadí kroků, co se nedělá |
+| `docs/ROADMAP_AGENT_LIVE.md` | Živá operační specifikace pro LLM agenty — protokol, CP karty se statusy, gate prahy, trim |
 | `CHANGELOG.md` | Autoritativní historie releasů a rozhodnutí D1–D71 |
 | `README.md` / `README_en.md` | Rychlý přehled (CZ / EN); odkazují na tento handoff |
-| `docs/03_ASPIRATIONAL_ROADMAP.md` | Forward-looking záměry (P3/P8/P11 hotovo) |
-| `docs/04_BROWSER_ADDON_PLAN.md` | Specifikace bridge + MV3 extension + §13 historie |
 | `docs/COMPACT_JSON_FOR_LLM.md` | Runtime kontrakt compact 3.0 + Appendix A (`game_full` 1.0) |
 | `docs/CLI_USAGE.md` | CLI a MCP tool volání |
 | `docs/AUDIT_INTEGRATION_2026-11-13.md` | Závazná rozhodnutí D1–D71 |
@@ -90,7 +89,7 @@ EXT-MOMENT 2026-12-27 (ext 0.8.3–0.8.6): `game_full` aditivně `best_pv`/`play
 | `docs/01_EVIDENCE_DIGEST.md` | Historická evidence, root causes, provenance |
 | `docs/02_COACHING_EXEMPLARS.md` | Reprezentativní výstupy + katalog nálezů |
 | `docs/HALUCINACE_ROOT_CAUSE_ANALYSIS.md` | Historická antifabrikační analýza |
-| `_ARCHIVE/` | Superseded handoffy, `.session/` snapshoty, starý `.ai_state.json`, historický audit; **není aktivní navigace** |
+| `_ARCHIVE/` | Superseded handoffy, archivované plány (aspirační roadmapa, plán prohlížeče, plán LLM narativy), `.session/` snapshoty, starý `.ai_state.json`, historický audit; **není aktivní navigace** |
 
 Klíčový kód: `scripts/bridge.py` (jobs, narrative/llm endpoints, cache identita),
 `services/narrative_pipeline.py`, `services/narrative_vector.py`, `services/narrative_v2.py`,
@@ -107,7 +106,7 @@ editor bakeoff (Luna 16/16 vs Haiku 15/16 → doporučen Luna), audit 2026-12-26
 1. **N6 lidská rubrika** + sync `samples/narrative_review_gold.md` se submissions D69–D71 — čeká na rozhodnutí autora.
 2. **N7 security** — lokální ignored `index_lichess-analyzer-mcp.md` (2026-11-08) obsahuje starý API klíč; rotace/odstranění pouze s explicitním echo-back souhlasem; klíč nečíst, netisknout.
 3. **Browser/extension E2E live na 0.9.0** — po restartu bridge (0.9.0) + reloadu extension: psaní poznámek v reportu (per-move + celoherní), reload stránky je načte, `data/human_notes/`; dále `#moment` panel, `animSpeed`, async compact/deep, assurance label + publishable gate.
-4. **S-vrstva: pilot sběru dat** — autor odehraje další hry a napíše vlastní komentáře; další krok je `scripts/human_review.py` (deterministicky, případně `--llm`) na každé hře; S3/S4 (agregace, pattern discovery) až po ≥10 komentovaných hrách.
+4. **S-vrstva: živé poznámky a review** — k 2026-12-29 je v gitignored `data/human_notes` 25 her / 158 živých `move_notes` a 19 `game_notes`; review v1 pokrývá shodou `ply`+textu 14 her / 107 poznámek, 11 her / 51 poznámek bez aktuálního review (retrieval dnes indexuje jen review). Plán a stav drží `ROADMAP_AGENT_LIVE.md`: CP1 (index živých poznámek), CP2/CP3 (validace a kappa gate >=0.6 kvality labelů); S3/S4 až po kvalitních labelech, ne až po počtu her.
 5. **OpenRouter overflow profily** (8× v `narrative_profiles.py`: `glm_or`…`grok`) — katalogově ověřené, čekají na live smoke (čeština, validita, latence); po přesunu katalogu se staré narration cache řádky jednorázově přegenerují.
 6. **Produktový backlog (volitelné, gated)** — reklasifikace podle `wp_loss`/`game_impact` (rekalibrace); D65 Tier B/C + R2/R3 a chybějící `MOTIF_CS` labely (`discovered_check_capture`, `promotion`); srovnání reportů napříč depth s varováním o nesrovnatelnosti.
 7. **Master gitlink** `_github/lichess-analyzer-mcp` (index `6079d11` → `main` po [SESSION-CLOSE]) — snapshot master repa; push jen na explicitní vyžádání.
@@ -118,6 +117,6 @@ editor bakeoff (Luna 16/16 vs Haiku 15/16 → doporučen Luna), audit 2026-12-26
 - `data/` a `.ai_state.json` jsou gitignored; nikdy nestageovat. `.env` nečíst/necommitovat; API klíče nikdy nelogovat, netisknout, nevracet v API.
 - Verzování: změna `scripts/bridge.py` ⇒ bump `VERSION`; změna `extension/**` ⇒ bump `extension/manifest.json`; oboje do `CHANGELOG.md`; gate `scripts/verify_bridge_version.py --base origin/main`.
 - Při změně promptu/fact packu/validátoru: alespoň `tests/test_narrative_v2.py`, `tests/test_llm_pipeline_fix.py`, `tests/test_bridge.py`, `scripts/verify_docs_trimming.py`; změnu promptu měřit na zlaté sadě a aktualizovat **tento** snapshot (P128), ne přidávat soubor.
-- Nový fakt o LLM narativu patří do `docs/05_LLM_NARRATIVE_COACHING.md` + `CHANGELOG.md`, ne do nových souborů; historie do `_ARCHIVE/` (P4, P84–P89).
+- Nový fakt o LLM narativu patří do tohoto handoffu (snapshot + příslušná sekce) a `CHANGELOG.md`, ne do nových souborů; historie a archivované plány do `_ARCHIVE/` (P4, P84–P89).
 - Produkční default (`compact`, výchozí model/editor) měnit jen po rozhodnutí autora a měření na zlaté sadě.
 - Push na remote pouze na explicitní vyžádání.

@@ -8,6 +8,14 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [DOCS-ROADMAP-CONSOLIDATION] 2026-12-29: kanonické roadmapy A+B, archivace 3 plánů (docs gate PASS, 11 aktivních docs)
+
+- **Nová kanonická roadmapa:** `docs/ROADMAP_HUMAN_CZ.md` (lidský přehled, 7 237 B) a `docs/ROADMAP_AGENT_LIVE.md` (live operační specifikace pro LLM agenty: protokol, karty CP se statusy, gate prahy, anti-Goodhart, pravidla údržby a trimu).
+- **Archivace Balíčku 1 (P84/P86/P87, `git mv` do kořene `_ARCHIVE/` + ASCII `SUPERSEDED` banner na 1. řádku):** dřívější aspirační roadmapa, plán prohlížečového rozšíření a plán LLM narativy (3 soubory, 100 247 B).
+- **`scripts/verify_docs_trimming.py`:** `ACTIVE` 12 -> 11 (přidány A a B, odebrány 3 archivované), label/literál/docstring sjednoceny; `DIGEST_FILES` a limit `db < 335_000` beze změny.
+- **Navigace:** `00_DOCS_CONTRACT.md` (read order, autorita, P5, Archiv; sjednocena verze PATTERN metodologie v1.8), `SESSION_HANDOFF_2026-12-27.md` §2/§3 (mapa docs, reálné počty S-vrstvy: 25 her / 158 živých `move_notes`, review pokrývá 14 her / 107), `README.md`, `AUDIT_INTEGRATION_2026-11-13.md` (odkazy na archivované plány popisně), `insight_cards.py` docstring; `scripts/bridge.py` needitován. Historie v `CHANGELOG.md` ponechána.
+- **Výsledek:** `verify_docs_trimming.py` `RESULT: PASS` (11 souborů / **308 845 B**, rezerva **26 155 B**; `_ARCHIVE/` 127 souborů / 1 705 187 B); pytest **1092 passed / 18 deselected**, ruff a mypy PASS; bez změny bridge/extension (verze 0.9.4 / 0.9.7).
+
 ## [REPORT-RAIL-UX-QUALITY] 2026-12-29: resizable rail, opening+kvalita v hlavičce, 6 KPI a severity hrany (extension 0.9.7)
 
 - **Resizable pravý rail:** `#rail-resize` na levé hraně `.detail-col` (jen >=1160 px v třísloupcovém stage) mění šířku `--rail-w` tažením, dvojklikem vrátí výchozí vyváženou šířku, klávesy `←/→` (Shift = 40 px), `Home/End` min/max; šířka se persistuje do `chrome.storage.local.railWidth`; `detail`/`moment-card` jsou `width:100%`, takže žádná karta nezůstává v užším fixním bloku.
