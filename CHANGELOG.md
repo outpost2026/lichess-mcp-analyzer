@@ -8,6 +8,13 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [REPORT-BOARD-GAMBIT-REPLAY] 2026-12-29: legální šipky, gambit v HTML, přesný průběh hry (extension 0.9.3)
+
+- **Šipka best tahu (GT-075/P59, GT-071/P56, GT-134/P120):** `sanToUci` v `extension/report.js` už nebere prvního pseudo-legálního kandidáta; každý kandidát simuluje a ověřuje, že vlastní král není v šachu (včetně pinů, dvojice jezdců, rošády, en passant a promoce). Nejednoznačný vstup vrací `null`, ne odhad. `renderBoard` řeší `best` SAN proti `ply.fen_before` (ne proti zobrazené pozici po tahu), preferuje přesné `best_uci` z timeline; `game_full` doplňuje `best_uci` a dopočítá kanonické `best` SAN z legálního `best_move_uci` pro legacy cache, kde SAN chyběl (2028/12322 flagovaných tahů v živých cache). Ověřeno na 45 556 best a 124 368 PV krocích: 0 neshod (před opravou 87 + 238).
+- **Gambit v HTML (GT-134/P120):** `game_full` nese aditivní `game.repertoire_matches` pro obě strany (deterministický `gambit_matcher`, exact UCI prefix / ECO fallback); report zobrazí gambitovou linii v hlavičce hry, označí gambitový tah jako „gambit (kniha)“ (zlatá šipka/marker, HUD, detail), vyřadí ho z flag listu a ze swingů a v chartu mu dá knihový marker. Ostatní chyby zůstávají; timeline data zůstávají surová.
+- **Přesný průběh hry:** do panelu vedle výchozího „Linie enginu“ přibylo subtilní tlačítko „Průběh hry“ (`GAME_REPLAY_MODE`): šipky `←/→` krokují všechny odehrané tahy, `Home/End` start/konec, mezerník přehrává; na flagovaných tazích se ukáže zelená šipka best tahu + text měřené PV, na gambitových tazích knihový stav. Tlačítko „Přehrát linii“ přepne zpět na engine line. Výchozí zůstává „Linie enginu“.
+- **Ověřeno:** cílené pytesty (game_full + gambit + extension static), Node `--check` report.js, Node harness proti živým cache (0 chyb), JSON schema `game_full_v1.0` s novými aditivními poli.
+
 ## [GT-AUDIT-ARCHIVE] 2026-12-29: GT postmortem audit MCP toolu + SQLite archivu (bridge 0.9.4, extension 0.9.2)
 
 - **GT retrieval check (P25/P29/P53/P55/P58/P62/P103/P104/P50/P4/P73/P96/P127-P128):** audit `lichess_human_feedback` + `analytics.db` S-layer proti GT katalogu (148 entries / 125 rules, dataset `a0a45dde…`). Bez porušení: P29 sync `main()`, P62 side-effect importy s `noqa: F401`, P25 logger = FileHandler only, P73 testy jen tmp_path, P104 dispatch mapa + `elapsed_ms`, P127/P128 docs gate PASS.

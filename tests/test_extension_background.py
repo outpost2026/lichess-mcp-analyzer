@@ -165,7 +165,9 @@ def test_report_replays_engine_lines_and_shows_per_move_narration():
     assert "Rozbor tento tah samostatně nezmiňuje" not in REPORT
     assert "pvLineLabel" not in REPORT
     # Fallback without narrative: the best line stays visible, without a note.
-    assert 'card.append(momentHead("Linie enginu"));' in REPORT
+    assert 'const head = momentHead("Linie enginu");' in REPORT
+    assert "head.append(gameReplayToggle());" in REPORT
+    assert "card.append(head);" in REPORT
     assert "PV není v datech timeline" in REPORT
     assert "sr-only" in REPORT and ".sr-only" in REPORT_HTML
     # Human label instead of the machine-sounding "Narace k momentu".
@@ -270,6 +272,70 @@ def test_piece_motion_animates_engine_line_and_flagged_move():
         in step_body.group(1)
     )
     assert "animateBoardTransition(ply.fen_before, after);" in step_body.group(1)
+
+
+def test_board_san_resolution_is_legal_and_best_uses_fen_before():
+    assert "function squareAttacked(" in REPORT
+    assert "function applyMoveToCells(" in REPORT
+    assert "board.is_legal" not in REPORT  # JS resolver, not a chess library call
+    # Same-type pieces: only a legal candidate may become an arrow; ambiguous
+    # pseudo-legal candidates abstain instead of picking the first piece.
+    assert "squareAttacked(simulated, ownKing.file, ownKing.rank, !white)" in REPORT
+    assert "return candidates.length === 1 ? candidates[0] : null;" in REPORT
+    # The flag board shows the position AFTER the move, but the best move SAN
+    # belongs to fen_before; resolving it against the shown FEN dropped it.
+    assert "const bestFen = ply.fen_before || fen;" in REPORT
+    assert "const bestUci = ply.best_uci || sanToUci(bestFen, ply.best, ply.mover_color);" in REPORT
+    assert "const BEST_ARROW_COLOR" in REPORT
+
+
+def test_gambit_repertoire_is_reflected_in_report():
+    assert "repertoire_matches" in REPORT
+    assert "function repertoireMatchForPly(" in REPORT
+    assert "function isBookPly(" in REPORT
+    assert "gambitMatches()" in REPORT
+    assert "tah je kniha, ne chyba" in REPORT
+    assert "const BOOK_ARROW_COLOR" in REPORT
+    assert "if (isBookPly(ply)) return BOOK_ARROW_COLOR;" in REPORT
+    # Book plies are not errors or swings; chart marker and HUD label stay book.
+    assert "CLASS_COLOR[ply.class] && !isBookPly(ply)" in REPORT
+    assert ".filter((ply) => !isBookPly(ply))" in REPORT
+    assert '"gambit (kniha)"' in REPORT
+    assert 'bookMatch ? "book" : ply.class || ""' in REPORT
+    assert "gambit-info" in REPORT_HTML and "gambit-info" in REPORT
+    assert ".hud-sev.book" in REPORT_HTML and ".hud-book" in REPORT_HTML
+    assert "Gambitová linie" in REPORT
+    assert "gambit (kniha)" in REPORT_HTML
+    # ACPL displayed for the player excludes the book ply (GT-134/P120 rule).
+    assert "function effectiveAcplForPov(" in REPORT
+    assert "bez gambitového tahu z knihy" in REPORT
+    assert '" (bez gambitu)"' in REPORT
+
+
+def test_exact_game_flow_replay_toggle_and_arrow_keys():
+    # Subtle toggle next to the default "Linie enginu" heading.
+    assert "let GAME_REPLAY_MODE = false;" in REPORT
+    assert "let GAME_REPLAY_STEPS = [];" in REPORT
+    assert "function gameReplayToggle(" in REPORT
+    assert "function renderGameReplayPanel(" in REPORT
+    assert "function showGameReplayStep(" in REPORT
+    assert "function jumpGameReplay(" in REPORT
+    assert "function buildGameReplaySteps(" in REPORT
+    assert 'button.textContent = GAME_REPLAY_MODE ? "Linie enginu" : "Průběh hry";' in REPORT
+    assert ".pv-mode-toggle" in REPORT_HTML
+    assert "Průběh hry" in REPORT and "Linie enginu" in REPORT
+    # Game replay steps every played ply, and flagged plies show the engine
+    # best arrow plus the measured PV text.
+    assert "showBest: flagged," in REPORT
+    assert 'linie enginu: ${pv.join(" ")}' in REPORT
+    assert "if (!GAME_REPLAY_MODE && PV_PLAYER" in REPORT
+    assert "GAME_REPLAY_MODE && GAME_REPLAY && GAME_REPLAY_STEPS.length" in REPORT
+    assert 'key === "ArrowLeft"' in REPORT and 'key === "ArrowRight"' in REPORT
+    assert "jumpGameReplay(0)" in REPORT and "jumpGameReplay(GAME_REPLAY_STEPS.length)" in REPORT
+    assert "toggleGameReplayPlayback()" in REPORT
+    assert "fromGameReplay: true" in REPORT
+    # GM note: exact flow defaults off; engine line remains the default view.
+    assert 'const head = momentHead("Linie enginu");' in REPORT
 
 
 def test_narrative_generation_always_uses_jobs_and_surfaces_error_detail():

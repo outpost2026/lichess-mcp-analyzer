@@ -766,6 +766,12 @@
       .game-info-meta {
         font-variant-numeric: tabular-nums;
       }
+      .gambit-info {
+        flex-basis: 100%;
+        color: #d8c27a;
+        font-size: 11.5px;
+        line-height: 1.45;
+      }
       .chart-col {
         grid-area: chart;
         min-width: 0;
@@ -1140,6 +1146,9 @@
       .lg-badge.blunder {
         background: #f06666;
       }
+      .lg-badge.book {
+        background: #d0b45f;
+      }
       .lg-shape {
         display: inline-block;
         width: 12px;
@@ -1175,6 +1184,9 @@
       .detail[data-class="blunder"] {
         border-left-color: #f06666;
       }
+      .detail[data-class="book"] {
+        border-left-color: #d0b45f;
+      }
       .hud-head {
         display: flex;
         flex-wrap: wrap;
@@ -1205,6 +1217,10 @@
       }
       .hud-sev.blunder {
         background: #f06666;
+      }
+      .hud-sev.book {
+        background: #d0b45f;
+        color: #17140b;
       }
       .hud-metrics {
         display: grid;
@@ -1261,6 +1277,15 @@
       .hud-best b {
         color: var(--green);
         font: 700 16px/1.3 ui-monospace, Consolas, monospace;
+      }
+      .hud-book {
+        margin-top: 9px;
+        padding: 7px 10px;
+        border-radius: 8px;
+        background: rgba(208, 180, 95, 0.12);
+        color: #e2d3a4;
+        font-size: 12px;
+        line-height: 1.5;
       }
       .hud-piece {
         display: flex;
@@ -1388,6 +1413,27 @@
         background: #1e2a21;
         color: var(--green);
       }
+      .pv-mode-toggle {
+        margin-left: 2px;
+        padding: 2px 7px;
+        border: 1px solid #2c333a;
+        border-radius: 999px;
+        background: transparent;
+        color: var(--muted);
+        font: inherit;
+        font-size: 10.5px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        cursor: pointer;
+      }
+      .pv-mode-toggle:hover {
+        border-color: #4a4a4a;
+        color: #ddd;
+      }
+      .pv-mode-toggle:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 1px;
+      }
       .pv-tab:focus-visible,
       .pv-token:focus-visible,
       .pv-btn:focus-visible,
@@ -1417,6 +1463,25 @@
       .pv-token.active {
         border-color: #3f7a53;
         background: #1e2a21;
+        color: var(--green);
+      }
+      .game-tokens {
+        max-height: 170px;
+        overflow-y: auto;
+        padding-right: 2px;
+        align-items: flex-start;
+      }
+      .game-token {
+        padding: 1px 5px;
+        font-size: 11px;
+      }
+      .game-token.is-flagged {
+        color: #f0b08d;
+      }
+      .game-token.is-book {
+        color: #d8c27a;
+      }
+      .game-token.active {
         color: var(--green);
       }
       .pv-token-start {
@@ -2024,6 +2089,7 @@
                   <span class="lg-item"><i class="lg-badge inaccuracy" aria-hidden="true"></i>nepřesnost</span>
                   <span class="lg-item"><i class="lg-badge mistake" aria-hidden="true"></i>chyba</span>
                   <span class="lg-item"><i class="lg-badge blunder" aria-hidden="true"></i>hrubá chyba</span>
+                  <span class="lg-item"><i class="lg-badge book" aria-hidden="true"></i>gambit (kniha)</span>
                 </span>
                 <span class="legend-group">
                   <span class="legend-title">hráč</span>
@@ -2043,7 +2109,7 @@
               >Klikni na bod v grafu nebo na řádek níže.</div>
               <div id="moment" class="moment-col"></div>
               <p class="detail-hint">
-                <kbd>←</kbd> <kbd>→</kbd> přepínají flagované tahy ·
+                <kbd>←</kbd> <kbd>→</kbd> přepínají flagované tahy (v průběhu hry krokují partii) ·
                 <kbd>Home</kbd> / <kbd>End</kbd> první / poslední ·
                 <kbd>,</kbd> <kbd>.</kbd> krok linie · <kbd>mezerník</kbd> přehrát · <kbd>0</kbd> začátek
               </p>

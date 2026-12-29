@@ -24,7 +24,10 @@ Missing plies are reported, never filled: `status="partial"` plus
 
 from __future__ import annotations
 
+import re
 from typing import Iterable, NoReturn
+
+import chess
 
 from lichess_analyzer_mcp.models.game import GameAnalysis, MoveAnalysis
 from lichess_analyzer_mcp.services.piece_reads import reads_for_flag
@@ -60,8 +63,9 @@ _PLY_REQUIRED = {
 # piece that the engine actually published in the PV and replay the engine's
 # continuation move by move. Purely a projection of measured `engine_lines`;
 # a missing line stays absent, never fabricated.
-_PLY_OPTIONAL = {"piece_reads", "best_pv", "played_pv"}
+_PLY_OPTIONAL = {"piece_reads", "best_pv", "played_pv", "best_uci"}
 _MAX_PV_MOVES = 12
+_UCI_RE = re.compile(r"^[a-h][1-8][a-h][1-8][qrbn]?$")
 
 
 class TimelineMismatchError(ValueError):
@@ -87,7 +91,29 @@ def _clean_pv(value: object) -> list[str]:
     return moves[:_MAX_PV_MOVES]
 
 
-def _engine_pv_fields(move: MoveAnalysis) -> dict[str, list[str]]:
+def _best_move_fields(move: MoveAnalysis) -> tuple[str, str | None]:
+    """Return canonical ``(best_san, best_uci)`` when the UCI is legal.
+
+    Older cache entries can carry ``best_move_uci`` but an empty
+    ``best_move_san`` (or a non-canonical SAN). The board needs both: exact
+    UCI for the arrow origin and SAN for labels/PV matching. An illegal or
+    missing UCI is never published; the stored SAN stays untouched.
+    """
+    best_san = str(move.best_move_san or "").strip()
+    best_uci = str(move.best_move_uci or "").strip().lower()
+    if not best_uci or not move.fen:
+        return best_san, None
+    try:
+        board = chess.Board(str(move.fen))
+        candidate = chess.Move.from_uci(best_uci)
+    except (ValueError, TypeError):
+        return best_san, None
+    if not board.is_legal(candidate):
+        return best_san, None
+    return board.san(candidate), best_uci
+
+
+def _engine_pv_fields(move: MoveAnalysis, *, best_san: str | None = None) -> dict[str, list[str]]:
     """Project the measured PVs the UI may replay on the board.
 
     `best_pv` is the rank-1 line (the engine's best continuation from this
@@ -99,7 +125,7 @@ def _engine_pv_fields(move: MoveAnalysis) -> dict[str, list[str]]:
     lines = [line for line in (move.engine_lines or []) if isinstance(line, dict)]
     if not lines:
         return {}
-    best_san = (move.best_move_san or "").strip()
+    best_san = (move.best_move_san if best_san is None else best_san or "").strip()
     played_san = (move.move_san or "").strip()
     best_line: dict | None = None
     for line in lines:
@@ -145,6 +171,7 @@ def _to_white_prob(value: float | None, color: str) -> float | None:
 
 def _ply_entry(move: MoveAnalysis, color: str) -> dict:
     measured = bool(move.analyzed)
+    best_san, best_uci = _best_move_fields(move)
     entry = {
         "ply": int(move.ply),
         "mover_color": color,
@@ -160,14 +187,16 @@ def _ply_entry(move: MoveAnalysis, color: str) -> dict:
         "win_prob_white_before": _to_white_prob(move.win_prob_before, color) if measured else None,
         "win_prob_white_after": _to_white_prob(move.win_prob_after, color) if measured else None,
         "fen_before": move.fen,
-        "best": move.best_move_san,
+        "best": best_san,
         "rank": int(move.played_rank) if measured and move.played_rank >= 1 else None,
         "analyzed": measured,
     }
+    if best_uci:
+        entry["best_uci"] = best_uci
     reads = reads_for_flag({"fen_before": move.fen, "engine_lines": move.engine_lines})
     if reads:
         entry["piece_reads"] = reads
-    entry.update(_engine_pv_fields(move))
+    entry.update(_engine_pv_fields(move, best_san=best_san))
     return entry
 
 
@@ -185,6 +214,48 @@ def _game_block(analyses: dict[str, GameAnalysis]) -> dict:
         "date": game.date,
         "url": game.url,
     }
+
+
+def _repertoire_matches(analyses: dict[str, GameAnalysis]) -> list[dict]:
+    """Deterministic Gambit KB matches for both sides of the merged game.
+
+    The report can be opened from either perspective, so the timeline exposes
+    every detected gambit (side + gambit_ply) instead of one player-specific
+    match. Empty list = no known gambit; the UI then shows no book claim.
+    """
+    by_ply: dict[int, str] = {}
+    for analysis in analyses.values():
+        for move in analysis.moves:
+            uci = str(move.move_uci or "").strip().lower()
+            if uci:
+                by_ply[int(move.ply)] = uci
+    moves = [by_ply[ply] for ply in sorted(by_ply)]
+    if not moves:
+        return []
+    from lichess_analyzer_mcp.services.gambit_matcher import (
+        match_gambit_repertoire,
+        public_repertoire_match,
+    )
+
+    first = next(iter(analyses.values()))
+    eco = str(first.game.opening_eco or "")
+    matches: list[dict] = []
+    for side in ("white", "black"):
+        public = public_repertoire_match(match_gambit_repertoire(moves, side, eco))
+        if not public:
+            continue
+        matches.append(
+            {
+                "id": str(public["id"]),
+                "name_cs": str(public["name_cs"]),
+                "side": str(public["side"]),
+                "gambit_ply": int(public["gambit_ply"]),
+                "matched_by": str(public.get("matched_by") or "uci_prefix"),
+                "strategic_idea_cs": str(public.get("strategic_idea_cs") or ""),
+                "common_pitfall_cs": str(public.get("common_pitfall_cs") or ""),
+            }
+        )
+    return sorted(matches, key=lambda item: (item["gambit_ply"], item["side"]))
 
 
 def _source_block(analyses: dict[str, GameAnalysis]) -> dict:
@@ -267,11 +338,15 @@ def build_full_game(*analyses: GameAnalysis) -> dict:
     )
 
     plies = [entries[ply] for ply in sorted(entries)]
+    game_block = _game_block(by_color)
+    repertoire_matches = _repertoire_matches(by_color)
+    if repertoire_matches:
+        game_block["repertoire_matches"] = repertoire_matches
     return {
         "schema": SCHEMA_NAME,
         "v": SCHEMA_V,
         "pov": POV,
-        "game": _game_block(by_color),
+        "game": game_block,
         "status": STATUS_COMPLETE if complete else STATUS_PARTIAL,
         "plies_total": plies_total,
         "missing_plies": missing,
@@ -381,6 +456,11 @@ def validate_game_full(data: dict) -> None:
                     f"must be a list of 1..{_MAX_PV_MOVES} non-empty SAN strings",
                 )
 
+        if "best_uci" in entry:
+            best_uci = entry["best_uci"]
+            if not isinstance(best_uci, str) or not _UCI_RE.match(best_uci):
+                _fail(f"{path}.best_uci", "must be a lowercase UCI move")
+
         cp_loss = entry["cp_loss"]
         if analyzed:
             if not isinstance(cp_loss, (int, float)) or cp_loss < 0:
@@ -434,6 +514,27 @@ def validate_game_full(data: dict) -> None:
     measured_failures = sorted(e["ply"] for e in plies if not e["analyzed"])
     if unanalyzed != measured_failures:
         _fail("$.unanalyzed_plies", "must list exactly the unmeasured plies")
+
+    game = data.get("game")
+    if not isinstance(game, dict):
+        _fail("$.game", "must be an object")
+    repertoire_matches = game.get("repertoire_matches")
+    if repertoire_matches is not None:
+        if not isinstance(repertoire_matches, list):
+            _fail("$.game.repertoire_matches", "must be an array")
+        for index, match in enumerate(repertoire_matches):
+            match_path = f"$.game.repertoire_matches[{index}]"
+            if not isinstance(match, dict):
+                _fail(match_path, "must be an object")
+            if not isinstance(match.get("id"), str) or not match.get("id"):
+                _fail(f"{match_path}.id", "must be a non-empty string")
+            if not isinstance(match.get("name_cs"), str) or not match.get("name_cs"):
+                _fail(f"{match_path}.name_cs", "must be a non-empty string")
+            if match.get("side") not in ("white", "black"):
+                _fail(f"{match_path}.side", "must be 'white' or 'black'")
+            gambit_ply = match.get("gambit_ply")
+            if isinstance(gambit_ply, bool) or not isinstance(gambit_ply, int) or gambit_ply < 1:
+                _fail(f"{match_path}.gambit_ply", "must be a positive integer")
 
     source = data.get("source")
     if not isinstance(source, dict) or set(source) != {"white", "black"}:

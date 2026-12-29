@@ -45,7 +45,26 @@
         "eco": { "type": "string" },
         "time_control": { "type": "string" },
         "date": { "type": "string" },
-        "url": { "type": "string" }
+        "url": { "type": "string" },
+        "repertoire_matches": {
+          "type": "array",
+          "description": "Additive 1.0: deterministic Gambit Repertoire KB matches for either side of this game (side + gambit_ply). Omitted when no known gambit matched; never guessed.",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "name_cs", "side", "gambit_ply", "matched_by", "strategic_idea_cs", "common_pitfall_cs"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "name_cs": { "type": "string", "minLength": 1 },
+              "side": { "enum": ["white", "black"] },
+              "gambit_ply": { "type": "integer", "minimum": 1 },
+              "matched_by": { "enum": ["uci_prefix", "eco_transposition"] },
+              "strategic_idea_cs": { "type": "string" },
+              "common_pitfall_cs": { "type": "string" }
+            }
+          }
+        }
       }
     },
     "status": {
@@ -185,7 +204,12 @@
           "description": "Win probability in White POV; flipped (1 - p) for Black moves."
         },
         "fen_before": { "type": "string" },
-        "best": { "type": "string", "description": "Engine's preferred SAN at this ply; empty when unmeasured." },
+        "best": { "type": "string", "description": "Engine's preferred SAN at this ply; derived from legal best_move_uci for legacy cache entries; empty when unmeasured." },
+        "best_uci": {
+          "type": "string",
+          "pattern": "^[a-h][1-8][a-h][1-8][qrbn]?$",
+          "description": "Additive 1.0: legal engine best move as lowercase UCI. Omitted when the source UCI is missing or illegal."
+        },
         "rank": { "type": ["integer", "null"], "minimum": 1 },
         "analyzed": { "type": "boolean" },
         "piece_reads": {

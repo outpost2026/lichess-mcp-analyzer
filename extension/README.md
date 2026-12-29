@@ -70,9 +70,14 @@ ale jen u her, kde byly analyzovány obě barvy (N<5 je označeno jako orientač
 Panel *Kritické zlomy* ukazuje největší skoky pravděpodobnosti výhry (práh 10
 procentních bodů) se směrem vůči hráči; je to hypotéza (D43) a `game_full` 1.0
 neobsahuje `mate_missed`, takže se u jednotlivých tahů nevykazuje.
-V panelu *Vývoj hry* je vedle křivky statická šachovnice z `fen_before`
-(bez generování legálních tahů, žlutá šipka = odehraný tah) a svislý eval bar;
-číslo evalu zůstává White POV, deska se jen otáčí podle hráče.
+V panelu *Vývoj hry* je vedle křivky šachovnice s legálním ověřením tahů
+(modrá = odehraný tah, zelená = nejlepší tah enginu, zlatá = gambit z knihy) a
+svislý eval bar; číslo evalu zůstává White POV, deska se jen otáčí podle hráče.
+Detekovaná gambitová linie (`game.repertoire_matches`) je označená v hlavičce
+hry a její gambitový tah se nepočítá mezi chyby. V panelu pod detailem je
+výchozí *Linie enginu*; tlačítko *Průběh hry* přepne na přesný průběh partie
+(šipky vlevo/vpravo krokují všechny tahy, na flagovaných tazích se ukáže
+zelená šipka best tahu a měřená PV).
 Bridge navíc udržuje `data/analytics.db` (`/analytics/ingest`, `/analytics/summary`,
 `/analytics/patterns`, `/analytics/games`, `/analytics/openings`, `/analytics/phases`,
 `/analytics/game`) jako dlouhodobou analytickou vrstvu nad odvozenými metrikami,

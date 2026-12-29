@@ -27,6 +27,7 @@ const SPEED_LABEL = {
 };
 const MATE_CP = 9000;
 const ARROW_COLOR = "#7aa6d8"; // played move without an error (best/good)
+const BOOK_ARROW_COLOR = "#d0b45f"; // gambit repertoire book move (not a mistake)
 const BEST_ARROW_COLOR = "#6fd07c"; // Lichess-style pale-green engine suggestion
 // A flagged played move is drawn in its severity colour: blue reads as neutral,
 // so errors reuse the chart-legend palette (cyan / orange / red).
@@ -55,7 +56,33 @@ const BOARD_STATUS_DEFAULT =
   "odehraný tah: tyrkysová = nepřesnost, oranžová = chyba, červená = hrubá chyba, modrá = bez chyby · zelená = nejlepší tah enginu";
 
 function playedArrowColor(ply) {
+  if (isBookPly(ply)) return BOOK_ARROW_COLOR;
   return CLASS_ARROW_COLOR[ply?.class] || ARROW_COLOR;
+}
+
+function gambitMatches() {
+  const matches = LAST_TIMELINE?.game?.repertoire_matches;
+  return Array.isArray(matches) ? matches : [];
+}
+
+function repertoireMatchForPly(ply) {
+  if (!ply) return null;
+  const side = ply.mover_color;
+  const number = Number(ply.ply);
+  return (
+    gambitMatches().find(
+      (match) => match.side === side && Number(match.gambit_ply) === number
+    ) || null
+  );
+}
+
+function isBookPly(ply) {
+  return Boolean(repertoireMatchForPly(ply));
+}
+
+function gambitMoveText(match) {
+  const side = match.side === "white" ? "bílý" : "černý";
+  return `${match.name_cs} (${side}, ${moveLabel(match.gambit_ply, match.side)})`;
 }
 
 function boardAnimationsAllowed() {
@@ -85,6 +112,9 @@ let MOMENT_NARRATION = null; // { primary: Map<ply, entry>, secondary: Map<ply, 
 let NARRATIVE_TEXT = "";
 let NARRATIVE_STATE = "idle"; // idle | loading | ready | empty
 let PV_PLAYER = null; // active engine-line replay for the selected ply
+let GAME_REPLAY_MODE = false; // false = engine line (default), true = exact game flow
+let GAME_REPLAY_STEPS = []; // [{ply, fenBefore, fenAfter, uci}] in timeline order
+let GAME_REPLAY = null; // { index: 0..steps.length, playing, timer }
 let HUMAN_NOTES = null; // human_notes_v1 document from the bridge (S-layer capture)
 let GAME_CLOCKS = null; // game_clocks_v1 from the bridge (measured %clk only)
 let HUMAN_NOTES_ERROR = "";
@@ -199,7 +229,8 @@ function el(name, attrs = {}) {
 
 function parseFen(fen) {
   if (typeof fen !== "string") return null;
-  const [placement, side] = fen.trim().split(/\s+/);
+  const fields = fen.trim().split(/\s+/);
+  const [placement, side] = fields;
   if (!placement) return null;
   const ranks = placement.split("/");
   if (ranks.length !== 8) return null;
@@ -213,7 +244,14 @@ function parseFen(fen) {
       }
     }
   }
-  return cells.length === 64 ? { cells, side: side === "b" ? "black" : "white" } : null;
+  return cells.length === 64
+    ? {
+        cells,
+        side: side === "b" ? "black" : "white",
+        castling: fields[2] || "-",
+        ep: fields[3] || "-",
+      }
+    : null;
 }
 
 function pieceSvg(piece) {
@@ -241,39 +279,138 @@ function squareXY(square, flipped) {
 }
 
 // Compact payloads carry the engine's best move as SAN only. Resolve it against
-// fen_before so the board can show a second (green) arrow. No chess library in
-// the extension: this handles ordinary moves, captures, disambiguation,
-// castling and promotions — enough for flagged-move replay.
+// fen_before so the board can show a second (green) arrow. A pseudo-legal match
+// is NOT enough: two same pieces can reach the target while only one is legal
+// (e.g. one knight is pinned). Every candidate is therefore simulated and the
+// own king must not be left in check; ambiguity returns null instead of
+// guessing the first pseudo-legal piece (GT/P59: legal-only replay).
+function cellIndex(file, rank) {
+  return (8 - rank) * 8 + file;
+}
+
+function cellName(file, rank) {
+  return String.fromCharCode(97 + file) + String(rank);
+}
+
+function findKing(cells, white) {
+  const king = white ? "K" : "k";
+  for (let i = 0; i < 64; i += 1) {
+    if (cells[i] === king) return { file: i % 8, rank: 8 - Math.floor(i / 8) };
+  }
+  return null;
+}
+
+function squareAttacked(cells, targetFile, targetRank, byWhite) {
+  const idx = cellIndex;
+  const onBoard = (file, rank) => file >= 0 && file < 8 && rank >= 1 && rank <= 8;
+  const enemy = (piece, kind) =>
+    piece === (byWhite ? kind.toUpperCase() : kind.toLowerCase());
+  // Pawns attack diagonally from the previous rank.
+  const pawnRank = byWhite ? targetRank - 1 : targetRank + 1;
+  for (const df of [-1, 1]) {
+    const f = targetFile + df;
+    if (onBoard(f, pawnRank) && enemy(cells[idx(f, pawnRank)], "P")) return true;
+  }
+  for (const [df, dr] of [[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]]) {
+    const f = targetFile + df;
+    const r = targetRank + dr;
+    if (onBoard(f, r) && enemy(cells[idx(f, r)], "N")) return true;
+  }
+  for (const [df, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    const f = targetFile + df;
+    const r = targetRank + dr;
+    if (onBoard(f, r) && enemy(cells[idx(f, r)], "K")) return true;
+  }
+  const slide = (dirs, kinds) => {
+    for (const [df, dr] of dirs) {
+      let f = targetFile + df;
+      let r = targetRank + dr;
+      while (onBoard(f, r)) {
+        const piece = cells[idx(f, r)];
+        if (piece) {
+          const isWhitePiece = piece === piece.toUpperCase();
+          const kind = piece.toUpperCase();
+          if (isWhitePiece === byWhite && kinds.includes(kind)) return true;
+          break;
+        }
+        f += df;
+        r += dr;
+      }
+    }
+    return false;
+  };
+  if (slide([[1, 0], [-1, 0], [0, 1], [0, -1]], ["R", "Q"])) return true;
+  return slide([[1, 1], [1, -1], [-1, 1], [-1, -1]], ["B", "Q"]);
+}
+
+function applyMoveToCells(cells, fromFile, fromRank, toFile, toRank, piece) {
+  const idx = cellIndex;
+  const next = cells.slice();
+  const kind = piece.toUpperCase();
+  const white = piece === piece.toUpperCase();
+  const target = next[idx(toFile, toRank)];
+  if (kind === "P" && fromFile !== toFile && target === null) {
+    const victim = idx(toFile, fromRank);
+    if (next[victim] === (white ? "p" : "P")) next[victim] = null;
+  }
+  next[idx(fromFile, fromRank)] = null;
+  const promotion = kind === "P" && (toRank === 8 || toRank === 1);
+  next[idx(toFile, toRank)] = promotion ? (white ? "Q" : "q") : piece;
+  if (kind === "K" && Math.abs(toFile - fromFile) === 2) {
+    const rookFrom = toFile > fromFile ? 7 : 0;
+    const rookTo = toFile > fromFile ? 5 : 3;
+    next[idx(rookTo, fromRank)] = next[idx(rookFrom, fromRank)];
+    next[idx(rookFrom, fromRank)] = null;
+  }
+  return next;
+}
+
 function sanToUci(fen, san, mover) {
   if (typeof san !== "string" || !san.trim()) return null;
   const parsed = parseFen(fen);
   if (!parsed) return null;
+  const side = mover === "black" ? "black" : "white";
+  if (parsed.side !== side) return null;
   const cells = parsed.cells;
-  const idx = (file, rank) => rank * 8 + file;
-  // parseFen rows start at rank 8, so rank index 0 = "8", index 7 = "1".
-  const name = (file, rank) => String.fromCharCode(97 + file) + String(8 - rank);
+  const white = side === "white";
+  const idx = cellIndex;
+  const name = cellName;
+  const onBoard = (file, rank) => file >= 0 && file < 8 && rank >= 1 && rank <= 8;
   let text = san.replace(/0/g, "O").trim();
-  const promo = /=([QRBN])/.exec(text);
+  const promo = /=([QRBN])/i.exec(text);
   const promoSuffix = promo ? promo[1].toLowerCase() : "";
-  text = text.replace(/=([QRBN])/, "").replace(/[+#?!]+$/, "");
+  text = text.replace(/=[QRBN]/i, "").replace(/[+#?!]+$/g, "");
+
   if (text === "O-O" || text === "O-O-O") {
-    const rank = mover === "white" ? 7 : 0;
-    const king = mover === "white" ? "K" : "k";
-    if (cells[idx(4, rank)] !== king) return null;
-    return name(4, rank) + name(text === "O-O-O" ? 2 : 6, rank);
+    const rank = white ? 1 : 8;
+    const king = white ? "K" : "k";
+    const rook = white ? "R" : "r";
+    const short = text === "O-O";
+    const right = white ? (short ? "K" : "Q") : short ? "k" : "q";
+    if (!parsed.castling.includes(right)) return null;
+    if (cells[idx(4, rank)] !== king || cells[idx(short ? 7 : 0, rank)] !== rook) return null;
+    const emptyFiles = short ? [5, 6] : [1, 2, 3];
+    if (emptyFiles.some((file) => cells[idx(file, rank)] !== null)) return null;
+    const kingPath = short ? [4, 5, 6] : [4, 3, 2];
+    if (kingPath.some((file) => squareAttacked(cells, file, rank, !white))) return null;
+    return `${name(4, rank)}${name(short ? 6 : 2, rank)}`;
   }
+
   const pieceLetter = /^[KQRBN]/.exec(text)?.[0] || "";
   const kind = pieceLetter || "P";
-  const piece = mover === "white" ? kind : kind.toLowerCase();
+  const piece = white ? kind : kind.toLowerCase();
   let rest = pieceLetter ? text.slice(1) : text;
   const isCapture = rest.includes("x");
   rest = rest.replace(/x/g, "");
-  const dest = /([a-h])([1-8])$/.exec(rest);
-  if (!dest) return null;
-  const toFile = dest[1].charCodeAt(0) - 97;
-  const toRank = 8 - Number(dest[2]);
+  if (!/^[a-h][1-8]$/.test(rest.slice(-2))) return null;
+  const toFile = rest.charCodeAt(rest.length - 2) - 97;
+  const toRank = Number(rest[rest.length - 1]);
   const hint = rest.slice(0, -2);
-  const clear = (fromFile, fromRank) => {
+  if (hint && !/^[a-h]?[1-8]?$/.test(hint)) return null;
+  const target = cells[idx(toFile, toRank)];
+  if (target && (target === target.toUpperCase()) === white) return null;
+
+  const pathClear = (fromFile, fromRank) => {
     const df = Math.sign(toFile - fromFile);
     const dr = Math.sign(toRank - fromRank);
     let file = fromFile + df;
@@ -285,39 +422,57 @@ function sanToUci(fen, san, mover) {
     }
     return true;
   };
-  const matches = (fromFile, fromRank) => {
-    if (cells[idx(fromFile, fromRank)] !== piece) return false;
-    const df = Math.abs(toFile - fromFile);
-    const dr = Math.abs(toRank - fromRank);
-    if (kind === "P") {
-      const dir = mover === "white" ? -1 : 1;
-      const startRank = mover === "white" ? 6 : 1;
-      if (isCapture) return df === 1 && toRank - fromRank === dir;
-      return df === 0 && (toRank - fromRank === dir || (toRank - fromRank === 2 * dir && fromRank === startRank));
-    }
-    if (kind === "N") return (df === 1 && dr === 2) || (df === 2 && dr === 1);
-    if (kind === "K") return Math.max(df, dr) === 1;
-    if (kind === "B") return df === dr && df > 0 && clear(fromFile, fromRank);
-    if (kind === "R") return (df === 0 || dr === 0) && df + dr > 0 && clear(fromFile, fromRank);
-    if (kind === "Q") return (df === dr || df === 0 || dr === 0) && df + dr > 0 && clear(fromFile, fromRank);
-    return false;
-  };
-  // Disambiguation in SAN ("Nbd2", "R1e1") narrows the origin.
-  const agree = (fromFile, fromRank) => {
-    const file = String.fromCharCode(97 + fromFile);
-    const rank = String(8 - fromRank);
-    if (/[a-h]/.test(hint) && !hint.includes(file)) return false;
-    if (/[1-8]/.test(hint) && !hint.includes(rank)) return false;
-    return true;
-  };
+
+  const candidates = [];
   for (let file = 0; file < 8; file += 1) {
-    for (let rank = 0; rank < 8; rank += 1) {
-      if (cells[idx(file, rank)] === piece && agree(file, rank) && matches(file, rank)) {
-        return `${name(file, rank)}${name(toFile, toRank)}${promoSuffix}`;
+    for (let rank = 1; rank <= 8; rank += 1) {
+      if (cells[idx(file, rank)] !== piece) continue;
+      if (/[a-h]/.test(hint) && !hint.includes(String.fromCharCode(97 + file))) continue;
+      if (/[1-8]/.test(hint) && !hint.includes(String(rank))) continue;
+      const df = toFile - file;
+      const dr = toRank - rank;
+      const adf = Math.abs(df);
+      const adr = Math.abs(dr);
+      let geometry = false;
+      if (kind === "P") {
+        const dir = white ? 1 : -1;
+        const startRank = white ? 2 : 7;
+        if (isCapture) {
+          if (adf === 1 && dr === dir) {
+            if (target) geometry = true;
+            else if (parsed.ep && parsed.ep.slice(0, 2) === name(toFile, toRank)) {
+              geometry = cells[idx(toFile, rank)] === (white ? "p" : "P");
+            }
+          }
+        } else if (df === 0 && !target) {
+          if (dr === dir) geometry = true;
+          else if (dr === 2 * dir && rank === startRank && !cells[idx(file, rank + dir)]) {
+            geometry = true;
+          }
+        }
+      } else if (kind === "N") {
+        geometry = (adf === 1 && adr === 2) || (adf === 2 && adr === 1);
+      } else if (kind === "K") {
+        geometry = Math.max(adf, adr) === 1;
+      } else if (kind === "B") {
+        geometry = adf === adr && adf > 0 && pathClear(file, rank);
+      } else if (kind === "R") {
+        geometry = (df === 0 || dr === 0) && adf + adr > 0 && pathClear(file, rank);
+      } else if (kind === "Q") {
+        geometry =
+          (adf === adr || df === 0 || dr === 0) && adf + adr > 0 && pathClear(file, rank);
       }
+      if (!geometry) continue;
+      const simulated = applyMoveToCells(cells, file, rank, toFile, toRank, piece);
+      const ownKing = findKing(simulated, white);
+      if (ownKing && squareAttacked(simulated, ownKing.file, ownKing.rank, !white)) continue;
+      candidates.push(`${name(file, rank)}${name(toFile, toRank)}${promoSuffix}`);
     }
   }
-  return null;
+  // Canonical SAN disambiguates whenever two legal pieces reach the target.
+  // More than one survivor means the input SAN was ambiguous: abstain instead
+  // of drawing an arrow for an arbitrary piece.
+  return candidates.length === 1 ? candidates[0] : null;
 }
 
 // `opts` is only used by the main board:
@@ -387,13 +542,17 @@ function renderBoard(fen, ply, target, opts = {}) {
           ? "pozice po tahu"
           : boardMode === "line"
             ? "linie"
-            : "pozice před tahem";
+            : boardMode === "start"
+              ? "začátek partie"
+              : "pozice před tahem";
     }
     const positionText = lineMove
       ? `Pozice v linii enginu po tahu ${lineMove.san}`
       : boardMode === "after"
         ? `Pozice po tahu ${move}`
-        : `Pozice před tahem ${move}`;
+        : boardMode === "start"
+          ? "Začátek partie"
+          : `Pozice před tahem ${move}`;
     box.setAttribute(
       "aria-label",
       `${positionText}, hodnocení po tahu ${evalText(ply?.eval_after_white_cp)} ` +
@@ -484,8 +643,13 @@ function renderBoard(fen, ply, target, opts = {}) {
 
   // Engine suggestion first (green), played move on top in its severity colour
   // (yellow/orange/red for a flagged move, blue only when there is no error).
-  if (main && ply?.best) {
-    const bestUci = ply.best_uci || sanToUci(fen, ply.best, ply.mover_color);
+  // The best move belongs to fen_before even when the board currently shows
+  // the position AFTER the played move (flag view): resolving SAN against the
+  // after-FEN drops or misplaces the green arrow. Prefer the exact legal
+  // best_uci emitted by the timeline; SAN resolution is only the fallback.
+  if (main && ply?.best && opts.showBest !== false && !isBookPly(ply)) {
+    const bestFen = ply.fen_before || fen;
+    const bestUci = ply.best_uci || sanToUci(bestFen, ply.best, ply.mover_color);
     addArrow(
       bestUci,
       BEST_ARROW_COLOR,
@@ -775,6 +939,18 @@ function renderGameInfo(data) {
     .filter(Boolean)
     .join(" · ");
   box.append(title, meta);
+  const matches = Array.isArray(game.repertoire_matches) ? game.repertoire_matches : [];
+  for (const match of matches) {
+    const note = document.createElement("span");
+    note.className = "gambit-info";
+    note.dataset.gambitId = match.id || "";
+    note.textContent = `Gambit: ${gambitMoveText(match)} · tah je kniha, ne chyba`;
+    note.title =
+      [match.strategic_idea_cs, match.common_pitfall_cs ? `Pozor: ${match.common_pitfall_cs}` : ""]
+        .filter(Boolean)
+        .join("\n") || match.name_cs;
+    box.append(note);
+  }
   box.title = [game.white, game.black].filter(Boolean).join(" vs ");
 }
 
@@ -838,17 +1014,51 @@ function renderHero(data) {
   );
 }
 
+function effectiveAcplForPov(data) {
+  const source = data.source || {};
+  const own = source[POV] || {};
+  const matches = Array.isArray(data.game?.repertoire_matches)
+    ? data.game.repertoire_matches
+    : [];
+  const bookPlies = new Set(
+    matches.filter((match) => match.side === POV).map((match) => Number(match.gambit_ply))
+  );
+  if (!own.available || !bookPlies.size) {
+    return { acpl: own.acpl, moves: own.moves_measured, adjusted: false };
+  }
+  const measured = (data.plies || []).filter(
+    (ply) =>
+      ply.mover_color === POV &&
+      ply.analyzed === true &&
+      typeof ply.cp_loss === "number" &&
+      Number.isFinite(ply.cp_loss) &&
+      !bookPlies.has(Number(ply.ply))
+  );
+  if (!measured.length) {
+    return { acpl: own.acpl, moves: own.moves_measured, adjusted: false };
+  }
+  const acpl = measured.reduce((sum, ply) => sum + Number(ply.cp_loss), 0) / measured.length;
+  return { acpl, moves: measured.length, adjusted: true };
+}
+
 function renderGameStat(data) {
   const source = data.source || {};
   const own = source[POV] || {};
   const other = source[POV === "white" ? "black" : "white"] || {};
   if (own.available) {
-    $("game-eval").textContent = "ACPL " + num(own.acpl);
-    $("hero-game").textContent = num(own.acpl);
+    const effective = effectiveAcplForPov(data);
+    $("game-eval").textContent = "ACPL " + num(effective.acpl);
+    $("game-eval").title = effective.adjusted
+      ? "ACPL bez gambitového tahu z knihy (stejné pravidlo jako gambitová KB)."
+      : "Průměrná ztráta centipawnů na měřený tah.";
+    $("hero-game").textContent = num(effective.acpl);
     const plies = data.plies || [];
     const last = plies.length ? plies[plies.length - 1] : null;
     const final = last ? evalText(last.eval_after_white_cp) : "–";
-    const sub = `${own.moves_measured ?? "?"} tahů · konečné ${final}`;
+    const sub =
+      `${effective.moves ?? "?"} tahů` +
+      (effective.adjusted ? " (bez gambitu)" : "") +
+      ` · konečné ${final}`;
     $("game-sub").textContent = sub;
     $("hero-game-sub").textContent = sub;
     return;
@@ -1436,6 +1646,7 @@ function renderSwings(data) {
   for (const ply of record?.mate_plies || []) matePlies.add(Number(ply));
   const plies = data.plies || [];
   const swings = plies
+    .filter((ply) => !isBookPly(ply))
     .map((ply) => {
       const before = Number(ply.win_prob_white_before);
       const after = Number(ply.win_prob_white_after);
@@ -1725,8 +1936,9 @@ function drawChart(data) {
   const r = Math.max(6, Math.min(12, spacing * 0.62));
   for (const p of pts) {
     const ply = byPly.get(p.ply);
-    const color = CLASS_COLOR[ply?.class];
-    if (!color) continue;
+    const book = isBookPly(ply);
+    const color = book ? BOOK_ARROW_COLOR : CLASS_COLOR[ply?.class];
+    if (!color || !ply) continue;
     const whiteMover = ply.mover_color === "white";
     const cx = x(p.ply);
     const cy = Math.max(T + r + 2, Math.min(H - B - r - 2, y(p.probability)));
@@ -1734,7 +1946,7 @@ function drawChart(data) {
     const dot = el("g", {
       "data-ply": p.ply,
       "data-mover": ply.mover_color || "",
-      "data-class": ply.class || "",
+      "data-class": book ? "book" : ply.class || "",
       tabindex: 0,
       role: "button",
       "aria-pressed": "false",
@@ -1777,7 +1989,7 @@ function drawChart(data) {
     }
     const summary =
       `${moveLabel(p.ply, ply.mover_color)} ${ply.san || ply.uci || "?"} · ` +
-      `${CLASS_LABEL[ply.class]} · zahrál ${whiteMover ? "bílý" : "černý"} · ` +
+      `${book ? "gambit (kniha)" : CLASS_LABEL[ply.class]} · zahrál ${whiteMover ? "bílý" : "černý"} · ` +
       `po tahu ${evalText(ply.eval_after_white_cp)} · ztráta ${lossValueText(ply.cp_loss)}`;
     dot.setAttribute("aria-label", summary);
     const title = el("title");
@@ -2263,11 +2475,18 @@ function renderMomentPanel() {
     box.append(card);
   }
 
+  if (GAME_REPLAY_MODE) {
+    renderGameReplayPanel(box, ply);
+    return;
+  }
+
   const card = document.createElement("section");
   card.className = "moment-card pv-player";
   card.setAttribute("aria-label", "Přehrávač linie enginu");
   const player = PV_PLAYER;
-  card.append(momentHead("Linie enginu"));
+  const head = momentHead("Linie enginu");
+  if (GAME_REPLAY_STEPS.length) head.append(gameReplayToggle());
+  card.append(head);
   if (!player) {
     const note = document.createElement("p");
     note.className = "moment-note";
@@ -2370,6 +2589,359 @@ function renderMomentPanel() {
 function refreshMomentPanel() {
   if (!CURRENT_PLY) return;
   renderMomentPanel();
+}
+
+// ---------------------------------------------------------------------------
+// Exact game flow replay. A subtle toggle next to "Linie enginu" switches the
+// moment panel from the selected ply's engine line (default) to the complete
+// played game: arrows step through every ply, flagged plies also show the
+// engine best arrow and PV text. Book/gambit plies stay neutral (not errors).
+// ---------------------------------------------------------------------------
+
+function buildGameReplaySteps(data) {
+  const steps = [];
+  for (const ply of data?.plies || []) {
+    if (!ply || typeof ply.fen_before !== "string" || typeof ply.uci !== "string") continue;
+    const fenAfter = applyUciToFen(ply.fen_before, ply.uci);
+    if (!fenAfter) continue;
+    steps.push({ ply, fenBefore: ply.fen_before, fenAfter, uci: ply.uci });
+  }
+  return steps;
+}
+
+function clampGameReplayIndex(value) {
+  const total = GAME_REPLAY_STEPS.length;
+  const number = Number(value);
+  if (!Number.isFinite(number)) return 0;
+  return Math.max(0, Math.min(total, Math.round(number)));
+}
+
+function gameReplayFenAt(index) {
+  const steps = GAME_REPLAY_STEPS;
+  if (!steps.length) return null;
+  const k = clampGameReplayIndex(index);
+  if (k <= 0) return steps[0].fenBefore;
+  return steps[k - 1].fenAfter;
+}
+
+function gameReplayToggle() {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "pv-mode-toggle";
+  button.textContent = GAME_REPLAY_MODE ? "Linie enginu" : "Průběh hry";
+  button.title = GAME_REPLAY_MODE
+    ? "Přepnout zpět na linii enginu vybraného tahu"
+    : "Přepnout na přesný průběh hry; šipky vlevo/vpravo krokují odehrané tahy";
+  button.setAttribute("aria-pressed", String(GAME_REPLAY_MODE));
+  button.addEventListener("click", () => setGameReplayMode(!GAME_REPLAY_MODE));
+  return button;
+}
+
+function stopGameReplay() {
+  const state = GAME_REPLAY;
+  if (!state) return;
+  if (state.timer) {
+    clearTimeout(state.timer);
+    state.timer = null;
+  }
+  state.playing = false;
+}
+
+function jumpGameReplay(index, opts = {}) {
+  if (!GAME_REPLAY_MODE || !GAME_REPLAY_STEPS.length) return;
+  const k = clampGameReplayIndex(index);
+  const target = k === 0 ? GAME_REPLAY_STEPS[0].ply : GAME_REPLAY_STEPS[k - 1].ply;
+  select(target, { fromGameReplay: true, animate: false, gameReplayIndex: k });
+}
+
+function showGameReplayStep(index, opts = {}) {
+  const steps = GAME_REPLAY_STEPS;
+  const state = GAME_REPLAY;
+  if (!steps.length || !state) return;
+  const oldIndex = state.index;
+  const k = clampGameReplayIndex(index);
+  const prevFen = gameReplayFenAt(oldIndex);
+  const nextFen = gameReplayFenAt(k);
+  state.index = k;
+  const status = $("board-status");
+  if (k === 0) {
+    renderBoard(steps[0].fenBefore, null, $("board"), {
+      boardMode: "start",
+      boardMoveText: "začátek partie",
+      showBest: false,
+    });
+    if (status) {
+      status.textContent = `0/${steps.length} · začátek partie · šipky vlevo/vpravo krokují odehrané tahy`;
+    }
+  } else {
+    const step = steps[k - 1];
+    const ply = step.ply;
+    const book = isBookPly(ply);
+    const flagged = Boolean(CLASS_COLOR[ply.class]) && !book;
+    renderBoard(step.fenAfter, ply, $("board"), {
+      boardMode: "after",
+      boardMoveText: `${moveLabel(ply.ply, ply.mover_color)} ${ply.san || ply.uci || "?"}`,
+      highlight: step.uci,
+      highlightColor: playedArrowColor(ply),
+      showBest: flagged,
+    });
+    const label = `${moveLabel(ply.ply, ply.mover_color)} ${ply.san || ply.uci || "?"}`;
+    let text = `krok ${k}/${steps.length} · ${label}`;
+    if (book) {
+      const match = repertoireMatchForPly(ply);
+      text += ` · gambit (kniha)${match ? `: ${match.name_cs}` : ""}`;
+    } else if (flagged) {
+      text += ` · ${CLASS_LABEL[ply.class]}`;
+      const pv = Array.isArray(ply.best_pv) ? ply.best_pv : [];
+      if (pv.length) text += ` · linie enginu: ${pv.join(" ")}`;
+      else if (ply.best) text += ` · nejlepší: ${ply.best}`;
+    }
+    if (status) status.textContent = text;
+  }
+  if (!opts.snap && prevFen && nextFen && prevFen !== nextFen) {
+    animateBoardTransition(prevFen, nextFen);
+  }
+  updateGameReplayUi();
+}
+
+function updateGameReplayUi() {
+  const box = $("moment");
+  const state = GAME_REPLAY;
+  if (!box || !state) return;
+  const total = GAME_REPLAY_STEPS.length;
+  for (const button of box.querySelectorAll("[data-game-act]")) {
+    const act = button.dataset.gameAct;
+    if (act === "reset" || act === "prev") button.disabled = state.index <= 0;
+    if (act === "next") button.disabled = state.index >= total;
+    if (act === "play") {
+      button.textContent = state.playing ? "Pauza" : "Přehrát";
+      button.setAttribute(
+        "aria-label",
+        state.playing ? "Pozastavit průběh hry" : "Přehrát průběh hry"
+      );
+      button.disabled = total === 0;
+    }
+  }
+  for (const token of box.querySelectorAll(".game-token")) {
+    const active = Number(token.dataset.step) === state.index;
+    token.classList.toggle("active", active);
+    token.setAttribute("aria-pressed", String(active));
+  }
+}
+
+function scheduleGameReplayTick() {
+  const state = GAME_REPLAY;
+  if (!state || !state.playing) return;
+  state.timer = setTimeout(() => {
+    if (GAME_REPLAY !== state || !state.playing) return;
+    state.timer = null;
+    if (state.index >= GAME_REPLAY_STEPS.length) {
+      state.playing = false;
+      updateGameReplayUi();
+      return;
+    }
+    jumpGameReplay(state.index + 1);
+    if (state.index >= GAME_REPLAY_STEPS.length) {
+      state.playing = false;
+      updateGameReplayUi();
+      return;
+    }
+    scheduleGameReplayTick();
+  }, PV_STEP_MS);
+}
+
+function startGameReplayPlayback() {
+  const state = GAME_REPLAY;
+  if (!state || !GAME_REPLAY_STEPS.length) return;
+  if (state.timer) clearTimeout(state.timer);
+  if (state.index >= GAME_REPLAY_STEPS.length) jumpGameReplay(0);
+  state.playing = true;
+  scheduleGameReplayTick();
+  updateGameReplayUi();
+}
+
+function toggleGameReplayPlayback() {
+  const state = GAME_REPLAY;
+  if (!state) return;
+  if (state.playing) {
+    stopGameReplay();
+    updateGameReplayUi();
+  } else {
+    startGameReplayPlayback();
+  }
+}
+
+function setGameReplayMode(enabled) {
+  if (!GAME_REPLAY_STEPS.length) return;
+  stopPvPlayback();
+  stopGameReplay();
+  GAME_REPLAY_MODE = Boolean(enabled);
+  if (GAME_REPLAY_MODE) {
+    if (!GAME_REPLAY) GAME_REPLAY = { index: 0, playing: false, timer: null };
+    let index = 0;
+    const hit = GAME_REPLAY_STEPS.findIndex(
+      (step) => Number(step.ply.ply) === Number(CURRENT_PLY?.ply)
+    );
+    if (hit >= 0) index = hit + 1;
+    const target = index === 0 ? GAME_REPLAY_STEPS[0].ply : GAME_REPLAY_STEPS[index - 1].ply;
+    GAME_REPLAY.index = index;
+    select(target, { fromGameReplay: true, animate: false, gameReplayIndex: index });
+  } else if (CURRENT_PLY) {
+    select(CURRENT_PLY, { animate: false });
+  } else {
+    renderMomentPanel();
+  }
+}
+
+function gameReplayKeyHints() {
+  const wrap = document.createElement("div");
+  wrap.className = "pv-keys";
+  const add = (key, label) => {
+    const kbd = document.createElement("kbd");
+    kbd.textContent = key;
+    wrap.append(kbd, label + " ");
+  };
+  add("vlevo", "krok zpět");
+  add("vpravo", "krok vpřed");
+  add("mezerník", "přehrát");
+  add("Home/End", "začátek/konec");
+  return wrap;
+}
+
+function renderGameReplayPanel(box, ply) {
+  const card = document.createElement("section");
+  card.className = "moment-card pv-player game-replay";
+  card.setAttribute("aria-label", "Přehrání průběhu hry");
+  const head = momentHead("Průběh hry");
+  head.append(gameReplayToggle());
+  card.append(head);
+  const steps = GAME_REPLAY_STEPS;
+  if (!steps.length) {
+    const note = document.createElement("p");
+    note.className = "moment-note";
+    note.textContent = "Timeline neobsahuje přehratelný průběh hry (chybí FEN nebo UCI).";
+    card.append(note);
+    box.append(card);
+    return;
+  }
+  const state = GAME_REPLAY || { index: 0, playing: false, timer: null };
+  const total = steps.length;
+  const bookMatch = repertoireMatchForPly(ply);
+  const book = Boolean(bookMatch);
+  const flagged = Boolean(CLASS_COLOR[ply?.class]) && !book;
+  const pv = Array.isArray(ply?.best_pv) ? ply.best_pv : [];
+  const note = document.createElement("p");
+  note.className = "moment-note";
+  if (book) {
+    note.textContent =
+      `Gambitová linie ${bookMatch.name_cs}: ${moveLabel(ply.ply, ply.mover_color)} je ` +
+      "kniha, ne chyba." +
+      (bookMatch.strategic_idea_cs ? ` ${bookMatch.strategic_idea_cs}` : "");
+  } else if (flagged) {
+    note.textContent = pv.length
+      ? `Linie enginu: ${pv.join(" ")}`
+      : ply?.best
+        ? `Nejlepší tah enginu: ${ply.best}`
+        : "Flagovaný tah bez uložené linie enginu.";
+  } else {
+    note.textContent =
+      "Odehraný průběh partie; na flagovaných tazích se zobrazí i linie enginu.";
+  }
+  card.append(note);
+
+  const tokens = document.createElement("div");
+  tokens.className = "pv-tokens game-tokens";
+  tokens.setAttribute("role", "group");
+  tokens.setAttribute("aria-label", "Tahy průběhu hry");
+  const addToken = (step, text, title, extraClass) => {
+    const token = document.createElement("button");
+    token.type = "button";
+    token.className = "pv-token game-token" + (extraClass ? " " + extraClass : "");
+    token.dataset.step = String(step);
+    token.textContent = text;
+    token.title = title;
+    token.addEventListener("click", () => {
+      stopGameReplay();
+      jumpGameReplay(step);
+    });
+    tokens.append(token);
+  };
+  addToken(0, "začátek", "Počáteční pozice před 1. tahem", "pv-token-start");
+  steps.forEach((step, index) => {
+    const item = step.ply;
+    const match = repertoireMatchForPly(item);
+    const isFlag = Boolean(CLASS_COLOR[item.class]) && !match;
+    addToken(
+      index + 1,
+      `${moveLabel(item.ply, item.mover_color)} ${item.san || item.uci || "?"}`,
+      match
+        ? `Gambit (kniha): ${match.name_cs}`
+        : isFlag
+          ? `${CLASS_LABEL[item.class]} · ${item.san || item.uci || "?"}`
+          : `Odehraný tah ${item.san || item.uci || "?"}`,
+      match ? "is-book" : isFlag ? "is-flagged" : ""
+    );
+  });
+  card.append(tokens);
+
+  const controls = document.createElement("div");
+  controls.className = "pv-controls";
+  const addButton = (act, label, title, onClick, extraClass) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn pv-btn" + (extraClass ? " " + extraClass : "");
+    button.dataset.gameAct = act;
+    button.textContent = label;
+    button.title = title;
+    button.addEventListener("click", onClick);
+    controls.append(button);
+  };
+  addButton("reset", "Na začátek", "Zpět na začátek partie (Home)", () => {
+    stopGameReplay();
+    jumpGameReplay(0);
+  });
+  addButton("prev", "Předchozí", "Předchozí odehraný tah (šipka vlevo)", () => {
+    stopGameReplay();
+    jumpGameReplay((GAME_REPLAY?.index || 0) - 1);
+  });
+  addButton(
+    "play",
+    "Přehrát",
+    "Přehrát nebo pozastavit průběh hry (mezerník)",
+    () => toggleGameReplayPlayback(),
+    "pv-play"
+  );
+  addButton("next", "Další", "Další odehraný tah (šipka vpravo)", () => {
+    stopGameReplay();
+    jumpGameReplay((GAME_REPLAY?.index || 0) + 1);
+  });
+  if (flagged && (pv.length || ply?.best)) {
+    addButton("line", "Přehrát linii", "Přepnout na linii enginu tohoto tahu a přehrát ji", () => {
+      stopGameReplay();
+      setGameReplayMode(false);
+      startPvPlayback();
+    });
+  }
+  card.append(controls);
+
+  const status = document.createElement("div");
+  status.className = "pv-status sr-only";
+  status.setAttribute("aria-live", "polite");
+  card.append(status);
+  card.append(gameReplayKeyHints());
+  box.append(card);
+  updateGameReplayUi();
+  const live = $("moment")?.querySelector(".game-replay .pv-status");
+  if (live) {
+    if (state.index === 0) live.textContent = "Začátek partie.";
+    else {
+      const step = steps[state.index - 1];
+      const item = step.ply;
+      live.textContent =
+        `Krok ${state.index} z ${total}: ${moveLabel(item.ply, item.mover_color)} ` +
+        `${item.san || item.uci || ""}`;
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -2902,7 +3474,19 @@ function refreshNoteEditor(ply) {
 function select(ply, opts = {}) {
   if (!ply) return;
   stopPvPlayback();
+  if (!opts.fromGameReplay) stopGameReplay();
   CURRENT_PLY = ply;
+  if (GAME_REPLAY_MODE && GAME_REPLAY_STEPS.length) {
+    if (!GAME_REPLAY) GAME_REPLAY = { index: 0, playing: false, timer: null };
+    let replayIndex = opts.gameReplayIndex;
+    if (replayIndex === undefined || replayIndex === null) {
+      const hit = GAME_REPLAY_STEPS.findIndex(
+        (step) => Number(step.ply.ply) === Number(ply.ply)
+      );
+      replayIndex = hit >= 0 ? hit + 1 : 0;
+    }
+    GAME_REPLAY.index = clampGameReplayIndex(replayIndex);
+  }
   const stalePositionResult = $("position-result");
   if (stalePositionResult) {
     stalePositionResult.hidden = true;
@@ -2916,7 +3500,8 @@ function select(ply, opts = {}) {
   updateEvalBar(ply);
   const root = $("detail");
   root.textContent = "";
-  root.dataset.class = ply.class || "";
+  const bookMatch = repertoireMatchForPly(ply);
+  root.dataset.class = bookMatch ? "book" : ply.class || "";
 
   const head = document.createElement("div");
   head.className = "hud-head";
@@ -2924,8 +3509,10 @@ function select(ply, opts = {}) {
   move.className = "hud-move";
   move.textContent = `${moveLabel(ply.ply, ply.mover_color)} ${ply.san || ply.uci || "?"}`;
   const sev = document.createElement("span");
-  sev.className = "hud-sev " + (ply.class || "");
-  sev.textContent = CLASS_LABEL[ply.class] || ply.class || "tah";
+  sev.className = "hud-sev " + (bookMatch ? "book" : ply.class || "");
+  sev.textContent = bookMatch
+    ? "gambit (kniha)"
+    : CLASS_LABEL[ply.class] || ply.class || "tah";
   const who = document.createElement("span");
   who.className = "hud-who";
   const mover = ply.mover_color === "white" ? "bílý" : "černý";
@@ -2967,13 +3554,25 @@ function select(ply, opts = {}) {
 
   const best = document.createElement("div");
   best.className = "hud-best";
-  if (ply.best) {
+  if (ply.best && !bookMatch) {
     const label = document.createElement("span");
     label.textContent = "místo toho:";
     const choice = document.createElement("b");
     choice.textContent = ply.best;
     best.append(label, choice);
     root.append(best);
+  }
+  if (bookMatch) {
+    const note = document.createElement("div");
+    note.className = "hud-book";
+    note.textContent =
+      `Gambitová linie ${bookMatch.name_cs}: tah ${moveLabel(ply.ply, ply.mover_color)} je ` +
+      "teoretická kniha, ne chyba." +
+      (bookMatch.strategic_idea_cs ? ` ${bookMatch.strategic_idea_cs}` : "");
+    note.title = bookMatch.common_pitfall_cs
+      ? `Pozor: ${bookMatch.common_pitfall_cs}`
+      : bookMatch.name_cs || "";
+    root.append(note);
   }
 
   // Qualitative PV board signal: forcing move the engine actually published.
@@ -3022,9 +3621,15 @@ function select(ply, opts = {}) {
   initPvPlayer(ply);
   renderMomentPanel();
   updateNextGapButton();
-  // The flag opens on the position after the played move (index -1 = flag
-  // view); the piece slides there from fen_before like a line step.
-  showPvStep(PV_PLAYER ? (PV_PLAYER.flagFen ? -1 : 0) : -1, { snap: opts.animate === false });
+  if (GAME_REPLAY_MODE && GAME_REPLAY_STEPS.length) {
+    showGameReplayStep(GAME_REPLAY.index, {
+      snap: opts.fromGameReplay || opts.animate === false,
+    });
+  } else {
+    // The flag opens on the position after the played move (index -1 = flag
+    // view); the piece slides there from fen_before like a line step.
+    showPvStep(PV_PLAYER ? (PV_PLAYER.flagFen ? -1 : 0) : -1, { snap: opts.animate === false });
+  }
   syncChartSelection(ply.ply);
   if (opts.reveal) revealDetail();
 }
@@ -3150,7 +3755,7 @@ function renderErrors(data) {
   const plies = data.plies || [];
   // Chronological: the user walks through the game, not through a severity sort.
   ALL_FLAGGED = plies
-    .filter((ply) => CLASS_COLOR[ply.class])
+    .filter((ply) => CLASS_COLOR[ply.class] && !isBookPly(ply))
     .sort((a, b) => Number(a.ply) - Number(b.ply));
   renderSideFilter();
   renderErrorList();
@@ -3195,9 +3800,10 @@ function renderNote(data) {
       "při rozdílu ukáže „ne porovnatelné“. Hry s matem jsou zvlášť."
   );
   bits.push(
-    "Šachovnice je replay bez generování legálních tahů: po výběru flagu ukáže pozici po " +
+    "Šachovnice ověřuje legálnost tahů: po výběru flagu ukáže pozici po " +
       "odehraném tahu s jeho šipkou (barva = závažnost), zelená = nejlepší tah enginu; " +
-      "linie enginu se přehrává po krocích. Figury: Cburnett (CC BY-SA 3.0)."
+      "linie enginu i přesný průběh hry se přehrávají po krocích. " +
+      "Gambitové tahy z knihy jsou označené jako kniha, ne chyba. Figury: Cburnett (CC BY-SA 3.0)."
   );
   $("note").textContent = bits.join(" ");
 }
@@ -3222,7 +3828,11 @@ async function render(data) {
   if (!povSource) povSource = "default";
   $("state").hidden = true;
   $("content").hidden = false;
+  stopGameReplay();
   LAST_TIMELINE = data;
+  GAME_REPLAY_MODE = false;
+  GAME_REPLAY_STEPS = buildGameReplaySteps(data);
+  GAME_REPLAY = { index: 0, playing: false, timer: null };
   try {
     const stored = await chrome.storage.local.get({ boardSize: 320, animSpeed: "normal" });
     applyAnimSpeed(stored.animSpeed);
@@ -3972,7 +4582,23 @@ document.addEventListener("keydown", (event) => {
   const key = event.key;
   const isSpace = key === " " || key === "Spacebar" || event.code === "Space";
   const onControl = Boolean(target && target.closest("button, a, [role='button']"));
-  if (PV_PLAYER && ((key === "," || key === "." || key === "0") || (isSpace && !onControl))) {
+  if (GAME_REPLAY_MODE && GAME_REPLAY && GAME_REPLAY_STEPS.length) {
+    if (isSpace && !onControl) {
+      event.preventDefault();
+      if (!event.repeat) toggleGameReplayPlayback();
+      return;
+    }
+    if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) {
+      event.preventDefault();
+      stopGameReplay();
+      if (key === "Home") jumpGameReplay(0);
+      else if (key === "End") jumpGameReplay(GAME_REPLAY_STEPS.length);
+      else if (key === "ArrowLeft") jumpGameReplay((GAME_REPLAY.index || 0) - 1);
+      else jumpGameReplay((GAME_REPLAY.index || 0) + 1);
+      return;
+    }
+  }
+  if (!GAME_REPLAY_MODE && PV_PLAYER && ((key === "," || key === "." || key === "0") || (isSpace && !onControl))) {
     event.preventDefault();
     if (key === ",") {
       stopPvPlayback();

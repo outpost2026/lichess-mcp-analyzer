@@ -141,6 +141,49 @@ def test_best_pv_and_played_pv_are_additive_projections_of_engine_lines():
     assert "played_pv" not in payload["plies"][1]
 
 
+def test_best_san_and_uci_are_derived_from_legal_legacy_uci():
+    white = _white()
+    move = white.moves[0]
+    move.fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+    move.move_uci = "e2e4"
+    move.move_san = "e4"
+    move.best_move_uci = "d2d4"
+    move.best_move_san = ""  # legacy cache: exact UCI exists, SAN was never stored
+    payload = build_full_game(white)
+    validate_game_full(payload)
+    entry = payload["plies"][0]
+    assert entry["best"] == "d4"
+    assert entry["best_uci"] == "d2d4"
+    # An illegal legacy UCI is never published as an arrow target.
+    move.best_move_uci = "d2d5"
+    move.best_move_san = "d4"
+    payload = build_full_game(white)
+    validate_game_full(payload)
+    assert payload["plies"][0]["best"] == "d4"
+    assert "best_uci" not in payload["plies"][0]
+
+
+def test_gambit_repertoire_matches_are_added_to_game():
+    white = _white()
+    black = _black()
+    white.moves[0].move_uci = "e2e4"
+    white.moves[1].move_uci = "f2f4"
+    black.moves[0].move_uci = "e7e5"
+    black.moves[1].move_uci = "d7d5"
+    white.game.opening_eco = "C30"
+    black.game.opening_eco = "C30"
+    payload = build_full_game(white, black)
+    validate_game_full(payload)
+    matches = payload["game"]["repertoire_matches"]
+    assert len(matches) == 1
+    assert matches[0]["id"] == "kings_gambit"
+    assert matches[0]["name_cs"] == "Královský gambit"
+    assert matches[0]["side"] == "white"
+    assert matches[0]["gambit_ply"] == 3
+    assert matches[0]["matched_by"] == "uci_prefix"
+    assert matches[0]["strategic_idea_cs"]
+
+
 def test_played_pv_is_omitted_when_played_move_is_outside_measured_lines():
     white = _with_engine_lines(
         _white(),

@@ -435,13 +435,15 @@ výsledek je `status="partial"` s pojmenovanou dírou.
 | `plies[].win_prob_white_*` | White POV: pro Černého `1 − p` ( ne znaménkem) |
 | `plies[].cp_loss` | `>= 0`; `null` právě když `analyzed=false` |
 | `plies[].best_pv` / `played_pv` | aditivní volitelné od 2026-12-27 (ext 0.8.3): naměřená rank-1 linie / linie odehraného tahu z `engine_lines`, max 12 SAN; chybějící linie se vynechá, nedopočítává |
+| `plies[].best_uci` | aditivní volitelné (ext 0.9.3): legální UCI best tahu z `best_move_uci`; `best` SAN se pro legacy cache dopočítá kanonicky z tohoto UCI |
+| `game.repertoire_matches` | aditivní volitelné (ext 0.9.3): deterministické shody Gambit KB pro obě strany (`id`, `name_cs`, `side`, `gambit_ply`, `matched_by`, `strategic_idea_cs`, `common_pitfall_cs`); chybějící = žádný známý gambit |
 | `human_notes_v1` / `human_review_v1` | samostatné artefakty S-vrstvy (2026-12-28): `schemas/human_notes_v1.json`, `data/human_notes/`, `data/human_review/`; nejsou poli tohoto kontraktu |
 
 **Invarianty `validate_game_full()`** (1–9): konstanty `schema`/`v`/`pov`, `status ∈ {complete,partial}`;
 plies striktně rostoucí bez duplicit v `1..plies_total`; `mover_color` dle parity;
 `eval_*_white_cp == ±eval_*_mover_cp` (tolerance 1e-6); `cp_loss >= 0` a `null` jen u
 nezměřeného tahu; `unanalyzed_plies` = přesně nezměřené plies; `complete` nepřipouští díru;
-`missing_plies` a `plies` se nepřekrývají; `source` má obě barvy. Testy: `tests/test_game_full.py` (14).
+`missing_plies` a `plies` se nepřekrývají; `source` má obě barvy. Testy: `tests/test_game_full.py` (20).
 
 **Partial kontrakt (T3.4):** jen jedna barva → `partial` + `missing_colours`; legacy cache bez
 `game_plies_total` → `partial`, `plies_total=null`; engine timeout → ply s `analyzed=false`.
