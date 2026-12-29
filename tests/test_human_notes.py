@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import sys
 import threading
 import urllib.error
@@ -285,6 +286,55 @@ def test_bridge_notes_roundtrip_snapshot_schema_and_delete(notes_bridge):
         body={"kind": "move", "ply": 44, "text": ""},
     )
     assert status == 200 and doc["move_notes"] == []
+
+
+def test_notes_post_syncs_human_archive_tables(notes_bridge, tmp_path):
+    base = notes_bridge["base"]
+    status, _ = _call(
+        base,
+        f"/games/{GAME}/notes?color=black&depth=16",
+        method="POST",
+        body={
+            "kind": "move",
+            "ply": 44,
+            "san": "Ne5",
+            "uci": "g6e5",
+            "text": "sync test",
+            "written_after_analysis": True,
+        },
+    )
+    assert status == 200
+    status, _ = _call(
+        base,
+        f"/games/{GAME}/notes",
+        method="POST",
+        body={"kind": "game", "id": "game", "text": "game takeaway"},
+    )
+    assert status == 200
+    with sqlite3.connect(str(tmp_path / "analytics.db")) as conn:
+        conn.row_factory = sqlite3.Row
+        notes = [dict(row) for row in conn.execute("SELECT * FROM human_notes").fetchall()]
+        games = [dict(row) for row in conn.execute("SELECT * FROM human_games").fetchall()]
+        events = conn.execute("SELECT COUNT(*) FROM human_events").fetchone()[0]
+    assert len(notes) == 2
+    move = next(n for n in notes if n["kind"] == "move")
+    assert move["game_id"] == GAME and move["color"] == "black" and move["ply"] == 44
+    assert move["text"] == "sync test"
+    assert move["snapshot_classification"] == "blunder"
+    assert move["snapshot_cp_loss"] == 644.0
+    game_note = next(n for n in notes if n["kind"] == "game")
+    assert game_note["text"] == "game takeaway"
+    assert len(games) == 1
+    assert games[0]["game_id"] == GAME and games[0]["color"] == "black"
+    assert games[0]["stale_review"] == 1 and games[0]["stale_reason"] == "review_missing"
+    assert games[0]["game_note_text"] == "game takeaway"
+    assert events == 0  # events come from human_review; none exists yet
+    status, human = _call(base, "/analytics/human")
+    assert status == 200
+    assert human["schema_version"] == "2"
+    assert human["notes"]["total"] == 2
+    assert human["unreviewed_games"] == [GAME]
+    assert human["stale_reviews"] == {GAME: "review_missing"}
 
 
 def test_bridge_notes_auth_validation_limits_and_corruption(notes_bridge):

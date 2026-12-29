@@ -866,6 +866,13 @@ def test_analytics_endpoints(bridge):
     assert isinstance(openings["openings"], list)
     assert openings["source"] == "analytics.db"
 
+    status, human, _ = call(bridge["base"], "/analytics/human", token=TOKEN)
+    assert status == 200
+    assert human["schema_version"] == "2"
+    assert human["notes"]["total"] == 0
+    assert human["events"]["total"] == 0
+    assert human["games"]["total"] == 0
+
     status, _, _ = call(bridge["base"], "/analytics/game?game=zzzzzzzz&color=white", token=TOKEN)
     assert status == 404
 

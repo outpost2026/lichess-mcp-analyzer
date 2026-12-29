@@ -8,6 +8,13 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [SQLITE-ARCHIVE v2] 2026-12-29: SQLite archiv jako perzistentní výzkumná vrstva (bridge 0.9.2, extension 0.9.2)
+
+- **`data/analytics.db` Archive v2 (`scripts/analytics_db.py`, `ARCHIVE_SCHEMA_VERSION = "2"`):** stávající engine projekce (`games`, `flags`, `patterns`, `phases`, `narratives`, `pattern_catalog`) rozšířená o clock/eval pole ve `flags`: `wp_loss`, `clock_remaining_s`, `time_spent_s`, `motif`, `eval_before_mover_cp`, `eval_after_mover_cp`, `played_rank`, `prev_move`, `patterns_json` (všechny patterny tahu; `pattern_id` zůstává první), `unclassified_reason`; indexy `idx_flags_class`, `idx_flags_pattern`.
+- **S-vrstva v SQLite (`human_notes`, `human_games`, `human_events`, `store_meta`):** tenká joinovatelná projekce `data/human_notes/` + `data/human_review/` + P0 event store; klíč `(game_id, color, ply)`, `dataset_sha256` shodný s P0 `dataset_meta.json`; `stale_review` / `stale_reason` freshness guard (`review_missing`, `notes_newer_than_review`); `store_meta` nese `archive_schema_version`, čas syncu, počty a seznamy stale/unreviewed. Full report JSON zůstává na disku jako source of truth.
+- **Automatický sync (`sync_human_feedback`):** bridge po dokončení jobu, `/analytics/ingest`, dedup cesta i `POST /games/{id}/notes` (best-effort, nikdy neshodí request); `scripts/human_review.py` po zápisu review do `<data>/human_review/`; CLI `scripts/analytics_db.py --sync-human` / `--rebuild --sync-human`. Nový read-only endpoint `GET /analytics/human` (`human_archive_summary`).
+- **Ověřeno:** 1068 testů (enriched flags, sync archive, idempotence, stale review, duplicate raw note, notes POST → DB, review CLI → DB, `/analytics/human`); live DB: 909 game rows, 6641 flags, 130 human_notes (116 move + 14 game, 21 her), 139 human_events (117 flagů, 103 s poznámkou), 3 unreviewed.
+
 ## [UX-T1B + CODEBOOK v1] 2026-12-28: top time-spend tahy v dashboardu, kódovník AUTO_SCRIPT / ENGINE_UNDERSTANDING / CALCULATION_NARROWING (bridge 0.9.1, extension 0.9.2)
 
 - **Bridge 0.9.1 (`/games/{id}/clocks`, `clock_timeline_for_game`):** read-only measured clock timeline z `data/pgn_cache/<id>.clocks.pgn` (SAN, mover_color, `time_spent_s`, `clock_remaining_s`); žádné dopočítané hodnoty, chybějící clock = `clock_data_unavailable` / vynechaný řádek.

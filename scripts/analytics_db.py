@@ -1,14 +1,16 @@
-"""Bridge-side analytics store for the Lichess coaching add-on.
+"""Bridge-side analytics archive for the Lichess coaching add-on.
 
-D52/D53: this is a *derived projection* of existing report JSON files. It never
-changes compact/detailed/game_full schemas and is rebuildable from
-`data/reports/`. Only already-detected pattern IDs are recorded; no new
-pattern detector and no fabricated statistics.
+D52/D53: this is a *derived projection* of existing report JSON files plus the
+S-layer (human notes / human review / P0 event store). It never changes
+compact/detailed/game_full schemas and is rebuildable from `data/`.
+Only already-detected pattern IDs are recorded; no new pattern detector and no
+fabricated statistics.
 
-High-SNR projection only: the extra columns answer a concrete question that
-otherwise requires opening the JSON (sample size, mate-clean ACPL, played/best
-move, phase, mate role, pattern frequency/plies, phase profile, mitigation in
-a 7-row catalog). Per-move evaluations, PVs and prompts stay in the JSON/cache.
+Archive v2 keeps the high-SNR engine projection (games/flags/patterns/phases/
+narratives) and adds correlation-ready S-layer tables (human_notes, human_games,
+human_events) plus a small `store_meta` table. Full JSON stays on disk as the
+source of truth for PVs/FEN/engine lines; SQLite stores compact scalars,
+small JSON lists (patterns/cause codes) and joins on (game_id, color, ply).
 """
 
 from __future__ import annotations
@@ -34,6 +36,8 @@ from scripts.acpl_metrics import (  # noqa: E402
     clean_acpl,
     clean_phases,
 )
+
+ARCHIVE_SCHEMA_VERSION = "2"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS games (
@@ -73,6 +77,16 @@ CREATE TABLE IF NOT EXISTS flags (
     best TEXT,
     phase TEXT,
     mate_role TEXT,
+    wp_loss REAL,
+    clock_remaining_s REAL,
+    time_spent_s REAL,
+    motif TEXT,
+    eval_before_mover_cp REAL,
+    eval_after_mover_cp REAL,
+    played_rank INTEGER,
+    prev_move TEXT,
+    patterns_json TEXT,
+    unclassified_reason TEXT,
     PRIMARY KEY (game_id, color, ply)
 );
 CREATE TABLE IF NOT EXISTS patterns (
@@ -89,6 +103,8 @@ CREATE TABLE IF NOT EXISTS patterns (
 );
 CREATE INDEX IF NOT EXISTS idx_games_speed ON games(speed);
 CREATE INDEX IF NOT EXISTS idx_patterns_id ON patterns(pattern_id);
+CREATE INDEX IF NOT EXISTS idx_flags_class ON flags(class);
+CREATE INDEX IF NOT EXISTS idx_flags_pattern ON flags(pattern_id);
 CREATE TABLE IF NOT EXISTS phases (
     game_id TEXT NOT NULL,
     color TEXT NOT NULL,
@@ -129,6 +145,95 @@ CREATE TABLE IF NOT EXISTS narratives (
     cache_identity TEXT,
     cost_usd REAL,
     PRIMARY KEY (game_id, color)
+);
+CREATE TABLE IF NOT EXISTS human_notes (
+    note_id TEXT PRIMARY KEY,
+    game_id TEXT NOT NULL,
+    color TEXT,
+    kind TEXT NOT NULL,
+    ply INTEGER,
+    san TEXT,
+    uci TEXT,
+    text TEXT NOT NULL,
+    written_after_analysis INTEGER NOT NULL DEFAULT 1,
+    created TEXT,
+    updated TEXT,
+    snapshot_classification TEXT,
+    snapshot_cp_loss REAL,
+    snapshot_best_move_san TEXT,
+    snapshot_eval_before_mover_cp REAL,
+    snapshot_eval_after_mover_cp REAL,
+    snapshot_depth INTEGER,
+    snapshot_source_report TEXT,
+    source_file TEXT,
+    ingested_ts INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_human_notes_game ON human_notes(game_id, kind, ply);
+CREATE TABLE IF NOT EXISTS human_games (
+    game_id TEXT PRIMARY KEY,
+    color TEXT,
+    opening TEXT,
+    result TEXT,
+    termination TEXT,
+    date TEXT,
+    time_control TEXT,
+    depth INTEGER,
+    flagged_total INTEGER,
+    commented_count INTEGER,
+    comment_coverage REAL,
+    game_note_text TEXT,
+    game_note_written_after_analysis INTEGER,
+    review_file TEXT,
+    report_file TEXT,
+    pgn_file TEXT,
+    notes_updated TEXT,
+    review_generated TEXT,
+    stale_review INTEGER NOT NULL DEFAULT 0,
+    stale_reason TEXT,
+    dataset_sha256 TEXT,
+    ingested_ts INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS human_events (
+    event_id TEXT PRIMARY KEY,
+    game_id TEXT NOT NULL,
+    color TEXT,
+    ply INTEGER NOT NULL,
+    san TEXT,
+    move_label TEXT,
+    kind TEXT NOT NULL,
+    is_flag INTEGER NOT NULL DEFAULT 0,
+    has_note INTEGER NOT NULL DEFAULT 0,
+    classification TEXT,
+    cp_loss REAL,
+    wp_loss REAL,
+    best_move_san TEXT,
+    eval_before_mover_cp REAL,
+    eval_after_mover_cp REAL,
+    played_rank INTEGER,
+    game_impact TEXT,
+    phase TEXT,
+    motif TEXT,
+    patterns_json TEXT,
+    clock_remaining_s REAL,
+    time_spent_s REAL,
+    author_text TEXT,
+    written_after_analysis INTEGER,
+    cause_codes_json TEXT,
+    note_state TEXT,
+    source_report TEXT,
+    source_review TEXT,
+    dataset_sha256 TEXT,
+    ingested_ts INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_human_events_game ON human_events(game_id, color, ply);
+CREATE INDEX IF NOT EXISTS idx_human_events_kind ON human_events(kind);
+CREATE INDEX IF NOT EXISTS idx_human_events_class ON human_events(classification);
+CREATE INDEX IF NOT EXISTS idx_human_events_phase ON human_events(phase);
+CREATE INDEX IF NOT EXISTS idx_human_events_note ON human_events(has_note);
+CREATE INDEX IF NOT EXISTS idx_human_events_clock ON human_events(clock_remaining_s);
+CREATE TABLE IF NOT EXISTS store_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
 );
 """
 
@@ -179,7 +284,22 @@ def _connect(db_path: str) -> sqlite3.Connection:
     _ensure_columns(
         conn,
         "flags",
-        {"move": "TEXT", "best": "TEXT", "phase": "TEXT", "mate_role": "TEXT"},
+        {
+            "move": "TEXT",
+            "best": "TEXT",
+            "phase": "TEXT",
+            "mate_role": "TEXT",
+            "wp_loss": "REAL",
+            "clock_remaining_s": "REAL",
+            "time_spent_s": "REAL",
+            "motif": "TEXT",
+            "eval_before_mover_cp": "REAL",
+            "eval_after_mover_cp": "REAL",
+            "played_rank": "INTEGER",
+            "prev_move": "TEXT",
+            "patterns_json": "TEXT",
+            "unclassified_reason": "TEXT",
+        },
     )
     _ensure_columns(conn, "patterns", {"freq": "INTEGER", "plies": "TEXT"})
     _ensure_columns(
@@ -253,11 +373,13 @@ def ingest_report(db_path: str, path: str) -> dict[str, int]:
             if not game_id:
                 continue
             phase_by_ply: dict[int, str] = {}
+            detailed_by_ply: dict[int, dict[str, Any]] = {}
             for item in detailed_flags:
                 try:
                     ply = int(item["ply"])
                 except (KeyError, TypeError, ValueError):
                     continue
+                detailed_by_ply[ply] = item
                 if item.get("phase"):
                     phase_by_ply[ply] = str(item["phase"])
             clean, excluded, _ = clean_acpl(summary, analysis, flags, phase_stats)
@@ -334,17 +456,36 @@ def ingest_report(db_path: str, path: str) -> dict[str, int]:
                     ply_key = int(flag.get("ply"))
                 except (TypeError, ValueError):
                     ply_key = None
+                detail = detailed_by_ply.get(ply_key or -1, {})
+                patterns_json = (
+                    json.dumps(patterns, ensure_ascii=False, separators=(",", ":"))
+                    if patterns
+                    else None
+                )
                 conn.execute(
                     """INSERT INTO flags
                        (game_id, color, ply, class, cp_loss, game_impact, pattern_id,
-                        why, move, best, phase, mate_role)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                        why, move, best, phase, mate_role, wp_loss,
+                        clock_remaining_s, time_spent_s, motif,
+                        eval_before_mover_cp, eval_after_mover_cp, played_rank,
+                        prev_move, patterns_json, unclassified_reason)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                        ON CONFLICT(game_id, color, ply) DO UPDATE SET
                          class=excluded.class, cp_loss=excluded.cp_loss,
                          game_impact=excluded.game_impact,
                          pattern_id=excluded.pattern_id, why=excluded.why,
                          move=excluded.move, best=excluded.best,
-                         phase=excluded.phase, mate_role=excluded.mate_role""",
+                         phase=excluded.phase, mate_role=excluded.mate_role,
+                         wp_loss=excluded.wp_loss,
+                         clock_remaining_s=excluded.clock_remaining_s,
+                         time_spent_s=excluded.time_spent_s,
+                         motif=excluded.motif,
+                         eval_before_mover_cp=excluded.eval_before_mover_cp,
+                         eval_after_mover_cp=excluded.eval_after_mover_cp,
+                         played_rank=excluded.played_rank,
+                         prev_move=excluded.prev_move,
+                         patterns_json=excluded.patterns_json,
+                         unclassified_reason=excluded.unclassified_reason""",
                     (
                         game_id,
                         color,
@@ -358,6 +499,16 @@ def ingest_report(db_path: str, path: str) -> dict[str, int]:
                         flag.get("best"),
                         phase_by_ply.get(ply_key) if ply_key is not None else None,
                         role,
+                        flag.get("wp_loss", detail.get("wp_loss")),
+                        flag.get("clock_remaining_s", detail.get("clock_remaining_s")),
+                        flag.get("time_spent_s", detail.get("time_spent_s")),
+                        detail.get("motif"),
+                        detail.get("eval_before_mover_cp"),
+                        detail.get("eval_after_mover_cp"),
+                        detail.get("played_rank"),
+                        flag.get("prev_move") or detail.get("prev_move"),
+                        patterns_json,
+                        detail.get("unclassified_reason"),
                     ),
                 )
                 counts["flags"] += 1
@@ -457,6 +608,53 @@ def summary(db_path: str, speed: str | None = None) -> dict[str, Any]:
             "flags": flags,
             "mate_blocks": mate,
         }
+
+
+def human_archive_summary(db_path: str) -> dict[str, Any]:
+    """Freshness + coverage snapshot of the S-layer archive (read-only)."""
+    with _connect(db_path) as conn:
+        meta = {
+            str(row["key"]): row["value"]
+            for row in conn.execute("SELECT key, value FROM store_meta").fetchall()
+        }
+        notes = dict(
+            conn.execute(
+                "SELECT COUNT(*) AS total, "
+                "COALESCE(SUM(CASE WHEN kind='move' THEN 1 ELSE 0 END), 0) AS move_notes, "
+                "COALESCE(SUM(CASE WHEN kind='game' THEN 1 ELSE 0 END), 0) AS game_notes, "
+                "COALESCE(SUM(CASE WHEN written_after_analysis=0 THEN 1 ELSE 0 END), 0) "
+                "AS written_before_analysis FROM human_notes"
+            ).fetchone()
+        )
+        events = dict(
+            conn.execute(
+                "SELECT COUNT(*) AS total, "
+                "COALESCE(SUM(is_flag), 0) AS flags, "
+                "COALESCE(SUM(has_note), 0) AS noted, "
+                "COALESCE(SUM(CASE WHEN is_flag=1 AND has_note=1 THEN 1 ELSE 0 END), 0) "
+                "AS noted_flags FROM human_events"
+            ).fetchone()
+        )
+        games = dict(
+            conn.execute(
+                "SELECT COUNT(*) AS total, COALESCE(SUM(stale_review), 0) AS stale FROM human_games"
+            ).fetchone()
+        )
+    synced = meta.get("human_feedback_synced_ts")
+    return {
+        "schema_version": meta.get("archive_schema_version"),
+        "synced_ts": int(synced) if synced else None,
+        "dataset_sha256": meta.get("human_feedback_dataset_sha256"),
+        "notes": notes,
+        "events": events,
+        "games": games,
+        "flag_comment_coverage": (
+            round(events["noted_flags"] / events["flags"], 4) if events["flags"] else None
+        ),
+        "unreviewed_games": json.loads(meta.get("human_feedback_unreviewed_games") or "[]"),
+        "stale_reviews": json.loads(meta.get("human_feedback_stale_reviews") or "{}"),
+        "warnings": json.loads(meta.get("human_feedback_warnings") or "[]"),
+    }
 
 
 def top_patterns(db_path: str, limit: int = 20) -> list[dict[str, Any]]:
@@ -867,17 +1065,390 @@ def rebuild(reports_dir: str, db_path: str | None = None) -> dict[str, int]:
     return counts
 
 
+def _latest_review_docs(reviews_dir: str) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    for path in sorted(glob(os.path.join(reviews_dir, "*.json"))):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(doc, dict) or doc.get("schema") != "human_review_v1":
+            continue
+        gid = str(doc.get("game_id") or "")
+        if not gid:
+            continue
+        current = out.get(gid)
+        if current is None or str(doc.get("generated") or "") >= str(
+            current.get("generated") or ""
+        ):
+            out[gid] = doc
+    return out
+
+
+def _color_from_latest_report(game_id: str, reports_dir: str) -> str | None:
+    hits = sorted(
+        glob(os.path.join(reports_dir, f"single_game_{game_id}_*.json")),
+        key=os.path.getmtime,
+        reverse=True,
+    )
+    for path in hits:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(doc, dict):
+            color = ((doc.get("compact") or {}).get("game") or {}).get("color")
+            if color not in ("white", "black"):
+                color = ((doc.get("detailed") or {}).get("game") or {}).get("color")
+            if color in ("white", "black"):
+                return str(color)
+    return None
+
+
+def sync_human_feedback(db_path: str, data_dir: str | None = None) -> dict[str, Any]:
+    """Refresh the correlation-ready S-layer archive from human files (offline).
+
+    Reads raw ``human_notes`` + existing ``human_review`` + deterministic P0
+    event store (reports/PGN clocks). It never mutates source files and never
+    calls an LLM. Idempotent: derived S-layer tables are replaced atomically.
+    """
+    data_dir = data_dir or os.path.join(ROOT, "data")
+    notes_dir = os.path.join(data_dir, "human_notes")
+    reviews_dir = os.path.join(data_dir, "human_review")
+    reports_dir = os.path.join(data_dir, "reports")
+    from lichess_analyzer_mcp.services.human_feedback_retrieval import (  # noqa: PLC0415
+        build_event_store,
+        dataset_hash,
+    )
+
+    events, games, _sources, warnings = build_event_store(data_dir)
+    now = int(time.time() * 1000)
+    dataset_sha = dataset_hash(events, games)
+    games_by_id = {str(game.get("game_id") or ""): game for game in games}
+    reviews_by_game = _latest_review_docs(reviews_dir)
+
+    raw_docs: dict[str, dict[str, Any]] = {}
+    for path in sorted(glob(os.path.join(notes_dir, "*.json"))):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(doc, dict):
+            continue
+        gid = str(doc.get("game_id") or os.path.splitext(os.path.basename(path))[0])
+        raw_docs[gid] = doc
+    color_by_game: dict[str, str | None] = {}
+    for gid in raw_docs:
+        color = (games_by_id.get(gid) or {}).get("color")
+        if color not in ("white", "black"):
+            color = _color_from_latest_report(gid, reports_dir)
+        color_by_game[gid] = color if color in ("white", "black") else None
+
+    # Keyed by note_id so a corrupt duplicate in a raw file cannot abort the
+    # whole sync; the last occurrence wins, matching the ON CONFLICT contract.
+    note_rows_by_id: dict[str, tuple[Any, ...]] = {}
+    for gid, doc in raw_docs.items():
+        color = color_by_game[gid]
+        source_file = f"{gid}.json"
+        for item in doc.get("move_notes") or []:
+            if not isinstance(item, dict):
+                continue
+            try:
+                ply_int = int(item.get("ply"))
+            except (TypeError, ValueError):
+                continue
+            snap = (
+                item.get("engine_snapshot") if isinstance(item.get("engine_snapshot"), dict) else {}
+            )
+            note_rows_by_id[f"{gid}:move:{ply_int}"] = (
+                f"{gid}:move:{ply_int}",
+                gid,
+                color,
+                "move",
+                ply_int,
+                str(item.get("san") or ""),
+                str(item.get("uci") or ""),
+                str(item.get("text") or ""),
+                int(bool(item.get("written_after_analysis", True))),
+                str(item.get("created") or ""),
+                str(item.get("updated") or ""),
+                snap.get("classification"),
+                snap.get("cp_loss"),
+                snap.get("best_move_san"),
+                snap.get("eval_before_mover_cp"),
+                snap.get("eval_after_mover_cp"),
+                snap.get("depth"),
+                snap.get("source_report"),
+                source_file,
+                now,
+            )
+        for item in doc.get("game_notes") or []:
+            if not isinstance(item, dict):
+                continue
+            local_id = str(item.get("id") or "game")
+            note_rows_by_id[f"{gid}:game:{local_id}"] = (
+                f"{gid}:game:{local_id}",
+                gid,
+                color,
+                "game",
+                None,
+                None,
+                None,
+                str(item.get("text") or ""),
+                int(bool(item.get("written_after_analysis", True))),
+                str(item.get("created") or ""),
+                str(item.get("updated") or ""),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                source_file,
+                now,
+            )
+    note_rows = list(note_rows_by_id.values())
+
+    stale_games: dict[str, str] = {}
+    unreviewed_games: list[str] = []
+    for gid, doc in raw_docs.items():
+        review = reviews_by_game.get(gid)
+        if not review:
+            unreviewed_games.append(gid)
+            stale_games[gid] = "review_missing"
+            continue
+        notes_updated = str(doc.get("updated") or "")
+        reviewed_updated = str((review.get("source") or {}).get("notes_updated") or "")
+        if notes_updated and reviewed_updated and notes_updated != reviewed_updated:
+            stale_games[gid] = "notes_newer_than_review"
+
+    human_games: list[tuple[Any, ...]] = []
+    for gid, game in sorted(games_by_id.items()):
+        raw = raw_docs.get(gid) or {}
+        review = reviews_by_game.get(gid) or {}
+        summary_data = game.get("engine_summary") or {}
+        game_note = game.get("game_note") or {}
+        source = game.get("source") or {}
+        stale_reason = stale_games.get(gid, "")
+        human_games.append(
+            (
+                gid,
+                game.get("color"),
+                game.get("opening"),
+                game.get("result"),
+                game.get("termination"),
+                game.get("date"),
+                game.get("time_control"),
+                game.get("depth"),
+                summary_data.get("flagged_total"),
+                len(summary_data.get("commented_flags") or []),
+                summary_data.get("comment_coverage"),
+                game_note.get("text") or None,
+                None
+                if game_note.get("written_after_analysis") is None
+                else int(bool(game_note.get("written_after_analysis"))),
+                source.get("review"),
+                source.get("report"),
+                source.get("pgn"),
+                raw.get("updated"),
+                review.get("generated"),
+                int(bool(stale_reason)),
+                stale_reason or None,
+                dataset_sha,
+                now,
+            )
+        )
+    for gid in sorted(unreviewed_games):
+        doc = raw_docs[gid]
+        game_notes = [g for g in (doc.get("game_notes") or []) if isinstance(g, dict)]
+        game_note_text = " ".join(
+            str(g.get("text") or "").strip() for g in game_notes if str(g.get("text") or "").strip()
+        )
+        written = (
+            int(bool(game_notes[0].get("written_after_analysis")))
+            if game_notes and game_notes[0].get("written_after_analysis") is not None
+            else None
+        )
+        human_games.append(
+            (
+                gid,
+                color_by_game.get(gid),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                game_note_text or None,
+                written,
+                None,
+                None,
+                None,
+                doc.get("updated"),
+                None,
+                1,
+                "review_missing",
+                None,
+                now,
+            )
+        )
+
+    human_events: list[tuple[Any, ...]] = []
+    for event in events:
+        engine = event.get("engine_fact") if isinstance(event.get("engine_fact"), dict) else {}
+        author = event.get("author_claim") if isinstance(event.get("author_claim"), dict) else {}
+        interp = (
+            event.get("analyst_interpretation")
+            if isinstance(event.get("analyst_interpretation"), dict)
+            else {}
+        )
+        source = event.get("source") if isinstance(event.get("source"), dict) else {}
+        written = author.get("written_after_analysis")
+        human_events.append(
+            (
+                str(event.get("event_id") or ""),
+                str(event.get("game_id") or ""),
+                event.get("color"),
+                int(event.get("ply") or 0),
+                str(event.get("san") or ""),
+                str(event.get("move_label") or ""),
+                str(event.get("kind") or ""),
+                int(bool(event.get("is_flag"))),
+                int(bool(event.get("has_note"))),
+                event.get("classification"),
+                engine.get("cp_loss"),
+                engine.get("wp_loss"),
+                engine.get("best_move_san"),
+                engine.get("eval_before_mover_cp"),
+                engine.get("eval_after_mover_cp"),
+                engine.get("played_rank"),
+                engine.get("game_impact"),
+                event.get("phase"),
+                event.get("motif"),
+                json.dumps(event.get("patterns") or [], ensure_ascii=False, separators=(",", ":")),
+                engine.get("clock_remaining_s"),
+                engine.get("time_spent_s"),
+                author.get("text") or None,
+                None if written is None else int(bool(written)),
+                json.dumps(
+                    interp.get("cause_codes") or [], ensure_ascii=False, separators=(",", ":")
+                ),
+                interp.get("note_state"),
+                source.get("report"),
+                source.get("review"),
+                dataset_sha,
+                now,
+            )
+        )
+
+    with _connect(db_path) as conn:
+        conn.execute("DELETE FROM human_notes")
+        conn.execute("DELETE FROM human_events")
+        conn.execute("DELETE FROM human_games")
+        conn.executemany(
+            """INSERT INTO human_notes
+               (note_id, game_id, color, kind, ply, san, uci, text,
+                written_after_analysis, created, updated, snapshot_classification,
+                snapshot_cp_loss, snapshot_best_move_san, snapshot_eval_before_mover_cp,
+                snapshot_eval_after_mover_cp, snapshot_depth, snapshot_source_report,
+                source_file, ingested_ts)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            note_rows,
+        )
+        conn.executemany(
+            """INSERT INTO human_games
+               (game_id, color, opening, result, termination, date, time_control,
+                depth, flagged_total, commented_count, comment_coverage,
+                game_note_text, game_note_written_after_analysis, review_file,
+                report_file, pgn_file, notes_updated, review_generated, stale_review,
+                stale_reason, dataset_sha256, ingested_ts)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            human_games,
+        )
+        conn.executemany(
+            """INSERT INTO human_events
+               (event_id, game_id, color, ply, san, move_label, kind, is_flag, has_note,
+                classification, cp_loss, wp_loss, best_move_san, eval_before_mover_cp,
+                eval_after_mover_cp, played_rank, game_impact, phase, motif, patterns_json,
+                clock_remaining_s, time_spent_s, author_text, written_after_analysis,
+                cause_codes_json, note_state, source_report, source_review, dataset_sha256,
+                ingested_ts)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            human_events,
+        )
+        meta = {
+            "archive_schema_version": ARCHIVE_SCHEMA_VERSION,
+            "human_feedback_synced_ts": str(now),
+            "human_feedback_dataset_sha256": dataset_sha,
+            "human_feedback_counts": json.dumps(
+                {
+                    "human_notes": len(note_rows),
+                    "human_games": len(human_games),
+                    "human_events": len(human_events),
+                    "unreviewed_games": len(unreviewed_games),
+                    "stale_reviews": len(stale_games),
+                    "warnings": len(warnings),
+                },
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ),
+            "human_feedback_unreviewed_games": json.dumps(sorted(unreviewed_games)),
+            "human_feedback_stale_reviews": json.dumps(stale_games, sort_keys=True),
+            "human_feedback_warnings": json.dumps(warnings, ensure_ascii=False),
+        }
+        for key, value in meta.items():
+            conn.execute(
+                "INSERT INTO store_meta(key, value) VALUES(?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (key, value),
+            )
+    return {
+        "human_notes": len(note_rows),
+        "human_games": len(human_games),
+        "human_events": len(human_events),
+        "unreviewed_games": sorted(unreviewed_games),
+        "stale_reviews": sorted(stale_games),
+        "warnings": warnings,
+    }
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Lichess coach analytics DB (D52/D53)")
     default_reports = os.path.join(ROOT, "data", "reports")
     parser.add_argument("--reports", default=default_reports)
     parser.add_argument("--db", default="", help="DB path (default: data/analytics.db)")
     parser.add_argument(
+        "--data-dir", default="", help="data dir for human feedback (default: ROOT/data)"
+    )
+    parser.add_argument(
         "--rebuild", action="store_true", help="upsert all data/reports/single_game_*.json"
+    )
+    parser.add_argument(
+        "--sync-human",
+        action="store_true",
+        help="refresh human_notes/human_games/human_events archive tables",
     )
     args = parser.parse_args(argv)
     db_path = args.db or default_db_path(args.reports)
-    payload: dict[str, Any] = rebuild(args.reports, db_path) if args.rebuild else summary(db_path)
+    data_dir = args.data_dir or os.path.join(ROOT, "data")
+    if args.rebuild and args.sync_human:
+        payload: dict[str, Any] = {
+            "reports": rebuild(args.reports, db_path),
+            "human": sync_human_feedback(db_path, data_dir),
+        }
+    elif args.rebuild:
+        payload = rebuild(args.reports, db_path)
+    elif args.sync_human:
+        payload = sync_human_feedback(db_path, data_dir)
+    else:
+        payload = summary(db_path)
     print(json.dumps(payload, ensure_ascii=False, indent=2))
 
 

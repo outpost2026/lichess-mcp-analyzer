@@ -46,6 +46,7 @@ from scripts.analytics_db import (  # noqa: E402  (ROOT must be on sys.path)
     default_db_path,
     game_detail,
     get_narrative,
+    human_archive_summary,
     ingest_report,
     narrative_identity_matches,
     opening_summary,
@@ -54,6 +55,7 @@ from scripts.analytics_db import (  # noqa: E402  (ROOT must be on sys.path)
     put_narrative,
     recent_games,
     summary as analytics_summary,
+    sync_human_feedback,
     top_patterns,
 )
 from scripts.acpl_metrics import (  # noqa: E402  (ROOT must be on sys.path)
@@ -79,7 +81,7 @@ COACH = os.path.join(ROOT, "scripts", "coach_single.py")
 COACH_FULL = os.path.join(ROOT, "scripts", "coach.py")
 POSITION_SCRIPT = os.path.join(ROOT, "scripts", "analyze_position.py")
 
-VERSION = "0.9.1"
+VERSION = "0.9.2"
 # Narrative generation always runs as an async /jobs task in the extension.
 # Both depths use the deep coach budget (120 s total, 85 s engine) so a cold
 # long-game analysis can complete and be cached instead of leaving only a few
@@ -1656,6 +1658,14 @@ def run_timeline(
     return payload
 
 
+def _sync_human_feedback_safe(analytics_path: str, data_dir: str) -> None:
+    """Best-effort S-layer archive refresh; must never fail a bridge request/job."""
+    try:
+        sync_human_feedback(analytics_path, data_dir)
+    except Exception:  # noqa: BLE001 - analytics archive is derived, never fatal
+        pass
+
+
 def worker_loop(
     store: JobStore,
     runner: Callable[..., dict[str, Any]],
@@ -1748,6 +1758,7 @@ def worker_loop(
                 ingest_report(analytics_path, out_path)
             except Exception:  # noqa: BLE001 - analytics must never fail a job
                 pass
+            _sync_human_feedback_safe(analytics_path, os.path.dirname(os.path.abspath(reports_dir)))
         except PipelineError as exc:
             store.set_state(job_id, "error", error={"code": exc.code, "message": str(exc)})
         except Exception as exc:  # noqa: BLE001 - report, never crash the worker
@@ -1784,9 +1795,8 @@ class BridgeServer(ThreadingHTTPServer):
         super().__init__(address, BridgeHandler)
         self.token = token
         self.reports_dir = reports_dir
-        self.human_notes_dir = notes_dir or os.path.join(
-            os.path.dirname(os.path.abspath(reports_dir)), "human_notes"
-        )
+        self.data_dir = os.path.dirname(os.path.abspath(reports_dir))
+        self.human_notes_dir = notes_dir or os.path.join(self.data_dir, "human_notes")
         self._notes_lock = threading.Lock()
         self.position_runner = position_runner or run_position
         self.analytics_path = analytics_path or default_db_path(reports_dir)
@@ -2626,6 +2636,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 speed = (query.get("speed") or [None])[0]
                 self._json(200, analytics_summary(self.server.analytics_path, speed))
                 return
+            if path == "/analytics/human":
+                self._json(200, human_archive_summary(self.server.analytics_path))
+                return
             if path == "/analytics/patterns":
                 try:
                     limit = int((query.get("limit") or ["20"])[0])
@@ -2744,6 +2757,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 code = 500 if exc.code == "notes_store_corrupt" else 400
                 self._json(code, {"error": exc.code, "detail": exc.detail})
                 return
+            _sync_human_feedback_safe(self.server.analytics_path, self.server.data_dir)
             self._json(200, notes)
             return
         if path == "/llm/config":
@@ -2797,6 +2811,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 self._json(404, {"error": "file_not_found"})
                 return
             counts = ingest_report(self.server.analytics_path, target)
+            _sync_human_feedback_safe(self.server.analytics_path, self.server.data_dir)
             self._json(200, {"ok": True, "file": name, **counts})
             return
         if path != "/jobs":
@@ -2978,6 +2993,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 ingest_report(self.server.analytics_path, existing)
             except Exception:  # noqa: BLE001 - dedup must still return the file
                 pass
+            _sync_human_feedback_safe(self.server.analytics_path, self.server.data_dir)
             self._json(
                 202,
                 {

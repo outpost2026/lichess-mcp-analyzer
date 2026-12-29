@@ -39,6 +39,22 @@ PGN_DIR = os.path.join(DATA_DIR, "pgn_cache")
 OUT_DIR = os.path.join(DATA_DIR, "human_review")
 
 
+def _sync_archive_best_effort(review_path: str) -> None:
+    """Refresh the SQLite S-layer when the review lands in <data>/human_review/."""
+    review_dir = os.path.dirname(os.path.abspath(review_path))
+    data_dir = os.path.dirname(review_dir)
+    if os.path.basename(review_dir) != "human_review" or not os.path.isdir(
+        os.path.join(data_dir, "reports")
+    ):
+        return
+    try:
+        from scripts.analytics_db import sync_human_feedback  # noqa: PLC0415
+
+        sync_human_feedback(os.path.join(data_dir, "analytics.db"), data_dir)
+    except Exception:  # noqa: BLE001 - DB archive is derived, never fatal for the review
+        pass
+
+
 def _load_env() -> None:
     path = os.path.join(ROOT, ".env")
     if not os.path.isfile(path):
@@ -187,6 +203,7 @@ def main(argv: list[str] | None = None) -> int:
     with open(out_path, "w", encoding="utf-8", newline="\n") as fh:
         json.dump(review, fh, ensure_ascii=False, indent=2)
         fh.write("\n")
+    _sync_archive_best_effort(out_path)
 
     summary = review["engine_summary"]
     print(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import sys
 
 import pytest
@@ -406,3 +407,52 @@ def test_human_review_cli_deterministic_and_llm_failure(tmp_path, monkeypatch):
     assert code == 0
     data3 = json.loads(out3.read_text(encoding="utf-8"))
     assert data3["status"] == "llm_coded" and data3["llm"]["model"] == "fake-model"
+
+
+def test_human_review_cli_refreshes_sqlite_archive_when_in_data_layout(tmp_path, monkeypatch):
+    monkeypatch.setattr(hr_script, "_load_env", lambda: None)
+    data = tmp_path / "data"
+    reports = data / "reports"
+    notes_dir = data / "human_notes"
+    review_dir = data / "human_review"
+    pgn_dir = data / "pgn_cache"
+    for folder in (reports, notes_dir, review_dir, pgn_dir):
+        folder.mkdir(parents=True)
+    notes = notes_dir / f"{GAME}.json"
+    report = reports / f"single_game_{GAME}_20261228_000000.json"
+    pgn = pgn_dir / f"{GAME}.clocks.pgn"
+    out = review_dir / f"{GAME}_black_20261228.json"
+    notes.write_text(json.dumps(_notes(), ensure_ascii=False), encoding="utf-8")
+    report.write_text(json.dumps(_report(), ensure_ascii=False), encoding="utf-8")
+    pgn.write_text(PGN, encoding="utf-8")
+
+    code = hr_script.main(
+        [
+            "--notes",
+            str(notes),
+            "--report",
+            str(report),
+            "--pgn",
+            str(pgn),
+            "--out",
+            str(out),
+        ]
+    )
+    assert code == 0
+    db = data / "analytics.db"
+    assert db.is_file()
+    with sqlite3.connect(str(db)) as conn:
+        conn.row_factory = sqlite3.Row
+        note_count = conn.execute("SELECT COUNT(*) FROM human_notes").fetchone()[0]
+        game = dict(conn.execute("SELECT * FROM human_games WHERE game_id=?", (GAME,)).fetchone())
+        events = dict(
+            conn.execute(
+                "SELECT COUNT(*) AS total, COALESCE(SUM(is_flag), 0) AS flags, "
+                "COALESCE(SUM(has_note), 0) AS noted FROM human_events"
+            ).fetchone()
+        )
+    assert note_count == 4
+    assert game["color"] == "black"
+    assert game["stale_review"] == 0
+    assert game["review_file"] == out.name
+    assert events == {"total": 3, "flags": 2, "noted": 3}
