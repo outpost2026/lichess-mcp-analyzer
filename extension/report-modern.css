@@ -55,6 +55,25 @@ main { max-width: 1040px; }
     margin: 0;
   }
 }
+/* At >=1160px .detail-col is the right rail of the stage (three columns, or
+   the paired board/chart row when flow-cramped). Never split it into two
+   narrow columns there: HUD, move navigation and the note textarea need the
+   full rail width. This restores the pre-audit stacked rail. */
+@media (min-width: 1160px) {
+  .game-flow:not(.flow-stack) .detail-col {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .game-flow:not(.flow-stack) .detail-col .detail,
+  .game-flow:not(.flow-stack) .detail-col .moment-col {
+    margin-top: 0;
+  }
+  .game-flow:not(.flow-stack) .detail-col .detail-hint {
+    grid-column: auto;
+    margin: 8px 2px 0;
+  }
+}
 .hero {
   border-radius: var(--lcb-r-lg);
   border: 1px solid var(--lcb-line);

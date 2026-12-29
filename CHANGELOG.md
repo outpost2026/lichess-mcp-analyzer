@@ -8,6 +8,12 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [REPORT-RAIL-REGRESSION] 2026-12-29: pravý panel vrací plnou šířku (extension 0.9.6)
+
+- **Regrese z 0.9.5:** `report-modern.css` dělil `.detail-col` na 2 sloupce ve všech šířkách >=820 px, včetně třísloupcového desktopového stage >=1160 px. Pravý rail se tak zúžil na ~230 px: HUD metriky se složily pod sebe, navigace „předchozí/další“ se láme po znacích, textarea komentáře je úzká a je vidět jen ~1,5 řádku.
+- **Fix:** `@media (min-width: 1160px)` vrací `.detail-col` na `display:flex; flex-direction:column; gap:10px` (HUD full width, pod ním engine line full width); 2sloupcový detail zůstává jen v 820–1159 px, kdy je detail celoplošný pod board+chart.
+- **Ověřeno:** statický guard na reset `@media (min-width:1160px)`; `node --check`; plný fast gate.
+
 ## [DESIGN-AUDIT-KIMI-HAIKU] 2026-12-29: levný multi-model design audit + P1 layout/a11y řez (extension 0.9.5)
 
 - **Workflow:** místo vyčerpaného webového Sonnetu 5.6 běžel design audit v OpenCode Go: Kimi K3.2 Flash (max) dodal vizuální směr a tokeny, Claude Haiku 5.5 (high) kritiku a finální P1 řez, DeepSeek V4.1 Flash aplikoval změny. Artefakty: `.session/design_kimi_2026-12-29.md`, `.session/design_haiku_critique_2026-12-29.md`, orchestrace v `.session/opencode_extension_audit_00_ORCHESTRATION_2026-12-29.md`.

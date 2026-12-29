@@ -318,6 +318,12 @@ def test_design_audit_p1_regressions_are_guarded():
     assert "@media print" in REPORT_MODERN
     assert "print-color-adjust: exact;" in REPORT_MODERN
     assert "grid-template-areas:" in REPORT_MODERN
+    # >=1160px right rail must stay stacked (HUD/comment/nav full width).
+    rail_reset = REPORT_MODERN[
+        REPORT_MODERN.index("@media (min-width: 1160px)") : REPORT_MODERN.index("@media print")
+    ]
+    assert "display: flex;" in rail_reset and "flex-direction: column;" in rail_reset
+    assert "gap: 10px;" in rail_reset
     # tokens.css is injected into lichess.org: only custom properties in :root.
     assert TOKENS.lstrip().startswith("/*") and ":root {" in TOKENS
     assert "color-scheme" not in TOKENS and "body" not in TOKENS

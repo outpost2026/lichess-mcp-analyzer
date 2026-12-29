@@ -3,15 +3,15 @@ title: Session handoff - lichess-mcp-analyzer (2026-12-27)
 status: CURRENT STATE / PREDAVACI ARTIFAKT
 repo: outpost2026/lichess-mcp-analyzer
 branch: main
-audited_head: dbfa6b8 + GT-AUDIT-ARCHIVE + REPORT-BOARD-GAMBIT-REPLAY + REPORT-SAN-REGRESSION + DESIGN-AUDIT-KIMI-HAIKU (2026-12-29; bridge 0.9.4 / extension 0.9.5)
+audited_head: dbfa6b8 + GT-AUDIT-ARCHIVE + REPORT-BOARD-GAMBIT-REPLAY + REPORT-SAN-REGRESSION + DESIGN-AUDIT-KIMI-HAIKU + REPORT-RAIL-REGRESSION (2026-12-29; bridge 0.9.4 / extension 0.9.6)
 audited_date: 2026-12-29
 contracts: compact 3.0 | detailed 1.2 | cross-game 1.4 | game_full 1.0
 bridge_version: 0.9.4
-extension_version: 0.9.5
+extension_version: 0.9.6
 narrative: v2 / prompt 3.2 / fact pack 3.4 / validator 3.0 / vector 0.4 / deep blueprint 1.1 / claim audit 0.3
 detector: DBCL-20261117-dev
 tests: 1091 passed / 18 deselected
-changelog: CHANGELOG.md ([DESIGN-AUDIT-KIMI-HAIKU] 2026-12-29)
+changelog: CHANGELOG.md ([REPORT-RAIL-REGRESSION] 2026-12-29)
 ---
 
 # Session handoff — aktuální stav (2026-12-27)
@@ -28,14 +28,14 @@ verzemi kontraktů**; ostatní aktivní docs na něj odkazují, ne duplikují č
 | Vrstva | Aktuální hodnota | Zdroj v kódu |
 |---|---|---|
 | Balíček / nástroje | `0.1.0` / 19 MCP toolů | `pyproject.toml`, `src/lichess_analyzer_mcp/server.py` |
-| Bridge / extension | **0.9.4 / 0.9.5** | `scripts/bridge.py:84`, `extension/manifest.json` |
+| Bridge / extension | **0.9.4 / 0.9.6** | `scripts/bridge.py:84`, `extension/manifest.json` |
 | S-layer MCP | `lichess_human_feedback` (`status` / `sync` / `search` / `gaps`, bez LLM) | `services/human_feedback.py`, `tools/human_feedback.py` |
 | S-vrstva (lidský komentář) | `human_notes_v1` (`schemas/human_notes_v1.json`, `data/human_notes/`) → `human_review_v1` (offline `scripts/human_review.py`); PATTERN metodologie **v1.8** | `services/human_notes.py`, `services/human_review.py` |
 | Report kontrakty | compact **3.0** (legacy read 2.6–2.9) / detailed **1.2** / cross-game **1.4** / `game_full` **1.0** | `services/compact_serializer.py:140`, `schemas/` |
 | Detektor | `DBCL-20261117-dev` | `models/analysis.py:6` |
 | Narace | contract `v2`, prompt **3.2**, fact pack **3.4**, validátor **3.0**, vector **0.4**, deep blueprint/deep/deep facts **1.1**, claim audit **0.3** | `services/narrative_v2.py:43-45`, `narrative_vector.py:44`, `deep_facts.py:24`, `narrative_claims.py:25` |
 | Znalostní báze | taktické motivy KB **1.1** (Tier-A), gambit repertoire **1.0**, pattern library `v1` | `services/tactical_motifs.py:30`, `services/gambit_matcher.py:23`, `config/` |
-| Poslední release | **[DESIGN-AUDIT-KIMI-HAIKU] 2026-12-29** (bridge 0.9.4, ext 0.9.5): levný OpenCode Go design audit (Kimi K3.2 Flash max + Claude Haiku 5.5 high) a P1 layout/a11y řez: tokenizace, popup/toast/options, report layout + print, replay fokus a live regions | `CHANGELOG.md` |
+| Poslední release | **[REPORT-RAIL-REGRESSION] 2026-12-29** (bridge 0.9.4, ext 0.9.6): pravý `.detail-col` rail vrací na >=1160 px plnou šířku (HUD, navigace, textarea komentáře) | `CHANGELOG.md` |
 
 ## 1. Rychlý start a gates
 
