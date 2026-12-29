@@ -274,6 +274,16 @@ def test_piece_motion_animates_engine_line_and_flagged_move():
     assert "animateBoardTransition(ply.fen_before, after);" in step_body.group(1)
 
 
+def test_report_js_has_no_duplicate_top_level_function_names():
+    # Function declarations hoist: a duplicate name silently overrides the
+    # earlier definition in the full script (caught with cellName/cellName).
+    names = re.findall(r"^function (\w+)\(", REPORT, flags=re.M)
+    duplicates = sorted({name for name in names if names.count(name) > 1})
+    assert not duplicates, f"duplicate top-level functions: {duplicates}"
+    assert "function squareName(file, rank)" in REPORT
+    assert "const name = squareName;" in REPORT
+
+
 def test_board_san_resolution_is_legal_and_best_uses_fen_before():
     assert "function squareAttacked(" in REPORT
     assert "function applyMoveToCells(" in REPORT

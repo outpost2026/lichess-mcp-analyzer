@@ -8,6 +8,11 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [REPORT-SAN-REGRESSION] 2026-12-29: oprava kolize `cellName` v plném report.js (extension 0.9.4)
+
+- **Regrese z 0.9.3:** nový `cellName(file, rank)` kolidoval s původní top-level `cellName(index)` na řádku 681; JS hoisting nechal vyhrát pozdější definici, takže SAN→UCI fallback a PV replay v plném skriptu počítaly souřadnice jako index. Přejmenováno na `squareName(file, rank)`; přidán statický test `test_report_js_has_no_duplicate_top_level_function_names` (žádné duplicitní top-level funkce v `report.js`).
+- **Ověřeno:** Node harness nad živými cache znovu 45 556 best + 124 368 PV = 0 neshod; `pytest tests/test_extension_background.py` 17 passed; plný fast gate 1090 passed / 18 deselected.
+
 ## [REPORT-BOARD-GAMBIT-REPLAY] 2026-12-29: legální šipky, gambit v HTML, přesný průběh hry (extension 0.9.3)
 
 - **Šipka best tahu (GT-075/P59, GT-071/P56, GT-134/P120):** `sanToUci` v `extension/report.js` už nebere prvního pseudo-legálního kandidáta; každý kandidát simuluje a ověřuje, že vlastní král není v šachu (včetně pinů, dvojice jezdců, rošády, en passant a promoce). Nejednoznačný vstup vrací `null`, ne odhad. `renderBoard` řeší `best` SAN proti `ply.fen_before` (ne proti zobrazené pozici po tahu), preferuje přesné `best_uci` z timeline; `game_full` doplňuje `best_uci` a dopočítá kanonické `best` SAN z legálního `best_move_uci` pro legacy cache, kde SAN chyběl (2028/12322 flagovaných tahů v živých cache). Ověřeno na 45 556 best a 124 368 PV krocích: 0 neshod (před opravou 87 + 238).

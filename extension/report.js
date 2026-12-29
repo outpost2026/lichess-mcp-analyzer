@@ -288,7 +288,7 @@ function cellIndex(file, rank) {
   return (8 - rank) * 8 + file;
 }
 
-function cellName(file, rank) {
+function squareName(file, rank) {
   return String.fromCharCode(97 + file) + String(rank);
 }
 
@@ -374,7 +374,7 @@ function sanToUci(fen, san, mover) {
   const cells = parsed.cells;
   const white = side === "white";
   const idx = cellIndex;
-  const name = cellName;
+  const name = squareName;
   const onBoard = (file, rank) => file >= 0 && file < 8 && rank >= 1 && rank <= 8;
   let text = san.replace(/0/g, "O").trim();
   const promo = /=([QRBN])/i.exec(text);
