@@ -22,7 +22,38 @@ main { max-width: 1040px; }
 .panel-head h2 {
   font-size: var(--lcb-fs-sm);
   letter-spacing: 0.08em;
-  color: var(--lcb-muted);
+  color: var(--lcb-text);
+}
+/* Game-flow: board first, then chart, detail last on narrow/stacked layouts.
+   The inline 1160px three-column rule keeps higher specificity and wins. */
+.game-flow {
+  grid-template-areas:
+    "board"
+    "chart"
+    "detail";
+}
+@media (min-width: 820px) {
+  .game-flow:not(.flow-stack) {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "board chart"
+      "detail detail";
+    justify-content: center;
+  }
+  .game-flow:not(.flow-stack) .detail-col {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px 16px;
+    align-items: start;
+  }
+  .game-flow:not(.flow-stack) .detail-col .detail,
+  .game-flow:not(.flow-stack) .detail-col .moment-col {
+    margin-top: 0;
+  }
+  .game-flow:not(.flow-stack) .detail-col .detail-hint {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
 }
 .hero {
   border-radius: var(--lcb-r-lg);
@@ -198,4 +229,86 @@ button.nv-mv:focus-visible {
 .note-gap-more { color: var(--lcb-muted); }
 @media (max-width: 560px) {
   .note-toolbar { align-items: flex-start; flex-direction: column; }
+}
+
+/* Selected states use the accent channel, not the win/green channel. */
+.seg-btn.active,
+.pv-tab.active,
+.pv-token.active,
+.game-token.active,
+.pv-mode-toggle[aria-pressed="true"] {
+  background: var(--lcb-accent-bg);
+  border-color: var(--lcb-accent);
+  color: var(--lcb-selected-text);
+}
+.seg-btn,
+.pv-tab,
+.pv-mode-toggle {
+  border-radius: var(--lcb-r-sm);
+}
+.pv-mode-toggle {
+  padding: 4px 9px;
+  font-size: var(--lcb-fs-xs);
+}
+.pv-mode-toggle:focus-visible,
+.pv-token:focus-visible,
+.game-token:focus-visible,
+.seg-btn:focus-visible {
+  outline: 2px solid var(--lcb-focus);
+  outline-offset: 2px;
+}
+.detail-col .pv-keys {
+  display: none;
+}
+#swings:has(#swing-boards .swing-card) #swing-list {
+  display: none;
+}
+.swing-card:hover {
+  transform: none;
+}
+.swing-card:focus-within {
+  border-color: var(--lcb-focus);
+}
+.swing-pv {
+  display: -webkit-box;
+  overflow: hidden;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.btn:disabled {
+  background: var(--lcb-surface-2);
+  border-color: var(--lcb-line);
+  color: #78828c;
+  cursor: not-allowed;
+}
+
+@media print {
+  html, body, .panel, .hero, .stat, .cross-section, .detail, .moment-card, .nv-sec {
+    background: #fff;
+    box-shadow: none;
+  }
+  .panel, .hero, .detail, .moment-card, .nv-sec { border-color: #ccc; }
+  .panel { break-inside: auto; }
+  .panel-head { break-after: avoid; }
+  .stat, .hero-stat, .swing-card, .agg-row { break-inside: avoid; }
+  h1, h2, h3, .hero-opening, .hero-stat-value, .stat-value, .agg-value,
+  .agg-name, .hud-move, .hud-metric b, .errors .move, .errors .loss b,
+  .nv-h, .nv-p, .nv-mv, .players, .detail, .moment-card { color: #1a1a1a; }
+  .meta, .axis-note, .hero-stat-sub, .stat-sub, .errors .sub, .moment-note,
+  .game-info, .note, .note-status, .pv-tokens { color: #444; }
+  .hud-best { background: #f1f7f2; }
+  .hud-best b { color: #1f5c31; }
+  .hud-book { background: #faf5e6; color: #5c4b12; }
+  .position-deepdive, .pv-controls, .pv-keys, .detail-hint,
+  .note-toolbar-actions, .note-actions, .note-gaps summary, .seg,
+  .swing-actions { display: none; }
+  .board, .sq, .eval-bar, .hud-sev, .cls, #chart {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  #chart text { fill: #333; }
+  #chart line:not(.chart-guide) { stroke: #d5d5d5; }
+  #chart .chart-guide { stroke: #1d5fa8; }
+  #chart > path[fill="none"] { stroke: #1f4d2e; }
 }

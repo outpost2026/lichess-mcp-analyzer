@@ -8,6 +8,16 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [DESIGN-AUDIT-KIMI-HAIKU] 2026-12-29: levný multi-model design audit + P1 layout/a11y řez (extension 0.9.5)
+
+- **Workflow:** místo vyčerpaného webového Sonnetu 5.6 běžel design audit v OpenCode Go: Kimi K3.2 Flash (max) dodal vizuální směr a tokeny, Claude Haiku 5.5 (high) kritiku a finální P1 řez, DeepSeek V4.1 Flash aplikoval změny. Artefakty: `.session/design_kimi_2026-12-29.md`, `.session/design_haiku_critique_2026-12-29.md`, orchestrace v `.session/opencode_extension_audit_00_ORCHESTRATION_2026-12-29.md`.
+- **Tokeny a karty:** `tokens.css` rozšířen jen o `--lcb-*` custom properties (input border, inset/hover, severity, book, fs/lh, radius pill, shadow bar, duration/ease); `card.css` tokenizován s fallbacky, `.lcb-k`/`.lcb-acc`/`.lcb-side`/`.lcb-chip` min. 11 px, karta 2 sloupce s verdict přes obě.
+- **Popup:** tlačítka přesunuta nad kartu (žádný layout shift), `.opts` 2-sloupcový grid + `.opts-checks`, tokenové barvy/border/disabled/focus, `setStatus` mapuje `ok` na `data-kind="done"`, `aria-busy` na `#card`, polling nehlásí každou sekundu.
+- **Toast/panel na lichess.org:** flex sloupec `max-height:min(72vh,680px)`, scroll jen v kartě s `overscroll-behavior:contain`, řádek 2×2 (barva celá), tečka titulku jen `done` (running/queued accent), ploché tokenové CTA, `#lcb-panel .lcb-metrics` bez `aria-live`, `poll` v `try/finally` + owner guard (zavření panelu během běhu už nezablokuje další běh), elapsed čas jen v `title`.
+- **Report:** `.game-flow` na mobilu/stacku `board → chart → detail`, 820–1159 px `board | chart` + detail 2 sloupce, ≥1160 px inline třísloupcový layout zůstává; `#detail` bez `aria-live`; fokus se po rebuildu moment panelu obnoví (`captureMomentFocus`/`restoreMomentFocus`); `paintNoteStatus` nemění DOM při stejném textu/stavu; šipky nerespektují ovládací prvky (`onControl`) a `revealDetail` respektuje `prefers-reduced-motion`; aktivní stavy akcentní, `.pv-mode-toggle` viditelný, print blok na konci `report-modern.css` (tmavý text, křivka/deska s `print-color-adjust:exact`).
+- **Options:** `#status` a `#llm-status` jsou `role="status" aria-live="polite"`, tokenové formuláře, sticky savebar, `aria-invalid` + focus pro port/složky/prázdný klíč, `#llm-clear-key` vizuálně danger.
+- **Ověřeno:** cílené i plné fast pytest, node --check, ruff, mypy, docs/version gates.
+
 ## [REPORT-SAN-REGRESSION] 2026-12-29: oprava kolize `cellName` v plném report.js (extension 0.9.4)
 
 - **Regrese z 0.9.3:** nový `cellName(file, rank)` kolidoval s původní top-level `cellName(index)` na řádku 681; JS hoisting nechal vyhrát pozdější definici, takže SAN→UCI fallback a PV replay v plném skriptu počítaly souřadnice jako index. Přejmenováno na `squareName(file, rank)`; přidán statický test `test_report_js_has_no_duplicate_top_level_function_names` (žádné duplicitní top-level funkce v `report.js`).

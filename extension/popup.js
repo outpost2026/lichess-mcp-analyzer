@@ -16,8 +16,11 @@ let state = {
 
 function setStatus(text, kind) {
   const el = $("status");
-  el.textContent = text;
-  el.className = kind || "";
+  const nextKind = kind || "";
+  const dataKind = nextKind === "ok" ? "done" : nextKind || "idle";
+  if (el.textContent !== text) el.textContent = text;
+  if (el.className !== nextKind) el.className = nextKind;
+  if (el.dataset.kind !== dataKind) el.dataset.kind = dataKind;
 }
 
 function setGame(gameId) {
@@ -188,42 +191,63 @@ async function start() {
 async function poll(jobId) {
   if (state.polling) return;
   state.polling = true;
+  $("card").setAttribute("aria-busy", "true");
   let finished = false;
-  for (let i = 0; i < 900; i += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    const response = await chrome.runtime.sendMessage({ type: "status", jobId });
-    if (!response?.ok) {
-      setStatus("Chyba: " + (response?.error || "bez odpovědi"), "error");
-      break;
+  let lastState = "";
+  try {
+    for (let i = 0; i < 900; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const response = await chrome.runtime.sendMessage({ type: "status", jobId });
+      if (!response?.ok) {
+        setStatus("Chyba: " + (response?.error || "bez odpovědi"), "error");
+        $("status").title = "";
+        break;
+      }
+      const job = response.data;
+      if (job.state === "running") {
+        if (lastState !== "running") {
+          setStatus("Export běží…", "running");
+          lastState = "running";
+        }
+        $("status").title = `Běží ${i + 1} s`;
+      } else if (job.state === "queued" || job.state === "pending") {
+        if (lastState !== "queued") {
+          setStatus("Ve frontě — čeká na volný engine.", "queued");
+          lastState = "queued";
+        }
+        $("status").title = `Ve frontě ${i + 1} s`;
+      } else if (job.state === "done") {
+        showCard(job.result?.card);
+        setStatus(
+          "Hotovo: " + job.result.file,
+          "ok"
+        );
+        $("status").title = `Soubor: ${job.result.file}`;
+        lastState = "done";
+        finished = true;
+        break;
+      } else if (job.state === "error") {
+        setStatus("Chyba: " + (job.error?.message || "nezjištěno"), "error");
+        $("status").title = "";
+        lastState = "error";
+        finished = true;
+        break;
+      } else if (lastState !== "waiting") {
+        setStatus("Čekám na odpověď bridge…", "running");
+        lastState = "waiting";
+      }
     }
-    const job = response.data;
-    if (job.state === "running") {
-      setStatus(`Export běží… ${i + 1} s`, "");
-    } else if (job.state === "queued" || job.state === "pending") {
-      setStatus("Ve frontě — čeká na volný engine.", "");
-    } else if (job.state === "done") {
-      showCard(job.result?.card);
-      setStatus(
-        "Hotovo: " + job.result.file,
-        "ok"
-      );
-      finished = true;
-      break;
-    } else if (job.state === "error") {
-      setStatus("Chyba: " + (job.error?.message || "nezjištěno"), "error");
-      finished = true;
-      break;
-    } else {
-      setStatus("Čekám na odpověď bridge…", "");
+    if (!finished) {
+      setStatus("Export trvá déle než 15 min. Zkus tlačítko znovu.", "error");
+      $("status").title = "";
     }
+  } finally {
+    state.polling = false;
+    state.jobId = null;
+    $("card").removeAttribute("aria-busy");
+    $("run").disabled = !state.gameId;
+    renderStats();
   }
-  if (!finished) {
-    setStatus("Export trvá déle než 15 min. Zkus tlačítko znovu.", "error");
-  }
-  state.polling = false;
-  state.jobId = null;
-  $("run").disabled = !state.gameId;
-  renderStats();
 }
 
 async function resume() {
@@ -246,7 +270,9 @@ async function resume() {
 async function run() {
   if (!state.gameId) return;
   $("run").disabled = true;
-  setStatus("Spouštím…", "");
+  $("card").setAttribute("aria-busy", "true");
+  setStatus("Spouštím…", "running");
+  $("status").title = "";
 
   const response = await chrome.runtime.sendMessage({
     type: "analyze",
@@ -258,6 +284,7 @@ async function run() {
   });
   if (!response?.ok) {
     setStatus("Chyba: " + (response?.error || "bez odpovědi"), "error");
+    $("card").removeAttribute("aria-busy");
     $("run").disabled = false;
     return;
   }
@@ -267,6 +294,8 @@ async function run() {
       "Hotovo (už exportováno): " + response.data.file,
       "ok"
     );
+    $("status").title = `Soubor: ${response.data.file}`;
+    $("card").removeAttribute("aria-busy");
     $("run").disabled = false;
     renderStats();
     return;

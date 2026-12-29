@@ -106,8 +106,10 @@
 
   function setStatus(text, kind) {
     if (!ui) return;
+    const nextKind = kind || "";
+    if (ui.status.textContent === text && ui.status.dataset.kind === nextKind) return;
     ui.status.textContent = text;
-    ui.status.dataset.kind = kind || "";
+    ui.status.dataset.kind = nextKind;
   }
 
   function showCard(cards) {
@@ -227,7 +229,6 @@
     metrics.className = "lcb-metrics";
     metrics.textContent = "ACPL – · přesnost –";
     metrics.title = "Rychlý přehled: ACPL a interní přesnost z karty.";
-    metrics.setAttribute("aria-live", "polite");
 
     panel.append(head, metrics, row, actions, status, card);
     document.body.append(panel);
@@ -241,6 +242,8 @@
       dismissedId = ui ? ui.gameId : gameId;
       panel.remove();
       ui = null;
+      busy = false;
+      autoRunning = false;
     });
 
     button.addEventListener("click", () => runAnalysis());
@@ -315,6 +318,7 @@
         `Hotovo: ${started.data.file}`,
         "done"
       );
+      if (ui) ui.status.title = `Soubor: ${started.data.file}`;
       busy = false;
       button.disabled = false;
       return;
@@ -324,43 +328,64 @@
 
   async function poll(jobId) {
     const prefix = autoRunning ? "Auto: " : "";
+    const owner = ui;
     let finished = false;
-    for (let i = 0; i < MAX_POLLS; i += 1) {
-      await sleep(1000);
-      if (!ui) return;
-      const response = await send({ type: "status", jobId });
-      if (!response.ok) {
-        setStatus(prefix + "Chyba: " + response.error, "error");
-        break;
+    let lastState = "";
+    try {
+      for (let i = 0; i < MAX_POLLS; i += 1) {
+        await sleep(1000);
+        if (!ui || ui !== owner) return;
+        const response = await send({ type: "status", jobId });
+        if (!ui || ui !== owner) return;
+        if (!response.ok) {
+          setStatus(prefix + "Chyba: " + response.error, "error");
+          break;
+        }
+        const job = response.data;
+        const elapsed = i + 1;
+        if (job.state === "running") {
+          if (lastState !== "running") {
+            setStatus(`${prefix}Export běží…`, "running");
+            lastState = "running";
+          }
+          ui.status.title = `Běží ${elapsed} s`;
+        } else if (job.state === "queued" || job.state === "pending") {
+          if (lastState !== "queued") {
+            setStatus(`${prefix}Ve frontě — čeká na volný engine.`, "queued");
+            lastState = "queued";
+          }
+          ui.status.title = `Ve frontě ${elapsed} s`;
+        } else if (job.state === "done") {
+          showCard(job.result?.card);
+          setStatus(`${prefix}Hotovo: ${job.result.file}`, "done");
+          ui.status.title = `Soubor: ${job.result.file}`;
+          lastState = "done";
+          finished = true;
+          break;
+        } else if (job.state === "error") {
+          setStatus(prefix + "Chyba: " + (job.error?.message || "nezjištěno"), "error");
+          ui.status.title = "";
+          lastState = "error";
+          finished = true;
+          break;
+        } else if (lastState !== "waiting") {
+          setStatus(`${prefix}Čekám na odpověď bridge…`, "running");
+          lastState = "waiting";
+        }
       }
-      const job = response.data;
-      const elapsed = i + 1;
-      if (job.state === "running") {
-        setStatus(`${prefix}Export běží… ${elapsed} s`, "");
-      } else if (job.state === "queued" || job.state === "pending") {
-        setStatus(`${prefix}Ve frontě — čeká na volný engine.`, "");
-      } else if (job.state === "done") {
-        showCard(job.result?.card);
-        setStatus(`${prefix}Hotovo: ${job.result.file}`, "done");
-        finished = true;
-        break;
-      } else if (job.state === "error") {
-        setStatus(prefix + "Chyba: " + (job.error?.message || "nezjištěno"), "error");
-        finished = true;
-        break;
-      } else {
-        setStatus(`${prefix}Čekám na odpověď bridge…`, "");
+      if (!finished && ui === owner) {
+        setStatus(
+          `${prefix}Export trvá déle než 15 min. Zkus tlačítko znovu — existující soubor se nepočítá dvakrát.`,
+          "warn"
+        );
+      }
+    } finally {
+      if (!ui || ui === owner) {
+        autoRunning = false;
+        busy = false;
+        if (ui) ui.button.disabled = false;
       }
     }
-    if (!finished && ui) {
-      setStatus(
-        `${prefix}Export trvá déle než 15 min. Zkus tlačítko znovu — existující soubor se nepočítá dvakrát.`,
-        "warn"
-      );
-    }
-    autoRunning = false;
-    busy = false;
-    if (ui) ui.button.disabled = false;
   }
 
   async function maybeAutoAnalyze(gameId) {
@@ -402,7 +427,8 @@
     if (ui) ui.button.disabled = true;
     if (response.data?.state === "done") {
       showCard(response.data.card);
-      setStatus("Auto: hotovo · " + response.data.file, "done");
+      setStatus("Auto: hotovo: " + response.data.file, "done");
+      if (ui) ui.status.title = `Soubor: ${response.data.file}`;
       autoRunning = false;
       busy = false;
       if (ui) ui.button.disabled = false;

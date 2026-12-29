@@ -18,8 +18,23 @@ const $ = (id) => document.getElementById(id);
 
 function setStatus(text, kind) {
   const el = $("status");
-  el.textContent = text;
-  el.className = kind || "";
+  const nextKind = kind || "";
+  if (el.textContent !== text) el.textContent = text;
+  el.className = nextKind;
+  el.dataset.kind = nextKind === "ok" ? "done" : nextKind || "idle";
+}
+
+function markInvalid(id, message) {
+  setStatus(message, "error");
+  const el = $(id);
+  if (!el) return;
+  el.setAttribute("aria-invalid", "true");
+  el.focus();
+}
+
+function clearInvalid(id) {
+  const el = $(id);
+  if (el) el.removeAttribute("aria-invalid");
 }
 
 function send(message) {
@@ -133,23 +148,26 @@ async function load() {
 async function save() {
   const token = $("token").value.trim();
   const port = Number($("port").value);
+  clearInvalid("port");
+  clearInvalid("json-dir");
+  clearInvalid("md-dir");
   if (!Number.isInteger(port) || port < 1024 || port > 65535) {
-    setStatus("Port musí být celé číslo 1024-65535.", "error");
+    markInvalid("port", "Port musí být celé číslo 1024-65535.");
     return;
   }
   const jsonDir = LcbDownloads.cleanDir($("json-dir").value);
   if (jsonDir === null) {
-    setStatus(
-      "Složka pro JSON reporty musí být relativní cesta ve Stahování (bez .., absolutních cest a znaků <>:\"|?*).",
-      "error"
+    markInvalid(
+      "json-dir",
+      "Složka pro JSON reporty musí být relativní cesta ve Stahování (bez .., absolutních cest a znaků <>:\"|?*)."
     );
     return;
   }
   const mdDir = LcbDownloads.cleanDir($("md-dir").value);
   if (mdDir === null) {
-    setStatus(
-      "Složka pro MD reporty musí být relativní cesta ve Stahování (bez .., absolutních cest a znaků <>:\"|?*).",
-      "error"
+    markInvalid(
+      "md-dir",
+      "Složka pro MD reporty musí být relativní cesta ve Stahování (bez .., absolutních cest a znaků <>:\"|?*)."
     );
     return;
   }
@@ -200,9 +218,10 @@ async function saveKey(clear) {
     ? { key_provider: provider, clear_key: true }
     : { key_provider: provider, api_key: $("llm-key").value.trim() };
   if (!clear && !config.api_key) {
-    setStatus("Vlož API klíč nebo použij Smazat uložený klíč.", "error");
+    markInvalid("llm-key", "Vlož API klíč nebo použij Smazat uložený klíč.");
     return;
   }
+  clearInvalid("llm-key");
   const saved = await send({ type: "llmConfig", config });
   if (!saved?.ok) {
     setStatus("Uložení klíče selhalo: " + (saved?.error || "bez odpovědi"), "error");
@@ -230,4 +249,7 @@ $("test").addEventListener("click", test);
 $("llm-save-key").addEventListener("click", () => saveKey(false));
 $("llm-clear-key").addEventListener("click", () => saveKey(true));
 $("llm-profile").addEventListener("change", toggleCustom);
+for (const id of ["port", "json-dir", "md-dir", "llm-key"]) {
+  $(id).addEventListener("input", () => clearInvalid(id));
+}
 load();

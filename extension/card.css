@@ -1,13 +1,11 @@
 /* Karta rychlého post-game snapshotu (panel na lichess.org i popup). */
 .lcb-card {
   margin-top: 8px;
-  padding: 11px 12px;
-  border: 1px solid #30363c;
-  border-radius: 12px;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.035), transparent 46%),
-    #14181b;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.025);
+  padding: 10px 12px;
+  border: 1px solid var(--lcb-line, #2a2f34);
+  border-radius: var(--lcb-r-md, 10px);
+  background: var(--lcb-surface-2, #14181b);
+  box-shadow: none;
 }
 
 .lcb-card + .lcb-card {
@@ -24,21 +22,23 @@
 
 .lcb-card-top {
   display: grid;
-  grid-template-columns: auto minmax(0, 1.15fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   align-items: stretch;
   gap: 6px;
 }
 
 .lcb-verdict {
+  grid-column: 1 / -1;
+  justify-self: start;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 5px 9px;
-  border: 1px solid #353c43;
-  border-radius: 999px;
-  background: #1d2226;
-  color: #cfd4d9;
-  font-size: 11px;
+  padding: 4px 9px;
+  border: 1px solid var(--lcb-line-strong, #353c43);
+  border-radius: var(--lcb-r-pill, 999px);
+  background: var(--lcb-surface, #1d2226);
+  color: var(--lcb-muted, #cfd4d9);
+  font-size: var(--lcb-fs-xs, 11px);
   font-weight: 750;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -46,21 +46,21 @@
 }
 
 .lcb-card--win .lcb-verdict {
-  color: #a9e3b3;
-  border-color: #2f7445;
-  background: #1c2c22;
+  color: var(--lcb-win, #a9e3b3);
+  border-color: var(--lcb-primary, #2f7445);
+  background: var(--lcb-win-bg, #1c2c22);
 }
 
 .lcb-card--loss .lcb-verdict {
-  color: #ef9f9f;
+  color: var(--lcb-loss, #ef9f9f);
   border-color: #7a3434;
-  background: #2d1d1d;
+  background: var(--lcb-loss-bg, #2d1d1d);
 }
 
 .lcb-card--draw .lcb-verdict {
-  color: #d5d9dd;
-  border-color: #4a5259;
-  background: #22272b;
+  color: var(--lcb-text, #d5d9dd);
+  border-color: var(--lcb-line-strong, #4a5259);
+  background: var(--lcb-surface-hover, #22272b);
 }
 
 .lcb-metric {
@@ -70,18 +70,18 @@
   justify-content: center;
   gap: 1px;
   padding: 5px 7px;
-  border: 1px solid #272d33;
-  border-radius: 8px;
-  background: #101315;
+  border: 1px solid var(--lcb-line, #272d33);
+  border-radius: var(--lcb-r-sm, 8px);
+  background: var(--lcb-inset, #101315);
 }
 
 .lcb-k {
   display: block;
   overflow: hidden;
-  color: #8b949d;
-  font-size: 8px;
+  color: var(--lcb-muted, #8b949d);
+  font-size: var(--lcb-fs-xs, 11px);
   font-weight: 650;
-  letter-spacing: 0.035em;
+  letter-spacing: 0.02em;
   line-height: 1.3;
   text-overflow: ellipsis;
   text-transform: uppercase;
@@ -95,8 +95,8 @@
 
 .lcb-v {
   display: block;
-  color: #f3f5f7;
-  font: 700 15px/1.25 ui-monospace, Consolas, monospace;
+  color: var(--lcb-text, #f3f5f7);
+  font: 700 var(--lcb-fs-lg, 16px) / 1.25 var(--lcb-mono, ui-monospace, Consolas, monospace);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -107,8 +107,8 @@
   align-items: center;
   gap: 4px 6px;
   margin-top: 7px;
-  color: #9aa3ab;
-  font-size: 11px;
+  color: var(--lcb-muted, #9aa3ab);
+  font-size: var(--lcb-fs-xs, 11px);
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
@@ -117,8 +117,8 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: #c9d0d6;
-  font-size: 10.5px;
+  color: var(--lcb-text, #c9d0d6);
+  font-size: var(--lcb-fs-xs, 11px);
   font-weight: 650;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -144,12 +144,12 @@
 }
 
 .lcb-opening {
-  color: #9aa3ab;
+  color: var(--lcb-muted, #9aa3ab);
 }
 
 .lcb-acc {
-  color: #7f8992;
-  font-size: 10px;
+  color: var(--lcb-muted, #7f8992);
+  font-size: var(--lcb-fs-xs, 11px);
   white-space: nowrap;
 }
 
@@ -216,7 +216,7 @@
   padding: 2px 6px;
   border: 1px solid;
   border-radius: 999px;
-  font-size: 10.5px;
+  font-size: var(--lcb-fs-xs, 11px);
   font-weight: 600;
   line-height: 1.35;
   white-space: nowrap;
@@ -243,10 +243,10 @@
 .lcb-worst {
   margin-top: 8px;
   padding: 7px 8px;
-  border: 1px solid #2a3036;
-  border-radius: 8px;
-  background: linear-gradient(180deg, #181c20, #15181b);
-  font-size: 11px;
+  border: 1px solid var(--lcb-line, #2a3036);
+  border-radius: var(--lcb-r-sm, 8px);
+  background: var(--lcb-surface, #15181b);
+  font-size: var(--lcb-fs-xs, 11px);
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
@@ -265,18 +265,18 @@
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: #66c2d4;
+  background: var(--lcb-sev-inaccuracy, #66c2d4);
   color: #15181b;
   font: 800 9px/1 ui-monospace, Consolas, monospace;
   letter-spacing: -0.04em;
 }
 
 .lcb-worst-badge.mistake {
-  background: #f09a4a;
+  background: var(--lcb-sev-mistake, #f09a4a);
 }
 
 .lcb-worst-badge.blunder {
-  background: #f06666;
+  background: var(--lcb-sev-blunder, #f06666);
 }
 
 .lcb-worst-move {

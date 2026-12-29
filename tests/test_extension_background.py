@@ -18,6 +18,13 @@ REPORT = (ROOT / "extension" / "report.js").read_text(encoding="utf-8")
 REPORT_HTML = (ROOT / "extension" / "report.html").read_text(encoding="utf-8")
 OPTIONS_HTML = (ROOT / "extension" / "options.html").read_text(encoding="utf-8")
 OPTIONS_JS = (ROOT / "extension" / "options.js").read_text(encoding="utf-8")
+CONTENT = (ROOT / "extension" / "content.js").read_text(encoding="utf-8")
+POPUP_HTML = (ROOT / "extension" / "popup.html").read_text(encoding="utf-8")
+POPUP = (ROOT / "extension" / "popup.js").read_text(encoding="utf-8")
+PANEL_CSS = (ROOT / "extension" / "panel.css").read_text(encoding="utf-8")
+CARD_CSS = (ROOT / "extension" / "card.css").read_text(encoding="utf-8")
+TOKENS = (ROOT / "extension" / "tokens.css").read_text(encoding="utf-8")
+REPORT_MODERN = (ROOT / "extension" / "report-modern.css").read_text(encoding="utf-8")
 
 
 def _function_body(source: str, name: str) -> tuple[str, str]:
@@ -282,6 +289,38 @@ def test_report_js_has_no_duplicate_top_level_function_names():
     assert not duplicates, f"duplicate top-level functions: {duplicates}"
     assert "function squareName(file, rank)" in REPORT
     assert "const name = squareName;" in REPORT
+
+
+def test_design_audit_p1_regressions_are_guarded():
+    # Toast/panel: bounded height, 2x2 row, metrics not a second live region,
+    # and a closed panel cannot leave busy/autoRunning stuck.
+    assert "max-height: min(72vh, 680px);" in PANEL_CSS
+    assert "grid-area: 1 / 1;" in PANEL_CSS and "grid-area: 2 / 2;" in PANEL_CSS
+    assert 'metrics.setAttribute("aria-live", "polite");' not in CONTENT
+    assert "const owner = ui;" in CONTENT and "try {" in CONTENT and "} finally {" in CONTENT
+    assert "ui.status.title = `Běží ${elapsed} s`;" in CONTENT
+    assert 'setStatus(`${prefix}Export běží…`, "running");' in CONTENT
+    # Popup: buttons above the dynamic card, kind data attr, min 11px labels.
+    assert POPUP_HTML.index('id="run"') < POPUP_HTML.index('id="card"')
+    assert 'id="status" role="status" aria-live="polite"' in POPUP_HTML
+    assert "el.dataset.kind = dataKind;" in POPUP
+    assert "font-size: var(--lcb-fs-xs, 11px);" in CARD_CSS
+    # Options: live status and format-only invalid state.
+    assert 'id="status" role="status" aria-live="polite"' in OPTIONS_HTML
+    assert 'el.dataset.kind = nextKind === "ok" ? "done" : nextKind || "idle";' in OPTIONS_JS
+    assert 'markInvalid("port"' in OPTIONS_JS and 'clearInvalid("llm-key")' in OPTIONS_JS
+    # Report: single live region, focus restore, control guard, print block.
+    detail_block = REPORT_HTML[REPORT_HTML.index('id="detail"') : REPORT_HTML.index('id="moment"')]
+    assert "aria-live" not in detail_block
+    assert "captureMomentFocus" in REPORT and "restoreMomentFocus" in REPORT
+    assert "prefers-reduced-motion: reduce" in REPORT
+    assert "if (onControl && !chartMarker) return;" in REPORT
+    assert "@media print" in REPORT_MODERN
+    assert "print-color-adjust: exact;" in REPORT_MODERN
+    assert "grid-template-areas:" in REPORT_MODERN
+    # tokens.css is injected into lichess.org: only custom properties in :root.
+    assert TOKENS.lstrip().startswith("/*") and ":root {" in TOKENS
+    assert "color-scheme" not in TOKENS and "body" not in TOKENS
 
 
 def test_board_san_resolution_is_legal_and_best_uses_fen_before():

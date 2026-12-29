@@ -2049,7 +2049,10 @@ function revealDetail() {
     // Otherwise bring the whole stage (chart | board | card) to the top under
     // the sticky quick nav — never scroll to the short card alone.
     const top = stage.getBoundingClientRect().top + window.scrollY - navH;
-    window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+    const reduceMotion = Boolean(
+      window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
+    window.scrollTo({ top: Math.max(0, top), behavior: reduceMotion ? "auto" : "smooth" });
   });
 }
 
@@ -2456,9 +2459,52 @@ function momentHead(title, note) {
   return head;
 }
 
+function captureMomentFocus(box) {
+  const active = document.activeElement;
+  if (!active || !box.contains(active)) return null;
+  if (active.classList.contains("pv-mode-toggle")) return { kind: "mode" };
+  const gameToken = active.closest(".game-token");
+  if (gameToken) return { kind: "game-token", step: gameToken.dataset.step };
+  const pvToken = active.closest(".pv-token");
+  if (pvToken) return { kind: "pv-token", step: pvToken.dataset.step };
+  const pvTab = active.closest(".pv-tab");
+  if (pvTab) return { kind: "pv-tab", line: pvTab.dataset.line };
+  const gameAct = active.closest("[data-game-act]");
+  if (gameAct) return { kind: "game-act", act: gameAct.dataset.gameAct };
+  const pvAct = active.closest("[data-act]");
+  if (pvAct) return { kind: "pv-act", act: pvAct.dataset.act };
+  return null;
+}
+
+function restoreMomentFocus(box, focus) {
+  if (!focus) return;
+  let target = null;
+  if (focus.kind === "mode") {
+    target = box.querySelector(".pv-mode-toggle");
+  } else if (focus.kind === "game-token") {
+    target = Array.from(box.querySelectorAll(".game-token")).find(
+      (node) => node.dataset.step === focus.step
+    );
+  } else if (focus.kind === "pv-token") {
+    target = Array.from(box.querySelectorAll(".pv-token")).find(
+      (node) => node.dataset.step === focus.step
+    );
+  } else if (focus.kind === "pv-tab") {
+    target = Array.from(box.querySelectorAll(".pv-tab")).find(
+      (node) => node.dataset.line === focus.line
+    );
+  } else if (focus.kind === "game-act") {
+    target = box.querySelector(`[data-game-act="${focus.act}"]`);
+  } else if (focus.kind === "pv-act") {
+    target = box.querySelector(`[data-act="${focus.act}"]`);
+  }
+  if (target) target.focus({ preventScroll: true });
+}
+
 function renderMomentPanel() {
   const box = $("moment");
   if (!box) return;
+  const focus = captureMomentFocus(box);
   box.textContent = "";
   const ply = CURRENT_PLY;
   if (!ply) return;
@@ -2477,6 +2523,7 @@ function renderMomentPanel() {
 
   if (GAME_REPLAY_MODE) {
     renderGameReplayPanel(box, ply);
+    restoreMomentFocus(box, focus);
     return;
   }
 
@@ -2493,6 +2540,7 @@ function renderMomentPanel() {
     note.textContent = "PV není v datech timeline (engine_lines se pro tento tah neukládají).";
     card.append(note);
     box.append(card);
+    restoreMomentFocus(box, focus);
     return;
   }
   if (player.keys.length > 1) {
@@ -2584,6 +2632,7 @@ function renderMomentPanel() {
   card.append(pvKeyHints());
   box.append(card);
   updatePvUi();
+  restoreMomentFocus(box, focus);
 }
 
 function refreshMomentPanel() {
@@ -3291,8 +3340,8 @@ function noteStateText(saved, key, opts = {}) {
 function paintNoteStatus(node, saved, key, opts = {}) {
   if (!node) return;
   const info = noteStateText(saved, key, opts);
-  node.textContent = info.text;
-  node.dataset.state = info.state;
+  if (node.textContent !== info.text) node.textContent = info.text;
+  if (node.dataset.state !== info.state) node.dataset.state = info.state;
 }
 
 async function loadHumanNotes() {
@@ -4581,14 +4630,20 @@ document.addEventListener("keydown", (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   const key = event.key;
   const isSpace = key === " " || key === "Spacebar" || event.code === "Space";
-  const onControl = Boolean(target && target.closest("button, a, [role='button']"));
+  const onControl = Boolean(
+    target && target.closest("button, a, summary, [role='button'], [role='tab']")
+  );
+  const chartMarker = Boolean(target && target.closest("#chart g[data-ply]"));
   if (GAME_REPLAY_MODE && GAME_REPLAY && GAME_REPLAY_STEPS.length) {
     if (isSpace && !onControl) {
       event.preventDefault();
       if (!event.repeat) toggleGameReplayPlayback();
       return;
     }
-    if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) {
+    if (
+      ["ArrowLeft", "ArrowRight", "Home", "End"].includes(key) &&
+      (!onControl || chartMarker)
+    ) {
       event.preventDefault();
       stopGameReplay();
       if (key === "Home") jumpGameReplay(0);
@@ -4625,6 +4680,7 @@ document.addEventListener("keydown", (event) => {
   }
   if (!FLAGGED.length) return;
   if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) return;
+  if (onControl && !chartMarker) return;
   let index = FLAGGED.findIndex(
     (ply) => Number(ply.ply) === Number(CURRENT_PLY?.ply)
   );
@@ -4644,6 +4700,10 @@ document.addEventListener("keydown", (event) => {
           : Math.max(0, index - 1);
   event.preventDefault();
   select(FLAGGED[next], { reveal: true });
+  if (chartMarker) {
+    const marker = $("chart").querySelector(`g[data-ply="${FLAGGED[next].ply}"]`);
+    if (marker) marker.focus({ preventScroll: true });
+  }
 });
 
 async function runPositionDeepDive() {

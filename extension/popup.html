@@ -12,12 +12,12 @@
         width: 288px;
         margin: 0;
         padding: 12px;
-        background: #1b1b1b;
-        color: #e6e6e6;
-        font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+        background: var(--lcb-bg);
+        color: var(--lcb-text);
+        font: var(--lcb-fs-md) / var(--lcb-lh) var(--lcb-font);
       }
       h1 {
-        font-size: 13px;
+        font-size: var(--lcb-fs-md);
         font-weight: 600;
         margin: 0 0 8px;
         letter-spacing: 0.02em;
@@ -26,52 +26,59 @@
         display: block;
         margin-bottom: 8px;
         padding: 5px 7px;
-        background: #111;
-        border-radius: 5px;
-        color: #9fd0a0;
-        font-family: ui-monospace, Consolas, monospace;
+        background: var(--lcb-surface-2);
+        border: 1px solid var(--lcb-line);
+        border-radius: var(--lcb-r-sm);
+        color: var(--lcb-accent);
+        font: var(--lcb-fs-xs) var(--lcb-mono);
         overflow-wrap: anywhere;
       }
       #game.empty {
-        color: #d8c07a;
+        color: var(--lcb-warn);
       }
       #metrics {
         margin: 6px 0;
         padding: 7px 9px;
-        border: 1px solid #333a40;
-        border-radius: 8px;
-        background: #121416;
-        color: #e8eaed;
-        font: 600 12px/1.4 ui-monospace, Consolas, monospace;
+        border: 1px solid var(--lcb-line);
+        border-radius: var(--lcb-r-sm);
+        background: var(--lcb-inset);
+        color: var(--lcb-text);
+        font: 600 var(--lcb-fs-sm) / 1.4 var(--lcb-mono);
         font-variant-numeric: tabular-nums;
         overflow-wrap: anywhere;
       }
       #stats {
         margin: 2px 0 6px;
-        font-size: 11px;
-        color: #9a9a9a;
+        font-size: var(--lcb-fs-xs);
+        color: var(--lcb-muted);
       }
       #stats b {
-        color: #d8d8d8;
+        color: var(--lcb-text);
         font-weight: 600;
       }
       .opts {
-        display: flex;
-        flex-wrap: wrap;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 68px;
         align-items: center;
         gap: 6px 8px;
         margin-bottom: 2px;
-        font-size: 11px;
-        color: #9a9a9a;
+        font-size: var(--lcb-fs-xs);
+        color: var(--lcb-muted);
+      }
+      .opts-checks {
+        grid-column: 1 / -1;
+        display: flex;
+        align-items: center;
+        gap: 12px;
       }
       .opts select {
-        flex: 1 1 60px;
         min-width: 0;
-        padding: 4px 5px;
-        border: 1px solid #333a40;
-        border-radius: 6px;
-        background: #14171a;
-        color: #e6e9ec;
+        min-height: 30px;
+        padding: 4px 6px;
+        border: 1px solid var(--lcb-line-input);
+        border-radius: var(--lcb-r-sm);
+        background: var(--lcb-inset);
+        color: var(--lcb-text);
         font: inherit;
       }
       .opts label {
@@ -80,45 +87,71 @@
         gap: 4px;
         white-space: nowrap;
       }
+      .opts input[type="checkbox"] {
+        accent-color: var(--lcb-accent);
+      }
       button {
         width: 100%;
-        padding: 7px 10px;
+        min-height: 32px;
+        padding: 6px 10px;
         margin-top: 6px;
-        border: 0;
-        border-radius: 6px;
+        border: 1px solid transparent;
+        border-radius: var(--lcb-r-sm);
         font: inherit;
         font-weight: 600;
         cursor: pointer;
-        background: #2c6e3f;
+        background: var(--lcb-primary);
         color: #fff;
       }
+      button:hover:not(:disabled) {
+        background: var(--lcb-primary-hover);
+      }
       button:disabled {
-        background: #333;
-        color: #a8a8a8;
-        cursor: default;
+        background: var(--lcb-surface-2);
+        border-color: var(--lcb-line);
+        color: #78828c;
+        cursor: not-allowed;
       }
       button.secondary {
-        background: #333;
-        color: #ddd;
-        font-weight: 400;
+        background: var(--lcb-surface-2);
+        border-color: var(--lcb-line-strong);
+        color: var(--lcb-text);
+        font-weight: 600;
+      }
+      button.secondary:hover:not(:disabled) {
+        background: var(--lcb-surface-hover);
+      }
+      .btn-row {
+        display: grid;
+        grid-template-columns: 1.2fr 1fr;
+        gap: 6px;
+        margin-top: 6px;
+      }
+      .btn-row button {
+        margin-top: 0;
       }
       button:focus-visible,
       select:focus-visible,
       input:focus-visible {
-        outline: 2px solid #8fb8d8;
-        outline-offset: 1px;
+        outline: 2px solid var(--lcb-focus);
+        outline-offset: 2px;
       }
       #status {
         margin-top: 8px;
-        font-size: 12px;
-        color: #9a9a9a;
+        font-size: var(--lcb-fs-sm);
+        color: var(--lcb-muted);
         overflow-wrap: anywhere;
       }
-      #status.ok {
-        color: #9fd0a0;
+      #status.ok,
+      #status[data-kind="done"] {
+        color: var(--lcb-win);
       }
-      #status.error {
-        color: #e08a8a;
+      #status.error,
+      #status[data-kind="error"] {
+        color: var(--lcb-loss);
+      }
+      #status[data-kind="warn"] {
+        color: var(--lcb-warn);
       }
     </style>
   </head>
@@ -133,8 +166,6 @@
         <option value="white">Bílý</option>
         <option value="black">Černý</option>
       </select>
-      <label><input id="llm" type="checkbox" /> LLM</label>
-      <label><input id="auto" type="checkbox" /> Auto JSON</label>
       <select id="depth" title="Hloubka Stockfish" aria-label="Hloubka Stockfish">
         <option value="8">d8</option>
         <option value="10">d10</option>
@@ -144,12 +175,18 @@
         <option value="18">d18</option>
         <option value="20">d20</option>
       </select>
+      <span class="opts-checks">
+        <label><input id="llm" type="checkbox" /> LLM</label>
+        <label><input id="auto" type="checkbox" /> Auto JSON</label>
+      </span>
     </div>
     <div id="status" role="status" aria-live="polite"></div>
-    <div id="card"></div>
     <button id="run" type="button" disabled>Export JSON</button>
-    <button id="curve" type="button" class="secondary" disabled>Analýza hry</button>
-    <button id="options" type="button" class="secondary">Nastavení</button>
+    <div class="btn-row">
+      <button id="curve" type="button" class="secondary" disabled>Analýza hry</button>
+      <button id="options" type="button" class="secondary">Nastavení</button>
+    </div>
+    <div id="card"></div>
     <script src="card.js"></script>
     <script src="popup.js"></script>
   </body>
