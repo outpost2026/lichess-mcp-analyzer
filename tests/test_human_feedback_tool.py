@@ -290,6 +290,14 @@ def test_status_empty_data_dir_is_read_only(tmp_path, monkeypatch):
         "missing_flags": 0,
         "comment_coverage": None,
         "unreviewed_games": [],
+        "live_move_notes": 0,
+        "live_games_with_move_notes": 0,
+        "live_game_notes": 0,
+        "reviewed_current_games": 0,
+        "live_notes_covered_by_current_review": 0,
+        "stale_llm_excluded": 0,
+        "llm_coded_notes_fresh": 0,
+        "llm_coded_games": 0,
     }
     assert out["freshness"]["p0_store"]["state"] == "missing"
     assert out["freshness"]["sqlite_archive"]["state"] == "missing"
@@ -335,7 +343,8 @@ def test_sync_builds_p0_and_sqlite_then_status_is_fresh(data_dir):
     sync = hf.feedback_sync()
     assert sync["status"] == "ok"
     assert sync["noop"] is False
-    assert sync["events"] == 2 and sync["games"] == 1
+    # CP1: live notes add GameA001:1 note_only + game_note cards for both games.
+    assert sync["events"] == 5 and sync["games"] == 2
     assert sync["notes_sha256"]
     assert sync["gap"] == {
         "flagged_total": 2,
@@ -353,7 +362,7 @@ def test_sync_builds_p0_and_sqlite_then_status_is_fresh(data_dir):
     assert sync["sqlite"]["noop"] is False
     assert sync["sqlite"]["human_notes"] == 4
     assert sync["sqlite"]["human_games"] == 2
-    assert sync["sqlite"]["human_events"] == 2
+    assert sync["sqlite"]["human_events"] == 5
     assert sync["sqlite"]["notes_sha256"] == sync["notes_sha256"]
     assert sync["sqlite"]["unreviewed_games"] == ["GameB002"]
 
@@ -376,6 +385,13 @@ def test_sync_builds_p0_and_sqlite_then_status_is_fresh(data_dir):
     assert after["counts"]["missing_flags"] == 1
     assert after["counts"]["comment_coverage"] == 0.5
     assert after["counts"]["unreviewed_games"] == ["GameB002"]
+    assert after["counts"]["reviewed_games"] == 1
+    assert after["counts"]["live_move_notes"] == 2
+    assert after["counts"]["live_games_with_move_notes"] == 1
+    assert after["counts"]["live_game_notes"] == 2
+    assert after["counts"]["live_notes_covered_by_current_review"] == 1
+    assert after["counts"]["reviewed_current_games"] == 0
+    assert after["counts"]["llm_coded_notes_fresh"] == 0
     assert after["next_actions"] == ["review"]
 
     with_eval = hf.feedback_sync(include_eval=True)
@@ -398,10 +414,22 @@ def test_sync_builds_p0_and_sqlite_then_status_is_fresh(data_dir):
 
 def test_status_detects_stale_artifacts_and_auto_refreshes_existing_eval(data_dir):
     assert hf.feedback_sync(include_eval=True)["status"] == "ok"
-    review_path = data_dir / "human_review" / "GameA001_white_20261228.json"
-    review = json.loads(review_path.read_text(encoding="utf-8"))
-    review["notes"][0]["comment"] = "upraveno po syncu"
-    review_path.write_text(json.dumps(review), encoding="utf-8")
+    # CP1: events are built from live human_notes, so a live note edit changes the dataset.
+    notes_path = data_dir / "human_notes" / "GameA001.json"
+    notes_doc = json.loads(notes_path.read_text(encoding="utf-8"))
+    notes_doc["move_notes"].append(
+        {
+            "ply": 4,
+            "san": "Nc6",
+            "uci": "b8c6",
+            "text": "nova poznamka po syncu",
+            "created": "2026-12-28T15:00:00Z",
+            "updated": "2026-12-28T15:00:00Z",
+            "written_after_analysis": True,
+            "engine_snapshot": {},
+        }
+    )
+    notes_path.write_text(json.dumps(notes_doc, ensure_ascii=False), encoding="utf-8")
 
     stale = hf.feedback_status()
     assert stale["state"] == "stale"
@@ -491,7 +519,7 @@ def test_search_live_bm25_filters_and_abstention(data_dir):
     assert out["results"][0]["event_id"] == "GameA001:3"
     assert out["results"][0]["author_claim"]["text"] == "test note"
     assert out["dataset_sha256"]
-    assert out["n_events"] == 2
+    assert out["n_events"] == 5
 
     unnoted = hf.feedback_search("", filters={"has_note": False})
     assert unnoted["matched"] is True and unnoted["reason"] == "filter_only"
@@ -541,7 +569,7 @@ def test_gaps_returns_live_report_without_writing(data_dir):
     assert out["status"] == "ok"
     assert out["dataset_sha256"]
     assert out["gap"]["schema"] == "human_feedback_gap_report_v1"
-    assert out["gap"]["dataset_games"] == 1
+    assert out["gap"]["dataset_games"] == 2
     assert out["gap"]["totals"] == {
         "flagged_total": 2,
         "commented_flags": 1,
@@ -651,25 +679,23 @@ def test_raw_note_edit_without_timestamp_change_marks_sqlite_stale(data_dir):
     doc["move_notes"][0]["text"] = "tichá editace bez změny timestampu"
     notes_path.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
 
+    # CP1: live note text feeds the event store, so the dataset hash changes too.
     stale = hf.feedback_status()
-    assert stale["freshness"]["p0_store"]["state"] == "fresh"
+    assert stale["freshness"]["p0_store"]["state"] == "stale"
     sqlite_info = stale["freshness"]["sqlite_archive"]
     assert sqlite_info["state"] == "stale"
-    assert sqlite_info["reason"] == "notes_changed_since_sync"
-    assert sqlite_info["matches_live"] is True
+    assert sqlite_info["reason"] == "dataset_changed_since_sync"
+    assert sqlite_info["matches_live"] is False
     assert sqlite_info["notes_matches_live"] is False
     assert stale["freshness"]["reviews"]["stale_reviews"] == {"GameB002": "review_missing"}
-    assert stale["freshness"]["stale_targets"] == ["sqlite"]
+    assert stale["freshness"]["stale_targets"] == ["p0", "sqlite"]
     assert stale["state"] == "stale"
     assert stale["next_actions"] == ["sync", "review"]
 
-    dataset_meta = data_dir / "human_retrieval" / "dataset_meta.json"
-    dataset_mtime = dataset_meta.stat().st_mtime_ns
     synced = hf.feedback_sync()
     assert synced["status"] == "ok" and synced["noop"] is False
-    assert synced["written"] == {}  # P0 store was already fresh
+    assert synced["written"]  # P0 store rebuilt with the edited live note
     assert synced["sqlite"]["noop"] is False
-    assert dataset_meta.stat().st_mtime_ns == dataset_mtime
     conn = sqlite3.connect(str(data_dir / "analytics.db"))
     try:
         text = conn.execute(
@@ -722,4 +748,4 @@ def test_sync_sqlite_works_without_repo_root_on_sys_path(tmp_path):
     result = json.loads(completed.stdout.strip().splitlines()[-1])
     assert result["status"] == "ok"
     assert result["sqlite"]["ok"] is True
-    assert result["sqlite"]["human_events"] == 2
+    assert result["sqlite"]["human_events"] == 5

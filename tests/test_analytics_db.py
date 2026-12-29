@@ -658,7 +658,13 @@ def _archive_fixture(tmp_path):
                 "written_after_analysis": True,
             }
         ],
-        "llm": None,
+        "llm": {
+            "provider": "Test",
+            "model": "m1",
+            "codebook_version": "v1",
+            "prompt_version": "hr-v1",
+            "summary": "test",
+        },
     }
     (data / "human_review" / "GameA001_white_20261228.json").write_text(
         json.dumps(review), encoding="utf-8"
@@ -675,7 +681,8 @@ def test_sync_human_feedback_builds_correlation_tables(tmp_path):
     first = sync_human_feedback(db, str(data))
     assert first["human_notes"] == 4
     assert first["human_games"] == 2
-    assert first["human_events"] == 1
+    # CP1: GameA001:3 flag, GameA001:1 note_only + one game_note card per game.
+    assert first["human_events"] == 4
     assert first["unreviewed_games"] == ["GameB002"]
     assert first["stale_reviews"] == ["GameB002"]
     assert first["warnings"] == []
@@ -734,7 +741,7 @@ def test_sync_human_feedback_builds_correlation_tables(tmp_path):
     assert archive["notes"]["total"] == 4
     assert archive["notes"]["move_notes"] == 2
     assert archive["notes"]["game_notes"] == 2
-    assert archive["events"] == {"total": 1, "flags": 1, "noted": 1, "noted_flags": 1}
+    assert archive["events"] == {"total": 4, "flags": 1, "noted": 4, "noted_flags": 1}
     assert archive["games"] == {"total": 2, "stale": 1}
     assert archive["flag_comment_coverage"] == 1.0
     assert archive["unreviewed_games"] == ["GameB002"]
@@ -752,7 +759,7 @@ def test_sync_human_feedback_builds_correlation_tables(tmp_path):
     assert second["human_events"] == first["human_events"]
     with sqlite3.connect(db) as conn:
         assert conn.execute("SELECT COUNT(*) FROM human_notes").fetchone()[0] == 4
-        assert conn.execute("SELECT COUNT(*) FROM human_events").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM human_events").fetchone()[0] == 4
         assert (
             conn.execute(
                 "SELECT value FROM store_meta WHERE key='human_feedback_synced_ts'"
@@ -811,4 +818,4 @@ def test_sync_human_feedback_empty_data_dir_does_not_wipe_tables(tmp_path):
     assert result["reason"] == "no_source_data"
     with sqlite3.connect(db) as conn:
         assert conn.execute("SELECT COUNT(*) FROM human_notes").fetchone()[0] == 4
-        assert conn.execute("SELECT COUNT(*) FROM human_events").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM human_events").fetchone()[0] == 4

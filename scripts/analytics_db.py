@@ -1314,8 +1314,13 @@ def sync_human_feedback(
         if notes_updated and reviewed_updated and notes_updated != reviewed_updated:
             stale_games[gid] = "notes_newer_than_review"
 
+    # CP1: live-notes games without review are part of `games`; they are
+    # appended below from raw_docs, so skip them here to avoid duplicate rows.
+    unreviewed_set = set(unreviewed_games)
     human_games: list[tuple[Any, ...]] = []
     for gid, game in sorted(games_by_id.items()):
+        if gid in unreviewed_set:
+            continue
         raw = raw_docs.get(gid) or {}
         review = reviews_by_game.get(gid) or {}
         summary_data = game.get("engine_summary") or {}

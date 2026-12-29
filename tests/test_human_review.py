@@ -455,4 +455,5 @@ def test_human_review_cli_refreshes_sqlite_archive_when_in_data_layout(tmp_path,
     assert game["color"] == "black"
     assert game["stale_review"] == 0
     assert game["review_file"] == out.name
-    assert events == {"total": 3, "flags": 2, "noted": 3}
+    # CP1: live notes add a game_note card (event kind game_note, ply 0) to SQLite.
+    assert events == {"total": 4, "flags": 2, "noted": 4}

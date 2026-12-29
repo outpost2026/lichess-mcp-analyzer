@@ -42,6 +42,7 @@ from typing import Any
 
 from lichess_analyzer_mcp.services.human_feedback_retrieval import (
     ALLOWED_FILTERS,
+    _load_reviews,
     build_event_store,
     build_gap_report,
     dataset_hash,
@@ -52,6 +53,7 @@ from lichess_analyzer_mcp.services.human_feedback_retrieval import (
     search_events,
     write_outputs,
 )
+from lichess_analyzer_mcp.services.human_llm_cache import find_fresh_entry
 from lichess_analyzer_mcp.services.logger import get_logger
 
 log = get_logger("human_feedback")
@@ -138,6 +140,78 @@ def _load_note_docs(data_dir: str) -> tuple[dict[str, dict[str, Any]], list[str]
         game_id = str(doc.get("game_id") or os.path.splitext(name)[0])
         docs[game_id] = doc
     return docs, warnings
+
+
+def _live_note_stats(note_docs: dict[str, dict[str, Any]], data_dir: str) -> dict[str, int]:
+    """Read-only live-note coverage counts (CP1) computed from files on disk."""
+    reviews, _review_warnings = _load_reviews(Path(data_dir) / "human_review")
+    live_move_notes = 0
+    live_games_with_move_notes = 0
+    live_game_notes = 0
+    covered = 0
+    reviewed_current_games = 0
+    stale_llm_excluded = 0
+    llm_coded_notes_fresh = 0
+    llm_coded_games = 0
+    for gid, doc in note_docs.items():
+        moves: list[dict[str, Any]] = []
+        for item in doc.get("move_notes") or []:
+            if not isinstance(item, dict):
+                continue
+            ply_raw = item.get("ply")
+            if isinstance(ply_raw, bool) or not isinstance(ply_raw, int):
+                continue
+            if not str(item.get("text") or "").strip():
+                continue
+            moves.append(item)
+        gnotes = [
+            item
+            for item in doc.get("game_notes") or []
+            if isinstance(item, dict) and str(item.get("text") or "").strip()
+        ]
+        live_move_notes += len(moves)
+        live_game_notes += len(gnotes)
+        if not moves:
+            continue
+        live_games_with_move_notes += 1
+        review_entry = reviews.get(gid)
+        review = review_entry[1] if review_entry else {}
+        rnotes: dict[int, dict[str, Any]] = {}
+        for rn in review.get("notes") or []:
+            if isinstance(rn, dict) and isinstance(rn.get("ply"), int):
+                if not isinstance(rn.get("ply"), bool):
+                    rnotes[int(rn["ply"])] = rn
+        matched = 0
+        game_coded = False
+        for item in moves:
+            ply = int(item["ply"])
+            text = str(item.get("text") or "").strip()
+            rn = rnotes.get(ply)
+            if rn is not None and str(rn.get("comment") or "").strip() == text:
+                matched += 1
+            elif (
+                rn is not None and isinstance(rn.get("llm"), dict) and rn["llm"].get("cause_codes")
+            ):
+                stale_llm_excluded += 1
+            entry = find_fresh_entry(data_dir, gid, ply, text, codebook_version="v1")
+            if entry is not None:
+                llm_coded_notes_fresh += 1
+                game_coded = True
+        covered += matched
+        if matched == len(moves):
+            reviewed_current_games += 1
+        if game_coded:
+            llm_coded_games += 1
+    return {
+        "live_move_notes": live_move_notes,
+        "live_games_with_move_notes": live_games_with_move_notes,
+        "live_game_notes": live_game_notes,
+        "reviewed_current_games": reviewed_current_games,
+        "live_notes_covered_by_current_review": covered,
+        "stale_llm_excluded": stale_llm_excluded,
+        "llm_coded_notes_fresh": llm_coded_notes_fresh,
+        "llm_coded_games": llm_coded_games,
+    }
 
 
 def _live_stale_reviews(
@@ -336,11 +410,12 @@ def feedback_status(*, data_dir: str | None = None, db_path: str | None = None) 
     live_hash = dataset_hash(events, games) if (events or games) else None
     live_notes_sha = notes_sources_sha256(os.path.join(paths["data_dir"], "human_notes"))
 
-    reviewed_ids = {str(game.get("game_id") or "") for game in games}
+    reviewed_ids = {str(source.get("game_id") or "") for source in sources}
     review_notes_updated = {
         str(source.get("game_id") or ""): source.get("notes_updated") for source in sources
     }
     stale_reviews = _live_stale_reviews(note_docs, reviewed_ids, review_notes_updated)
+    live_stats = _live_note_stats(note_docs, paths["data_dir"])
     gap = build_gap_report(events, games)
 
     p0 = _p0_freshness(paths["out_dir"], live_hash)
@@ -351,7 +426,7 @@ def feedback_status(*, data_dir: str | None = None, db_path: str | None = None) 
         stale_targets: list[str] = []
     else:
         artifact_state, stale_targets = _artifact_state(p0, sqlite_info)
-        if not events and not games:
+        if not sources:
             # Raw notes exist but no review has been generated yet.
             state = "needs_review"
         elif artifact_state == "fresh":
@@ -361,8 +436,10 @@ def feedback_status(*, data_dir: str | None = None, db_path: str | None = None) 
 
     next_actions: list[str] = []
     if state != "no_data":
-        if any(target in ("p0", "p0.eval", "sqlite") for target in stale_targets) and (
-            events or games
+        if (
+            sources
+            and any(target in ("p0", "p0.eval", "sqlite") for target in stale_targets)
+            and (events or games)
         ):
             next_actions.append("sync")
         if stale_reviews:
@@ -377,7 +454,7 @@ def feedback_status(*, data_dir: str | None = None, db_path: str | None = None) 
         "notes_sha256": live_notes_sha,
         "counts": {
             "note_files": len(note_docs),
-            "reviewed_games": len(games),
+            "reviewed_games": sum(1 for game in games if game.get("has_review")),
             "events": len(events),
             "flagged_total": gap["totals"]["flagged_total"],
             "commented_flags": gap["totals"]["commented_flags"],
@@ -386,6 +463,7 @@ def feedback_status(*, data_dir: str | None = None, db_path: str | None = None) 
             "unreviewed_games": sorted(
                 game_id for game_id, reason in stale_reviews.items() if reason == "review_missing"
             ),
+            **live_stats,
         },
         "freshness": {
             "stale_targets": stale_targets,
@@ -448,7 +526,7 @@ def feedback_sync(
     """Rebuild stale derived S-layer artifacts; identical inputs = 0 writes."""
     paths = resolve_paths(data_dir, db_path)
     events, games, sources, warnings = build_event_store(paths["data_dir"])
-    if not events and not games:
+    if not sources or (not events and not games):
         return {
             "schema": SYNC_SCHEMA,
             "action": "sync",

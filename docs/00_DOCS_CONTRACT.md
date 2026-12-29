@@ -14,7 +14,7 @@
 5. `docs/COMPACT_JSON_FOR_LLM.md` — **runtime kontrakt** compact 3.0 + Appendix A (`game_full` 1.0). Číst vždy před prací s payloadem.
 6. `docs/CLI_USAGE.md` — konkrétní volání 19 MCP toolů, PowerShell quoting, exit codes.
 7. `docs/AUDIT_INTEGRATION_2026-11-13.md` — **závazná rozhodnutí D1–D71** (§16 = D42+; při rozhodování o změně kontraktu nebo plánu).
-8. `docs/PATTERN_DISCOVERY_METHODOLOGY.md` — **závazná metodologie v1.8** (při práci s patterny).
+8. `docs/PATTERN_DISCOVERY_METHODOLOGY.md` — **závazná metodologie v1.9** (při práci s patterny).
 9. `docs/01_EVIDENCE_DIGEST.md` — historická evidence, root causes a decision provenance. **Číst jen pro pochopení, proč věci jsou jak jsou** — nikdy jako aktuální kontrakt.
 10. `docs/02_COACHING_EXEMPLARS.md` — reprezentativní výstupy a katalog nálezů.
 11. `docs/HALUCINACE_ROOT_CAUSE_ANALYSIS.md` — historická antifabrikační root-cause analýza (kontext k DATA-FABRICATION-001).
@@ -40,7 +40,7 @@ Aktivní sada má 11 souborů (`ACTIVE` v `scripts/verify_docs_trimming.py`). Su
 | Engine identity | `config/engine_identity.json` | pin pro CI |
 | Prompt text | `src/lichess_analyzer_mcp/services/prompt_builder.py` | `CHESS_COACHING_PROMPT_TEMPLATES.md` v archivu |
 | Závazná rozhodnutí | `AUDIT_INTEGRATION_2026-11-13.md` | aktuální D1–D71 |
-| Metodologie patternů | `PATTERN_DISCOVERY_METHODOLOGY.md` | v1.8 |
+| Metodologie patternů | `PATTERN_DISCOVERY_METHODOLOGY.md` | v1.9 |
 | Antifabrikace | `_github/AGENTS.md` §6 (DATA-FABRICATION-001) | deterministická data > narace |
 | Root causes / měření (historická) | `01_EVIDENCE_DIGEST.md` | vždy s bannerem „dated evidence" |
 | Coaching data | `data/reports/*.json`, `data/game_cache/` | gitignored, deterministická vrstva |

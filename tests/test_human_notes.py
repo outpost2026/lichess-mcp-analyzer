@@ -328,7 +328,8 @@ def test_notes_post_syncs_human_archive_tables(notes_bridge, tmp_path):
     assert games[0]["game_id"] == GAME and games[0]["color"] == "black"
     assert games[0]["stale_review"] == 1 and games[0]["stale_reason"] == "review_missing"
     assert games[0]["game_note_text"] == "game takeaway"
-    assert events == 0  # events come from human_review; none exists yet
+    # CP1: live notes produce events even without a review (move flag + game_note card).
+    assert events == 2
     status, human = _call(base, "/analytics/human")
     assert status == 200
     assert human["schema_version"] == "2"

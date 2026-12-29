@@ -75,6 +75,7 @@ def _review(
     flagged_total: int,
     commented: list[int],
     uncommented: list[int],
+    llm_root: dict | None = None,
 ) -> dict:
     coverage = round(len(commented) / flagged_total, 4) if flagged_total else None
     return {
@@ -108,7 +109,7 @@ def _review(
         },
         "notes": notes,
         "game_notes": game_notes,
-        "llm": None,
+        "llm": llm_root,
     }
 
 
@@ -306,6 +307,13 @@ def _make_fixture(root) -> None:
         flagged_total=1,
         commented=[3],
         uncommented=[],
+        llm_root={
+            "provider": "Test",
+            "model": "m1",
+            "codebook_version": "v1",
+            "prompt_version": "hr-v1",
+            "summary": "test",
+        },
     )
     review_b = _review(
         "GameB002",
@@ -377,8 +385,12 @@ def test_event_store_keeps_fact_claim_interpretation_separate(tmp_path):
     assert by_id["GameA001:1"]["engine_fact"]["time_spent_s"] == 2.0
     assert by_id["GameA001:1"]["engine_fact"]["clock_remaining_s"] == 180.0
     # Unflagged top spend never duplicates a flag or a note_only event.
-    assert len([e for e in events if e["game_id"] == "GameA001"]) == 3
+    # GameA001 also carries one game_note card (kind="game_note").
+    assert len([e for e in events if e["game_id"] == "GameA001"]) == 4
     assert len([e for e in events if e["is_flag"]]) == 4
+    assert [e["kind"] for e in events if e["game_id"] == "GameA001" and e["ply"] == 0] == [
+        "game_note"
+    ]
 
 
 def test_gap_report_coverage_priority_and_note_gaps(tmp_path):
@@ -399,9 +411,12 @@ def test_gap_report_coverage_priority_and_note_gaps(tmp_path):
     assert by_game["GameB002"]["missing_count"] == 0
     game_c = by_game["GameC003"]
     assert game_c["missing_count"] == 2
-    # mistake/blunder first, then B/T blind spot, then normal inaccuracies.
+    # mistake/blunder first, then B/T pattern priority, then normal inaccuracies.
     assert [item["ply"] for item in game_c["missing_flags"]] == [3, 1]
-    assert [item["priority"] for item in game_c["missing_flags"]] == ["high", "blind_spot"]
+    assert [item["priority"] for item in game_c["missing_flags"]] == [
+        "high",
+        "pattern_bt_priority",
+    ]
     assert game_c["missing_game_note"] is True
     summary = hfr.format_gap_summary(gap)
     assert "flags=4 commented=2 missing=2 coverage=0.5" in summary
@@ -545,10 +560,10 @@ def test_write_outputs_cli_and_dataset_hash(tmp_path, capsys):
     ):
         assert (out_dir / name).is_file()
     events = hfr.load_events_jsonl(out_dir / "events.jsonl")
-    assert len(events) == 7
+    assert len(events) == 9
     meta = json.loads((out_dir / "dataset_meta.json").read_text(encoding="utf-8"))
     assert meta["schema"] == "human_feedback_retrieval_v1"
-    assert meta["n_events"] == 7 and meta["n_games"] == 3
+    assert meta["n_events"] == 9 and meta["n_games"] == 3
     assert (
         hfr.dataset_hash(
             events,
@@ -570,6 +585,7 @@ def test_write_outputs_cli_and_dataset_hash(tmp_path, capsys):
     code_gaps = cli.main(["gaps", "--data-dir", str(tmp_path)])
     assert code_gaps == 0
     assert "GameC003" in capsys.readouterr().out
+
 
 def test_notes_sources_sha256_is_content_identity(tmp_path):
     notes = tmp_path / "human_notes"

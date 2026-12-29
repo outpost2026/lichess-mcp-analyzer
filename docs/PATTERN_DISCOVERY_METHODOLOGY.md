@@ -1,7 +1,7 @@
 ---
 title: Metodologie pattern discovery a detection
-date: 2026-12-28
-verze: 1.8
+date: 2026-12-29
+verze: 1.9
 status: ZÁVAZNÝ METODOLOGICKÝ ARTEFAKT
 účel: Popsat, jak vznikají a jak se ověřují kandidátní chess patterny; porovnat metodologii s pattern discovery v jiných doménách; vyhodnotit originalitu a efektivitu.
 návaznost: AUDIT_INTEGRATION_2026-11-13.md, COMPACT_JSON_FOR_LLM.md, 01_EVIDENCE_DIGEST.md, SESSION_HANDOFF_2026-12-27.md, 00_DOCS_CONTRACT.md
@@ -13,6 +13,7 @@ změny_1_5: P2 krok C — split-half stabilita a časový drift (§5.5, §11.5);
 změny_1_6: Integrace auditu 2026-11-13 — hranice single-game (event, 1.2/2.7) vs cross-game (pattern, 1.4) v §1.1.1; důkazová úroveň opravena v §2.5; nová slabina §11.7 (jednoperspektivní single-game); paralelní track §12.2 s odkazem na `AUDIT_INTEGRATION_2026-11-13.md`. Cross-game kontrakty se nemění.
 změny_1_7: Tier 3 hotov — `game_full` 1.0 implementován (`services/timeline.py`, `COMPACT_JSON_FOR_LLM.md` Appendix A); §11.7 fix označen jako hotový, `interaction` events zůstávají neimplementované (T3.3 čeká na measurement spec). Cross-game kontrakty se nemění.
 změny_1_8: S-vrstva (lidský komentář) — definice self-reportu (§1.1), univerzum `commented_moves` bez liftu (§2.1–2.2), S-levels S0–S3 (§2.5), human seed v discovery loopu (§3), mimo detection path (§4.4), protokol S-vrstvy (§5.6), n=1 pilot WiRmSpup (§6), slabina self-reportu (§11.8), roadmapa S1–S4 (§12). Admission gate a E-hierarchie beze změny.
+změny_1_9: CP1 — živé `human_notes` v retrievalu (175/175 poznámek, karty `game_note`), počty pokrytí S-vrstvy (§5.7: `captured` 27/175, `reviewed_current` 14/107, `llm_coded` 0), přejmenování priority `blind_spot` na `pattern_bt_priority`.
 ---
 
 ## 0. TL;DR
@@ -326,6 +327,16 @@ Proč ne Page-Hinkley: jeho dvě konstanty (`delta` tolerance, `lambda` alarm) n
 - **Ověření tvrzení:** `human_review_v1` deterministicky validuje číslované tahy v textu (`python-chess`: legalita, shoda s odehraným tahem / engine best) a identitu poznámky; LLM smí jen kódovat příčiny (`cause_codes` z verzovaného kódovníku), affect markery a claimy s **verbatim citací**; validátor odmítne necytovaný claim, neznámý kód, chybějící tah i slovo „pattern“.
 - **Žádný lift:** S-vrstva nemá `good_moves_control` → `lift = null` (`no_human_control`); frekvence kódů jsou popsány jen na `commented_moves` (Wilson CI) a nikdy se neprezentují jako rate hráče bez uvedení výběru a primingu (`written_after_analysis`).
 - **Agregace:** S3 report až od ≥10 komentovaných her; uvádí `n_games`, `n_moves`, výběrové srovnání komentované vs nekomentované flagy; kandidát z S-vrstvy jde do kroku 4–8 bez výjimky.
+
+### 5.7 S-vrstva: počty pokrytí (1.9, měřeno 2026-12-29)
+
+Tři různé počty se nesmějí zaměňovat:
+
+- `captured` = živé `move_notes` v `data/human_notes` (her / poznámek): **27 / 175**; celkové `game_notes` jsou ve 20 hrách (5 her jen s celkovou poznámkou). Starší hodnoty 24 / 152 jsou překonané růstem dat.
+- `reviewed_current` = hry a živé poznámky pokryté aktuálním `human_review_v1` se shodným `ply` i textem (`comment.strip() == text.strip()`): **14 her / 107 poznámek**; 13 her / 68 poznámek aktuální review nemá. Není to totéž jako počet review souborů (18, z toho 14 s poznámkami).
+- `llm_coded` = živé poznámky s platným čerstvým LLM kódem v `data/human_llm_cache` (shoda `text_sha256`, `codebook_version`, `prompt_version`, `model`): **0** (cache je prázdná, plní se až během CP3). Review v1 slouží jen jako fallback při přesné shodě textu a `codebook_version="v1"`; `deterministic_only` nikdy kód nevyrábí.
+
+Retrieval od CP1 (2026-12-29) indexuje živé `human_notes` (175/175 poznámek v indexu, 27 her; dřívější index četl jen 18 review her / 14 s poznámkami), přidává karty `game_note` a prioritu `pattern_bt_priority` (dřívější `blind_spot` byl zúžen na B/T patterny, ne univerzální slepou skvrnu; přejmenováno v CP1).
 
 ---
 

@@ -27,6 +27,12 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
+from lichess_analyzer_mcp.services.human_llm_cache import (
+    fresh_entry_from_doc,
+    load_cache_doc,
+)
+from lichess_analyzer_mcp.services.human_review import parse_pgn
+
 SCHEMA = "human_feedback_retrieval_v1"
 EVENT_SCHEMA = "human_feedback_event_v1"
 GAME_SCHEMA = "human_feedback_game_v1"
@@ -36,9 +42,11 @@ EVAL_SCHEMA = "human_feedback_eval_v1"
 SEVERITY_RANK = {"blunder": 0, "mistake": 1, "inaccuracy": 2}
 PRIORITY_LABELS = {
     "high": 0,
-    "blind_spot": 0,
+    "pattern_bt_priority": 0,
     "normal": 1,
 }
+
+_GAME_ID_RE = re.compile(r"^[A-Za-z0-9]{8}$")
 
 # Small deterministic query expansion. Keys/values are already normalized
 # (lowercase, ASCII, no diacritics) because tokenization strips diacritics.
@@ -392,44 +400,191 @@ def _event_fact_text(event: dict[str, Any]) -> str:
     return " ".join(part for part in parts if part).strip()
 
 
+def _load_live_notes(
+    notes_dir: Path,
+) -> tuple[dict[str, tuple[Path, dict[str, Any]]], list[str]]:
+    """Read live ``human_notes_v1`` files keyed by game_id (read-only)."""
+    selected: dict[str, tuple[Path, dict[str, Any]]] = {}
+    warnings: list[str] = []
+    if not notes_dir.is_dir():
+        return selected, warnings
+    for path in sorted(notes_dir.glob("*.json")):
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            warnings.append(f"live notes unreadable: {path.name}: {exc}")
+            continue
+        doc = _as_dict(raw)
+        if not doc:
+            continue
+        game_id = str(doc.get("game_id") or path.stem)
+        if not _GAME_ID_RE.fullmatch(game_id):
+            warnings.append(f"live notes invalid game id: {path.name}")
+            continue
+        selected[game_id] = (path, doc)
+    return selected, warnings
+
+
+def _live_move_notes(doc: dict[str, Any]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for item in doc.get("move_notes") or []:
+        if not isinstance(item, dict) or _as_int(item.get("ply")) is None:
+            continue
+        if not str(item.get("text") or "").strip():
+            continue
+        out.append(dict(item))
+    return out
+
+
+def _live_game_notes(doc: dict[str, Any]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for item in doc.get("game_notes") or []:
+        if not isinstance(item, dict):
+            continue
+        if not str(item.get("text") or "").strip():
+            continue
+        out.append(dict(item))
+    return out
+
+
+def _pgn_for(
+    pgn_dir: Path, game_id: str, preferred: str = ""
+) -> tuple[Path | None, str, str | None]:
+    candidates: list[Path] = []
+    if preferred:
+        candidates.append(pgn_dir / preferred)
+    candidates.append(pgn_dir / f"{game_id}.clocks.pgn")
+    for path in candidates:
+        if path.is_file():
+            try:
+                return path, path.read_text(encoding="utf-8", errors="replace"), None
+            except OSError as exc:
+                return None, "", f"pgn unreadable for {game_id}: {exc}"
+    if pgn_dir.is_dir():
+        for path in sorted(pgn_dir.glob(f"*{game_id}*.pgn")):
+            if path.is_file():
+                try:
+                    return path, path.read_text(encoding="utf-8", errors="replace"), None
+                except OSError as exc:
+                    return None, "", f"pgn unreadable for {game_id}: {exc}"
+    return None, "", None
+
+
 def _build_events_and_games(
-    reviews_dir: Path, reports_dir: Path, pgn_dir: Path
+    reviews_dir: Path,
+    reports_dir: Path,
+    pgn_dir: Path,
+    notes_dir: Path | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[str]]:
     reviews, warnings = _load_reviews(reviews_dir)
+    if notes_dir is None:
+        notes_dir = reviews_dir.parent / "human_notes"
+    live_docs, live_warnings = _load_live_notes(Path(notes_dir))
+    warnings.extend(live_warnings)
+    data_root = Path(notes_dir).parent
     events: list[dict[str, Any]] = []
     games: list[dict[str, Any]] = []
-    for game_id in sorted(reviews):
-        review_path, review = reviews[game_id]
-        color = str(review.get("color") or "")
+    game_ids = set(reviews)
+    for gid, (_live_path, live_doc) in live_docs.items():
+        if _live_move_notes(live_doc) or _live_game_notes(live_doc):
+            game_ids.add(gid)
+    for game_id in sorted(game_ids):
+        review_entry = reviews.get(game_id)
+        review_path, review = review_entry if review_entry else (None, {})
+        live_entry = live_docs.get(game_id)
+        live_path, live_doc = live_entry if live_entry else (None, {})
+        live_moves = _live_move_notes(live_doc) if live_path is not None else []
+        live_game_cards = _live_game_notes(live_doc) if live_path is not None else []
+        has_live = bool(live_moves or live_game_cards)
+        color = str(review.get("color") or live_doc.get("color") or "")
         source = _as_dict(review.get("source"))
         preferred = str(source.get("report") or "")
         report_path = _latest_report_for(reports_dir, game_id, preferred, color)
+        report_doc: dict[str, Any] = {}
+        if report_path is not None:
+            try:
+                report_doc = _as_dict(json.loads(report_path.read_text(encoding="utf-8")))
+            except (OSError, json.JSONDecodeError) as exc:
+                warnings.append(f"report unreadable for {game_id}: {exc}")
+                report_path = None
         if report_path is None:
-            warnings.append(f"report not found; skipping {game_id}")
-            continue
-        try:
-            report_doc = json.loads(report_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            warnings.append(f"report unreadable for {game_id}: {exc}")
-            continue
+            if has_live:
+                warnings.append(
+                    f"report missing for {game_id}; indexed from human_notes and snapshot"
+                )
+            else:
+                warnings.append(f"report not found; skipping {game_id}")
+                continue
         compact, detailed = _split_report(report_doc, color)
         report_game = _as_dict(compact.get("game"))
-        flags = flags_from_report(compact, detailed)
-        pgn_path = pgn_dir / str(source.get("pgn") or f"{game_id}.clocks.pgn")
-        pgn_text = ""
-        if pgn_path.is_file():
-            try:
-                pgn_text = pgn_path.read_text(encoding="utf-8", errors="replace")
-            except OSError as exc:
-                warnings.append(f"pgn unreadable for {game_id}: {exc}")
+        flags = flags_from_report(compact, detailed) if report_doc else {}
+        if not color:
+            color = str(
+                report_game.get("color") or _as_dict(detailed.get("game")).get("color") or ""
+            )
+        pgn_path, pgn_text, pgn_warning = _pgn_for(pgn_dir, game_id, str(source.get("pgn") or ""))
+        if pgn_warning:
+            warnings.append(pgn_warning)
         clocks = parse_pgn_clocks(pgn_text)
-        notes_doc = review
-        notes_by_ply = {
-            int(note["ply"]): note
-            for note in notes_doc.get("notes") or []
+        plies_pgns = parse_pgn(pgn_text) if pgn_text else {}
+        review_notes = [
+            note
+            for note in review.get("notes") or []
             if isinstance(note, dict) and _as_int(note.get("ply")) is not None
-        }
-        game_notes = [item for item in notes_doc.get("game_notes") or [] if isinstance(item, dict)]
+        ]
+        review_notes_by_ply = {int(note["ply"]): note for note in review_notes}
+        review_llm_raw = review.get("llm")
+        review_llm: dict[str, Any] = review_llm_raw if isinstance(review_llm_raw, dict) else {}
+        review_codebook_ok = str(review_llm.get("codebook_version") or "") == "v1"
+        cache_doc: dict[str, Any] | None = None
+        if live_path is not None:
+            try:
+                cache_doc, cache_error = load_cache_doc(data_root, game_id)
+            except ValueError:
+                cache_doc, cache_error = None, "invalid_game_id"
+            if cache_error:
+                warnings.append(f"llm cache unreadable for {game_id}: {cache_error}")
+            notes_by_ply: dict[int, dict[str, Any]] = {
+                int(note["ply"]): dict(note) for note in live_moves
+            }
+            for ply, live_note in notes_by_ply.items():
+                text = str(live_note.get("text") or "")
+                entry = fresh_entry_from_doc(cache_doc, ply=ply, text=text, codebook_version="v1")
+                if entry is not None and isinstance(entry.get("llm"), dict):
+                    live_note["llm"] = entry["llm"]
+                    continue
+                rnote = review_notes_by_ply.get(ply)
+                if (
+                    rnote is not None
+                    and review_codebook_ok
+                    and isinstance(rnote.get("llm"), dict)
+                    and rnote["llm"].get("cause_codes")
+                    and str(rnote.get("comment") or "").strip() == text.strip()
+                ):
+                    live_note["llm"] = rnote["llm"]
+                else:
+                    live_note["llm"] = None
+        else:
+            notes_by_ply = {}
+            for ply, rnote in review_notes_by_ply.items():
+                rllm = rnote.get("llm") if isinstance(rnote.get("llm"), dict) else None
+                if not (rllm and rllm.get("cause_codes") and review_codebook_ok):
+                    rllm = None
+                notes_by_ply[ply] = {
+                    "ply": ply,
+                    "san": str(rnote.get("san") or ""),
+                    "uci": str(rnote.get("uci") or ""),
+                    "text": str(rnote.get("comment") or ""),
+                    "updated": rnote.get("updated"),
+                    "written_after_analysis": rnote.get("written_after_analysis"),
+                    "llm": rllm,
+                }
+        game_notes = (
+            [item for item in live_doc.get("game_notes") or [] if isinstance(item, dict)]
+            if live_path is not None
+            else [item for item in review.get("game_notes") or [] if isinstance(item, dict)]
+        )
+        game_note_cards = [item for item in game_notes if str(item.get("text") or "").strip()]
         game_note_text = " ".join(
             str(item.get("text") or "").strip()
             for item in game_notes
@@ -510,7 +665,7 @@ def _build_events_and_games(
                 "ply": ply,
                 "san": san,
                 "uci": uci or str(note.get("uci") or ""),
-                "move_label": _move_label(ply, san),
+                "move_label": _move_label(ply, san) if ply > 0 else "game",
                 "kind": kind,
                 "is_flag": is_flag,
                 "has_note": has_note,
@@ -537,26 +692,46 @@ def _build_events_and_games(
                     "tokens": note.get("tokens") if isinstance(note.get("tokens"), list) else [],
                 },
                 "source": {
-                    "review": review_path.name,
-                    "report": report_path.name,
-                    "pgn": pgn_path.name if pgn_path.is_file() else None,
+                    "review": review_path.name if review_path is not None else None,
+                    "report": report_path.name if report_path is not None else None,
+                    "pgn": (pgn_path.name if pgn_path is not None and pgn_path.is_file() else None),
                 },
             }
-            event["author_text"] = (
-                note_text + (" " + game_note_text if game_note_text else "")
-            ).strip()
+            event["author_text"] = note_text.strip()
+            raw_ids = note.get("practice_attempt_ids")
+            event["practice_attempt_ids"] = (
+                [x for x in raw_ids if isinstance(x, str)][:20] if isinstance(raw_ids, list) else []
+            )
             event["fact_text"] = _event_fact_text(event)
             return event
+
+        def _identity(
+            ply: int, flag: dict[str, Any] | None, note: dict[str, Any] | None
+        ) -> tuple[str, str]:
+            flag_row = flag or {}
+            note_row = note or {}
+            pgn_row = plies_pgns.get(ply) or {}
+            clock_row = clocks.get(ply) or {}
+            san = str(
+                flag_row.get("san")
+                or note_row.get("san")
+                or pgn_row.get("san")
+                or clock_row.get("san")
+                or ""
+            )
+            uci = str(flag_row.get("uci") or note_row.get("uci") or pgn_row.get("uci") or "")
+            return san, uci
 
         claimed_plies: set[int] = set(flags)
         for ply in sorted(flags):
             flag = flags[ply]
             note = notes_by_ply.get(ply)
+            san, uci = _identity(ply, flag, note)
             events.append(
                 make_event(
                     ply=ply,
-                    san=str(flag.get("san") or (note or {}).get("san") or ""),
-                    uci=str((note or {}).get("uci") or ""),
+                    san=san,
+                    uci=uci,
                     kind="flag",
                     is_flag=True,
                     flag=flag,
@@ -567,11 +742,12 @@ def _build_events_and_games(
             claimed_plies.add(top_unflagged_ply)
             clock_row = clocks.get(top_unflagged_ply, {})
             note = notes_by_ply.get(top_unflagged_ply)
+            san, uci = _identity(top_unflagged_ply, None, note)
             events.append(
                 make_event(
                     ply=top_unflagged_ply,
-                    san=str((note or {}).get("san") or clock_row.get("san") or ""),
-                    uci=str((note or {}).get("uci") or ""),
+                    san=san,
+                    uci=uci,
                     kind="time_budget",
                     is_flag=False,
                     flag=None,
@@ -587,11 +763,12 @@ def _build_events_and_games(
                 continue
             note = notes_by_ply[ply]
             clock_row = clocks.get(ply, {})
+            san, uci = _identity(ply, None, note)
             events.append(
                 make_event(
                     ply=ply,
-                    san=str(note.get("san") or clock_row.get("san") or ""),
-                    uci=str(note.get("uci") or ""),
+                    san=san,
+                    uci=uci,
                     kind="note_only",
                     is_flag=False,
                     flag=None,
@@ -602,19 +779,38 @@ def _build_events_and_games(
                     },
                 )
             )
+        if plies_pgns:
+            for ply in sorted(notes_by_ply):
+                if ply not in plies_pgns:
+                    warnings.append(f"note_ply_out_of_range:{game_id}:{ply}")
+        elif notes_by_ply:
+            warnings.append(f"pgn missing for {game_id}")
+        for idx, item in enumerate(game_note_cards, start=1):
+            gtext = str(item.get("text") or "").strip()
+            gevent = make_event(
+                ply=0,
+                san="",
+                uci="",
+                kind="game_note",
+                is_flag=False,
+                flag=None,
+                note={
+                    "text": gtext,
+                    "updated": item.get("updated"),
+                    "written_after_analysis": item.get("written_after_analysis"),
+                },
+            )
+            gevent["event_id"] = f"{game_id}:game:{item.get('id') or idx}"
+            gevent["ply"] = 0
+            gevent["author_text"] = gtext
+            gevent["fact_text"] = ""
+            gevent["best_move_san"] = None
+            gevent["classification"] = None
+            events.append(gevent)
 
-        summary = _as_dict(review.get("engine_summary"))
-        game = {
-            "schema": GAME_SCHEMA,
-            "game_id": game_id,
-            "color": color or None,
-            "opening": report_game.get("opening"),
-            "result": report_game.get("result"),
-            "termination": report_game.get("termination"),
-            "date": report_game.get("date"),
-            "time_control": report_game.get("tc"),
-            "depth": report_game.get("depth"),
-            "engine_summary": {
+        if review_path is not None:
+            summary = _as_dict(review.get("engine_summary"))
+            engine_summary = {
                 "notes_total": summary.get("notes_total"),
                 "game_notes_total": summary.get("game_notes_total"),
                 "flagged_total": summary.get("flagged_total"),
@@ -622,7 +818,45 @@ def _build_events_and_games(
                 "uncommented_flagged_plies": summary.get("uncommented_flagged_plies") or [],
                 "comment_coverage": summary.get("comment_coverage"),
                 "tokens_total": summary.get("tokens_total"),
-            },
+            }
+        else:
+            flagged_sorted = sorted(flags)
+            commented = [ply for ply in flagged_sorted if notes_by_ply.get(ply)]
+            engine_summary = {
+                "notes_total": len(notes_by_ply),
+                "game_notes_total": len(game_notes),
+                "flagged_total": len(flagged_sorted),
+                "commented_flags": commented,
+                "uncommented_flagged_plies": [
+                    ply for ply in flagged_sorted if ply not in commented
+                ],
+                "comment_coverage": (
+                    round(len(commented) / len(flagged_sorted), 4) if flagged_sorted else None
+                ),
+                "tokens_total": None,
+            }
+        review_matches_live = False
+        if live_moves and review_notes_by_ply:
+            review_matches_live = all(
+                review_notes_by_ply.get(int(note["ply"])) is not None
+                and str(review_notes_by_ply[int(note["ply"])].get("comment") or "").strip()
+                == str(note.get("text") or "").strip()
+                for note in live_moves
+            )
+        game = {
+            "schema": GAME_SCHEMA,
+            "game_id": game_id,
+            "color": color or None,
+            "has_review": review_path is not None,
+            "live_move_notes_count": len(live_moves),
+            "review_matches_live_notes": review_matches_live,
+            "opening": report_game.get("opening"),
+            "result": report_game.get("result"),
+            "termination": report_game.get("termination"),
+            "date": report_game.get("date"),
+            "time_control": report_game.get("tc"),
+            "depth": report_game.get("depth"),
+            "engine_summary": engine_summary,
             "game_note": {
                 "present": bool(game_note_text),
                 "text": game_note_text,
@@ -633,9 +867,10 @@ def _build_events_and_games(
                 ),
             },
             "source": {
-                "review": review_path.name,
-                "report": report_path.name,
-                "pgn": pgn_path.name if pgn_path.is_file() else None,
+                "review": review_path.name if review_path is not None else None,
+                "report": report_path.name if report_path is not None else None,
+                "pgn": (pgn_path.name if pgn_path is not None and pgn_path.is_file() else None),
+                "notes": live_path.name if live_path is not None else None,
             },
             "author_text": game_note_text,
             "fact_text": " ".join(
@@ -681,7 +916,7 @@ def build_event_store(
     """Build event cards and game cards from existing data files (read-only)."""
     root = Path(data_dir)
     events, games, sources, warnings = _build_events_and_games(
-        root / "human_review", root / "reports", root / "pgn_cache"
+        root / "human_review", root / "reports", root / "pgn_cache", root / "human_notes"
     )
     return events, games, sources, warnings
 
@@ -691,7 +926,7 @@ def _priority_label(event: dict[str, Any]) -> str:
     if classification in ("mistake", "blunder"):
         return "high"
     if any(pid in ("B", "T") for pid in event.get("patterns") or []):
-        return "blind_spot"
+        return "pattern_bt_priority"
     return "normal"
 
 
@@ -704,7 +939,11 @@ def build_gap_report(events: list[dict[str, Any]], games: list[dict[str, Any]]) 
     total_games = len(games)
     for game in games:
         game_id = game["game_id"]
-        game_events = [event for event in events if event["game_id"] == game_id]
+        game_events = [
+            event
+            for event in events
+            if event["game_id"] == game_id and event.get("kind") != "game_note"
+        ]
         flag_events = [event for event in game_events if event.get("is_flag")]
         missing = [event for event in flag_events if not event.get("has_note")]
         missing_rows = [
@@ -894,6 +1133,7 @@ def search_events(
     top_k: int = 5,
     rrf_k: int = 60,
     allow_filter_only: bool = True,
+    include_game_notes: bool = False,
 ) -> dict[str, Any]:
     """Search event cards: structured filters + BM25 (author/facts) + RRF.
 
@@ -914,6 +1154,8 @@ def search_events(
             "results": [],
         }
     candidates = [event for event in events if _matches_filters(event, raw_filters)]
+    if not include_game_notes and str(raw_filters.get("kind") or "") != "game_note":
+        candidates = [event for event in candidates if event.get("kind") != "game_note"]
     if not candidates:
         return {
             "matched": False,
@@ -1185,9 +1427,15 @@ def evaluate_retrieval(
     queries: list[dict[str, Any]] | None = None,
     *,
     top_k: int = 5,
+    include_game_notes: bool = False,
 ) -> dict[str, Any]:
     """Leave-one-game-out evaluation with proxy labels + abstention controls."""
-    query_list = queries if queries is not None else generate_auto_queries(events, games)
+    work_events = (
+        list(events)
+        if include_game_notes
+        else [event for event in events if event.get("kind") != "game_note"]
+    )
+    query_list = queries if queries is not None else generate_auto_queries(work_events, games)
     details: list[dict[str, Any]] = []
     metrics_rows: list[dict[str, float]] = []
     abstention_total = 0
@@ -1197,7 +1445,7 @@ def evaluate_retrieval(
         if kind == "negative":
             abstention_total += 1
             result = search_events(
-                events,
+                work_events,
                 query.get("query", ""),
                 filters=query.get("filters") or {},
                 top_k=top_k,
@@ -1219,7 +1467,7 @@ def evaluate_retrieval(
             )
             continue
         holdout = query.get("holdout_game")
-        pool = [event for event in events if event.get("game_id") != holdout]
+        pool = [event for event in work_events if event.get("game_id") != holdout]
         if not pool:
             continue
         relevant = [event for event in pool if _relevant_for_query(event, query)]
