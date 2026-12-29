@@ -521,6 +521,7 @@ def test_generate_queries_and_logo_eval(tmp_path):
     assert result["n_evaluated"] == 1
     assert result["abstention_correct"] == 1
     assert result["hits_at_5"] == 1.0
+    assert result["dataset_sha256"] == hfr.dataset_hash(events, games)
     detail = result["queries"][0]
     assert detail["holdout_game"] == "GameA001"
     assert all(not event.startswith("GameA001:") for event in detail["relevant_in_top_k"])

@@ -8,7 +8,7 @@
 
 > **Standing goal (dev notes 2026-12-21):** vytvořit custom originální coaching a analytický nástroj pro zlepšení a pochopení šachové hry. Každá iterace zvyšuje SNR (deterministický fakt → narativ → board), ne objem dat.
 
-Verze: `0.1.0` (balíček) | Bridge **`0.9.0`** | Extension **`0.9.0`** | Stav (2026-12-28, `d4d91a6` + audit-fix + HUMAN-NOTES 0.9.0; podrobnosti a verzový snapshot v `docs/SESSION_HANDOFF_2026-12-27.md` §0, historie v `CHANGELOG.md`): **single-game pipeline [3.0]** (compact 3.0 default, detailed 1.2, cross-game 1.4, `game_full` 1.0) + S-vrstva lidských poznámek (`human_notes_v1` → `human_review_v1`) + LLM narativní coaching (prompt 3.2 / fact pack 3.4 / validátor 3.0 / claim audit 0.3 / vector 0.4) přes OpenRouter (`openai/gpt-6-luna`) s fallbackem OpenCode Go (`glm-5.3-flash`) | Testy: **1052 passed / 18 deselected** (fast gate; 18 real-engine testů přes `pytest -m real_engine`) | mypy: **PASS** (92 souborů) | Nástrojů: **18** | Detektor: `DBCL-20261117-dev`
+Verze: `0.1.0` (balíček) | Bridge **`0.9.3`** | Extension **`0.9.2`** | Stav (2026-12-29, SQLITE-ARCHIVE v2 + HUMAN-FEEDBACK-TOOL; podrobnosti a verzový snapshot v `docs/SESSION_HANDOFF_2026-12-27.md` §0, historie v `CHANGELOG.md`): **single-game pipeline [3.0]** (compact 3.0 default, detailed 1.2, cross-game 1.4, `game_full` 1.0) + S-vrstva lidských poznámek (`human_notes_v1` → `human_review_v1`) + SQLite archiv v2 + `lichess_human_feedback` + LLM narativní coaching (prompt 3.2 / fact pack 3.4 / validátor 3.0 / claim audit 0.3 / vector 0.4) přes OpenRouter (`openai/gpt-6-luna`) s fallbackem OpenCode Go (`glm-5.3-flash`) | Testy: **1078 passed / 18 deselected** (fast gate; 18 real-engine testů přes `pytest -m real_engine`) | mypy: **PASS** (92 souborů) | Nástrojů: **19** | Detektor: `DBCL-20261117-dev`
 
 
 ## Proč?
@@ -87,7 +87,7 @@ Pattern O byl původně pojmenován "Repetition avoidance greed", ale kód detek
 **Pravidlo:** Každý pattern musí projít sémantickým auditem (AUD fáze): shoduje se jméno, mechanismus, hypotéza s kódem? Pokud ne — opravit popis nebo opravit kód.
 
 
-## Nástroje (18 MCP toolů)
+## Nástroje (19 MCP toolů)
 
 | Tool | Popis |
 |------|-------|
@@ -108,6 +108,7 @@ Pattern O byl původně pojmenován "Repetition avoidance greed", ale kód detek
 | `lichess_coaching_opponent_pool` | Analýza poolu soupeřů z game_ids |
 | `lichess_coaching_training_plan` | Tréninkový plán podle slabin a dostupného času |
 | `lichess_persist_report` | Generuje a ukládá report na disk (docs / KB) |
+| `lichess_human_feedback` | S-vrstva lidských anotací: `status` / `sync` / `search` / `gaps` nad živými daty, P0 store a SQLite archivem (bez LLM) |
 | `lichess_workspace_info` | Vrátí kontext pracovního prostoru |
 
 ### Compact JSON 3.0
@@ -500,7 +501,7 @@ lichess-analyzer-mcp/
 │       │   ├── srs_engine.py        ← SM-2 spaced repetition
 │       │   ├── compressibility_validator.py ← compression ratio validation
 │       │   └── pattern_artifact_validator.py ← pattern semantic contract
-│       ├── tools/               ← 18 MCP toolů
+│       ├── tools/               ← 19 MCP toolů
 │       ├── resources/           ← L2 Resources (analysis, patterns)
 │       ├── kb/
 │       │   ├── writer.py        ← KB persistence layer
@@ -511,7 +512,7 @@ lichess-analyzer-mcp/
 │   ├── coach.py                 ← Jednotný CLI: hra / PGN / batch, compact 3.0 default
 │   ├── run_pipeline.py          ← CLI batch pipeline
 │   ├── coach_single.py          ← Starší CLI single-game (deprecated)
-│   ├── mcp_call.py              ← CLI runner pro všech 18 MCP toolů
+│   ├── mcp_call.py              ← CLI runner pro všech 19 MCP toolů
 │   ├── pgn_to_compact.py        ← Deprecated shim nad coach.py
 │   ├── setup_stockfish.ps1      ← Automatické stažení Stockfish
 │   └── ...                      ← 20+ pomocných scriptů
@@ -541,7 +542,7 @@ lichess-analyzer-mcp/
 │   ├── 00_DOCS_CONTRACT.md      ← Read order, autorita, pravidla
 │   ├── SESSION_HANDOFF_*.md     ← Aktuální stav, příkazy, otevřené položky
 │   ├── COMPACT_JSON_FOR_LLM.md  ← Runtime kontrakt 2.7 + game_full Appendix A
-│   ├── CLI_USAGE.md             ← CLI + 18 MCP tool volání
+│   ├── CLI_USAGE.md             ← CLI + 19 MCP tool volání
 │   ├── AUDIT_INTEGRATION_*.md   ← Závazná rozhodnutí D1–D40
 │   ├── PATTERN_DISCOVERY_*.md   ← Závazná metodologie v1.7
 │   ├── HALUCINACE_ROOT_CAUSE_ANALYSIS.md ← Anti-fabrikace

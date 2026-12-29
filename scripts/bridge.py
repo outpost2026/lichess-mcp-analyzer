@@ -81,7 +81,7 @@ COACH = os.path.join(ROOT, "scripts", "coach_single.py")
 COACH_FULL = os.path.join(ROOT, "scripts", "coach.py")
 POSITION_SCRIPT = os.path.join(ROOT, "scripts", "analyze_position.py")
 
-VERSION = "0.9.2"
+VERSION = "0.9.3"
 # Narrative generation always runs as an async /jobs task in the extension.
 # Both depths use the deep coach budget (120 s total, 85 s engine) so a cold
 # long-game analysis can complete and be cached instead of leaving only a few
@@ -1758,7 +1758,9 @@ def worker_loop(
                 ingest_report(analytics_path, out_path)
             except Exception:  # noqa: BLE001 - analytics must never fail a job
                 pass
-            _sync_human_feedback_safe(analytics_path, os.path.dirname(os.path.abspath(reports_dir)))
+            _sync_human_feedback_safe(
+                analytics_path, os.path.dirname(os.path.abspath(analytics_path))
+            )
         except PipelineError as exc:
             store.set_state(job_id, "error", error={"code": exc.code, "message": str(exc)})
         except Exception as exc:  # noqa: BLE001 - report, never crash the worker
@@ -1795,11 +1797,13 @@ class BridgeServer(ThreadingHTTPServer):
         super().__init__(address, BridgeHandler)
         self.token = token
         self.reports_dir = reports_dir
-        self.data_dir = os.path.dirname(os.path.abspath(reports_dir))
+        self.analytics_path = analytics_path or default_db_path(reports_dir)
+        # Data root = directory of the DB: <data>/reports -> <data>, and a
+        # custom reports_dir can never sync an unrelated parent directory.
+        self.data_dir = os.path.dirname(os.path.abspath(self.analytics_path))
         self.human_notes_dir = notes_dir or os.path.join(self.data_dir, "human_notes")
         self._notes_lock = threading.Lock()
         self.position_runner = position_runner or run_position
-        self.analytics_path = analytics_path or default_db_path(reports_dir)
         self.llm_config_path = llm_config_path or os.path.join(
             os.path.dirname(os.path.abspath(self.analytics_path)), "llm_config.json"
         )

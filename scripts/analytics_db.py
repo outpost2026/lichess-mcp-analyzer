@@ -642,7 +642,10 @@ def human_archive_summary(db_path: str) -> dict[str, Any]:
         )
     synced = meta.get("human_feedback_synced_ts")
     return {
-        "schema_version": meta.get("archive_schema_version"),
+        # The schema version describes the DB structure created by _connect;
+        # an empty store_meta still means "never synced with human data".
+        "schema_version": meta.get("archive_schema_version") or ARCHIVE_SCHEMA_VERSION,
+        "synced": bool(synced),
         "synced_ts": int(synced) if synced else None,
         "dataset_sha256": meta.get("human_feedback_dataset_sha256"),
         "notes": notes,
@@ -1140,6 +1143,21 @@ def sync_human_feedback(db_path: str, data_dir: str | None = None) -> dict[str, 
             continue
         gid = str(doc.get("game_id") or os.path.splitext(os.path.basename(path))[0])
         raw_docs[gid] = doc
+    if not events and not raw_docs:
+        # Empty / misconfigured data dir must never wipe an existing S-layer archive.
+        return {
+            "ok": False,
+            "skipped": True,
+            "reason": "no_source_data",
+            "human_notes": 0,
+            "human_games": 0,
+            "human_events": 0,
+            "unreviewed_games": [],
+            "stale_reviews": [],
+            "warnings": sorted(
+                set([*warnings, f"no human_notes/human_review files under {data_dir}"])
+            ),
+        }
     color_by_game: dict[str, str | None] = {}
     for gid in raw_docs:
         color = (games_by_id.get(gid) or {}).get("color")
@@ -1156,13 +1174,15 @@ def sync_human_feedback(db_path: str, data_dir: str | None = None) -> dict[str, 
         for item in doc.get("move_notes") or []:
             if not isinstance(item, dict):
                 continue
+            ply_raw = item.get("ply")
+            if ply_raw is None or isinstance(ply_raw, bool):
+                continue
             try:
-                ply_int = int(item.get("ply"))
+                ply_int = int(ply_raw)
             except (TypeError, ValueError):
                 continue
-            snap = (
-                item.get("engine_snapshot") if isinstance(item.get("engine_snapshot"), dict) else {}
-            )
+            snap_raw = item.get("engine_snapshot")
+            snap: dict[str, Any] = snap_raw if isinstance(snap_raw, dict) else {}
             note_rows_by_id[f"{gid}:move:{ply_int}"] = (
                 f"{gid}:move:{ply_int}",
                 gid,
@@ -1302,14 +1322,16 @@ def sync_human_feedback(db_path: str, data_dir: str | None = None) -> dict[str, 
 
     human_events: list[tuple[Any, ...]] = []
     for event in events:
-        engine = event.get("engine_fact") if isinstance(event.get("engine_fact"), dict) else {}
-        author = event.get("author_claim") if isinstance(event.get("author_claim"), dict) else {}
-        interp = (
-            event.get("analyst_interpretation")
-            if isinstance(event.get("analyst_interpretation"), dict)
-            else {}
+        engine_raw = event.get("engine_fact")
+        engine: dict[str, Any] = engine_raw if isinstance(engine_raw, dict) else {}
+        author_raw = event.get("author_claim")
+        author: dict[str, Any] = author_raw if isinstance(author_raw, dict) else {}
+        interp_raw = event.get("analyst_interpretation")
+        interp: dict[str, Any] = interp_raw if isinstance(interp_raw, dict) else {}
+        event_source_raw = event.get("source")
+        event_source: dict[str, Any] = (
+            event_source_raw if isinstance(event_source_raw, dict) else {}
         )
-        source = event.get("source") if isinstance(event.get("source"), dict) else {}
         written = author.get("written_after_analysis")
         human_events.append(
             (
@@ -1341,8 +1363,8 @@ def sync_human_feedback(db_path: str, data_dir: str | None = None) -> dict[str, 
                     interp.get("cause_codes") or [], ensure_ascii=False, separators=(",", ":")
                 ),
                 interp.get("note_state"),
-                source.get("report"),
-                source.get("review"),
+                event_source.get("report"),
+                event_source.get("review"),
                 dataset_sha,
                 now,
             )
@@ -1410,6 +1432,8 @@ def sync_human_feedback(db_path: str, data_dir: str | None = None) -> dict[str, 
                 (key, value),
             )
     return {
+        "ok": True,
+        "skipped": False,
         "human_notes": len(note_rows),
         "human_games": len(human_games),
         "human_events": len(human_events),

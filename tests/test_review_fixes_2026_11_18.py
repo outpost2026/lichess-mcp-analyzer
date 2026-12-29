@@ -76,13 +76,14 @@ def test_worst_opening_uses_blunders_not_games():
 @pytest.mark.asyncio
 async def test_workspace_info_uses_live_registry():
     """P1: no stale 10-tool fallback / private FastMCP internals."""
-    import lichess_analyzer_mcp.server  # noqa: F401 - registers all 18 tools
+    import lichess_analyzer_mcp.server  # noqa: F401 - registers all 19 tools
     from lichess_analyzer_mcp.tools.workspace_info import lichess_workspace_info
 
     info = await lichess_workspace_info()
-    assert info["tools_total"] == 18
-    assert len(info["tools"]) == 18
+    assert info["tools_total"] == 19
+    assert len(info["tools"]) == 19
     assert "lichess_persist_report" in info["tools"]
+    assert "lichess_human_feedback" in info["tools"]
 
 
 @pytest.mark.asyncio

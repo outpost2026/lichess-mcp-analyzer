@@ -54,6 +54,9 @@ from lichess_analyzer_mcp.tools import coaching_opening_report  # noqa: F401
 # On-demand persistence
 from lichess_analyzer_mcp.tools import persist_report  # noqa: F401
 
+# S-layer human feedback (status/sync/search/gaps; thin, LLM-free)
+from lichess_analyzer_mcp.tools import human_feedback  # noqa: F401
+
 # P21: L2 Resources
 from lichess_analyzer_mcp.resources import analysis_resources  # noqa: F401
 from lichess_analyzer_mcp.resources import pattern_resources  # noqa: F401

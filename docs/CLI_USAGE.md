@@ -29,7 +29,7 @@ Ověření, že server i tools jsou dostupné:
 .\.venv\Scripts\python.exe -X utf8 scripts\mcp_call.py lichess_workspace_info
 ```
 
-`tools_total` musí být `18`.
+`tools_total` musí být `19`.
 
 ## 1. Jednotný CLI: `scripts/coach.py`
 
@@ -178,7 +178,7 @@ objekt v jednoduchých uvozovkách**; uvnitř JSONu jen dvojité uvozovky.
 - Nepoužívej `>` pro JSON výstup — používej `--out` (redirect míchá encoding
   a u dlouhých běhů zdržuje ukončení procesu).
 
-### Příklady pro všech 18 toolů
+### Příklady pro všech 19 toolů
 
 ```powershell
 # 1. profil hráče
@@ -235,6 +235,12 @@ $pgn = Get-Content data\reports\game.pgn -Raw
 
 # 18. uložení reportu na disk
 .\.venv\Scripts\python.exe -X utf8 scripts\mcp_call.py lichess_persist_report --args '{"kind":"single_game","game_id":"lxO3gwd3","username":"systeq","format":"both"}'
+
+# 19. lidská zpětná vazba (S-vrstva: status / sync / search / gaps; bez LLM)
+.\.venv\Scripts\python.exe -X utf8 scripts\mcp_call.py lichess_human_feedback --args '{"action":"status"}'
+.\.venv\Scripts\python.exe -X utf8 scripts\mcp_call.py lichess_human_feedback --args '{"action":"sync"}'
+.\.venv\Scripts\python.exe -X utf8 scripts\mcp_call.py lichess_human_feedback --args '{"action":"search","query":"opatrne","top_k":5}'
+.\.venv\Scripts\python.exe -X utf8 scripts\mcp_call.py lichess_human_feedback --args '{"action":"gaps"}'
 ```
 
 Poznámky k jednotlivým toolům:
@@ -290,7 +296,7 @@ MCP tool `lichess_coaching_single_game` umí totéž přes `output_format`:
 
 | Symptom | Příčina | Řešení |
 |---|---|---|
-| `tools_total: 18` neodpovídá | starý proces / jiná větev | spusť z kořene repa, zkontroluj `git log -1` |
+| `tools_total: 19` neodpovídá | starý proces / jiná větev | spusť z kořene repa, zkontroluj `git log -1` |
 | JSON má na začátku BOM nebo je rozbitý | `>` redirect v PowerShellu | použij `--out` |
 | `status=partial` (starší skript) | vyčerpaný budget / timeout enginu | `--mode deep`, případně `--no-cache` |
 | `engine … error` | Stockfish se nepodařilo spustit | `stockfish\stockfish-bmi2.exe` + `STOCKFISH_PATH` |

@@ -661,12 +661,15 @@ def reviews_as_list(reviews: dict[str, tuple[Path, dict[str, Any]]]) -> list[dic
     out: list[dict[str, Any]] = []
     for game_id in sorted(reviews):
         path, doc = reviews[game_id]
+        source = _as_dict(doc.get("source"))
         out.append(
             {
                 "game_id": game_id,
                 "file": path.name,
                 "generated": doc.get("generated"),
                 "status": doc.get("status"),
+                # Freshness anchor: live-status compares this with human_notes.updated.
+                "notes_updated": source.get("notes_updated"),
             }
         )
     return out
@@ -1279,6 +1282,8 @@ def evaluate_retrieval(
     return {
         "schema": EVAL_SCHEMA,
         "mode": "leave_one_game_out",
+        # Freshness anchor: an eval report computed on older event cards is stale.
+        "dataset_sha256": dataset_hash(events, games),
         "top_k": top_k,
         "n_queries": len(query_list),
         "n_evaluated": len(metrics_rows),

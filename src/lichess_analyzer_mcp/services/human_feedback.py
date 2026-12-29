@@ -1,0 +1,547 @@
+"""Thin orchestration for the S-layer human-feedback MCP tool.
+
+The MCP surface ``lichess_human_feedback`` exposes four deterministic,
+LLM-free actions over the local human annotation layer:
+
+* ``status`` - read-only freshness + coverage of the P0 retrieval store and
+  the SQLite S-layer archive against live source files (human_notes,
+  human_review, reports, pgn_cache);
+* ``sync``   - rebuild derived artifacts (P0 JSONL/JSON + SQLite human_*
+  tables). Never edits source files, never calls an LLM;
+* ``search`` - BM25 + structured filters + RRF over live event cards with
+  abstention (built from source files, so there is no stale index);
+* ``gaps``   - read-only annotation gap report from live event cards.
+
+Design boundaries
+-----------------
+* Source of truth stays on disk (``data/human_notes``, ``data/human_review``,
+  ``data/reports``, ``data/pgn_cache``).
+* ``status``/``search``/``gaps`` never create the SQLite file or any output
+  directory; only ``sync`` writes derived artifacts.
+* ``sync`` refuses to write when no reviewed games exist (it would otherwise
+  replace a good archive with empty artifacts).
+* Freshness is anchored on ``dataset_sha256`` (same hash as P0
+  ``dataset_meta.json`` / SQLite ``store_meta``), plus a live comparison of
+  ``human_notes.updated`` vs ``human_review.source.notes_updated`` to expose
+  reviews that lag behind raw notes.
+
+Paths resolve from the repository default (``<repo>/data``), overridable by
+``LICHESS_DATA_DIR`` and ``LICHESS_ANALYTICS_DB`` (tests, bridge child jobs).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+from lichess_analyzer_mcp.services.human_feedback_retrieval import (
+    ALLOWED_FILTERS,
+    build_event_store,
+    build_gap_report,
+    dataset_hash,
+    default_data_dir,
+    evaluate_retrieval,
+    format_gap_summary,
+    search_events,
+    write_outputs,
+)
+
+STATUS_SCHEMA = "human_feedback_status_v1"
+SYNC_SCHEMA = "human_feedback_sync_v1"
+SEARCH_SCHEMA = "human_feedback_search_v1"
+GAPS_VIEW_SCHEMA = "human_feedback_gaps_view_v1"
+
+_COLOR_VALUES = ("white", "black")
+_BOOL_FILTERS = ("has_note", "is_flag")
+
+
+def resolve_paths(data_dir: str | None = None, db_path: str | None = None) -> dict[str, str]:
+    """Resolve data / P0 out / SQLite DB paths.
+
+    Explicit arguments win; env overrides (``LICHESS_DATA_DIR`` for the data
+    root, ``LICHESS_ANALYTICS_DB`` for the DB) apply only when the argument is
+    omitted. An explicit ``data_dir`` always derives the DB path from itself,
+    so a test/temp data dir can never touch the production DB through env.
+    """
+    explicit_data = bool(data_dir is not None and str(data_dir).strip())
+    if explicit_data:
+        base = os.path.abspath(str(data_dir).strip())
+    else:
+        base = os.path.abspath(
+            os.environ.get("LICHESS_DATA_DIR", "").strip() or str(default_data_dir())
+        )
+    default_db = os.path.join(base, "analytics.db")
+    if db_path is not None and str(db_path).strip():
+        db = os.path.abspath(str(db_path).strip())
+    elif explicit_data:
+        db = default_db
+    else:
+        db = os.path.abspath(os.environ.get("LICHESS_ANALYTICS_DB", "").strip() or default_db)
+    return {
+        "data_dir": base,
+        "out_dir": os.path.join(base, "human_retrieval"),
+        "db_path": db,
+    }
+
+
+def _read_json_object(path: str) -> dict[str, Any] | None:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, json.JSONDecodeError):
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+def _json_map(value: Any) -> dict[str, Any]:
+    try:
+        parsed = json.loads(value) if isinstance(value, str) else value
+    except (TypeError, ValueError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _json_list(value: Any) -> list[Any]:
+    try:
+        parsed = json.loads(value) if isinstance(value, str) else value
+    except (TypeError, ValueError):
+        return []
+    return parsed if isinstance(parsed, list) else []
+
+
+def _load_note_docs(data_dir: str) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    """Read raw human_notes_v1 files keyed by game_id (read-only)."""
+    notes_dir = os.path.join(data_dir, "human_notes")
+    docs: dict[str, dict[str, Any]] = {}
+    warnings: list[str] = []
+    if not os.path.isdir(notes_dir):
+        return docs, warnings
+    for name in sorted(os.listdir(notes_dir)):
+        if not name.endswith(".json"):
+            continue
+        path = os.path.join(notes_dir, name)
+        doc = _read_json_object(path)
+        if doc is None:
+            warnings.append(f"notes unreadable: {name}")
+            continue
+        game_id = str(doc.get("game_id") or os.path.splitext(name)[0])
+        docs[game_id] = doc
+    return docs, warnings
+
+
+def _live_stale_reviews(
+    note_docs: dict[str, dict[str, Any]],
+    reviewed_ids: set[str],
+    review_notes_updated: dict[str, Any],
+) -> dict[str, str]:
+    """Same staleness rule as the SQLite sync, computed live from sources."""
+    stale: dict[str, str] = {}
+    for game_id, doc in note_docs.items():
+        if game_id not in reviewed_ids:
+            stale[game_id] = "review_missing"
+            continue
+        notes_updated = str(doc.get("updated") or "")
+        reviewed_updated = str(review_notes_updated.get(game_id) or "")
+        if notes_updated and reviewed_updated and notes_updated != reviewed_updated:
+            stale[game_id] = "notes_newer_than_review"
+    return stale
+
+
+def _eval_state(eval_path: str, live_hash: str | None) -> dict[str, Any]:
+    present = os.path.isfile(eval_path)
+    if not present:
+        return {"present": False, "state": "missing", "dataset_sha256": None, "matches_live": None}
+    doc = _read_json_object(eval_path)
+    if doc is None:
+        return {
+            "present": True,
+            "state": "unreadable",
+            "dataset_sha256": None,
+            "matches_live": None,
+        }
+    stored = doc.get("dataset_sha256")
+    matches = bool(live_hash and stored == live_hash)
+    return {
+        "present": True,
+        "state": "fresh" if matches else "stale",
+        "dataset_sha256": stored,
+        "matches_live": matches,
+    }
+
+
+def _p0_freshness(out_dir: str, live_hash: str | None) -> dict[str, Any]:
+    meta_path = os.path.join(out_dir, "dataset_meta.json")
+    eval_path = os.path.join(out_dir, "eval_report.json")
+    eval_info = _eval_state(eval_path, live_hash)
+    if not os.path.isfile(meta_path):
+        return {
+            "present": False,
+            "state": "missing",
+            "dataset_sha256": None,
+            "matches_live": None,
+            "events": None,
+            "games": None,
+            "eval": eval_info,
+        }
+    meta = _read_json_object(meta_path)
+    if meta is None:
+        return {
+            "present": True,
+            "state": "unreadable",
+            "dataset_sha256": None,
+            "matches_live": None,
+            "events": None,
+            "games": None,
+            "eval": eval_info,
+        }
+    stored = meta.get("dataset_sha256")
+    matches = bool(live_hash and stored == live_hash)
+    return {
+        "present": True,
+        "state": "fresh" if matches else "stale",
+        "dataset_sha256": stored,
+        "matches_live": matches,
+        "events": meta.get("n_events"),
+        "games": meta.get("n_games"),
+        "eval": eval_info,
+    }
+
+
+def _sqlite_freshness(db_path: str, live_hash: str | None) -> dict[str, Any]:
+    """Read-only freshness probe (never creates/migrates the DB file)."""
+    if not os.path.isfile(db_path):
+        return {"present": False, "state": "missing", "dataset_sha256": None, "matches_live": None}
+    conn: sqlite3.Connection | None = None
+    try:
+        uri = Path(db_path).resolve().as_uri() + "?mode=ro"
+        conn = sqlite3.connect(uri, uri=True, timeout=5)
+        conn.row_factory = sqlite3.Row
+        tables = {
+            str(row[0])
+            for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+        }
+        if "store_meta" not in tables:
+            return {
+                "present": True,
+                "state": "stale",
+                "reason": "s_layer_tables_missing",
+                "dataset_sha256": None,
+                "matches_live": False,
+            }
+        meta = {
+            str(row["key"]): row["value"]
+            for row in conn.execute("SELECT key, value FROM store_meta").fetchall()
+        }
+    except sqlite3.Error as exc:
+        return {
+            "present": True,
+            "state": "unreadable",
+            "detail": f"{type(exc).__name__}: {exc}",
+            "dataset_sha256": None,
+            "matches_live": None,
+        }
+    finally:
+        if conn is not None:
+            conn.close()
+    stored = meta.get("human_feedback_dataset_sha256")
+    if not stored:
+        return {
+            "present": True,
+            "state": "stale",
+            "reason": "s_layer_meta_missing",
+            "schema_version": meta.get("archive_schema_version"),
+            "dataset_sha256": None,
+            "matches_live": False,
+        }
+    matches = bool(live_hash and stored == live_hash)
+    synced_raw = meta.get("human_feedback_synced_ts")
+    try:
+        synced_ts = int(synced_raw) if synced_raw else None
+    except (TypeError, ValueError):
+        synced_ts = None
+    return {
+        "present": True,
+        "state": "fresh" if matches else "stale",
+        "schema_version": meta.get("archive_schema_version"),
+        "dataset_sha256": stored,
+        "matches_live": matches,
+        "synced_ts": synced_ts,
+        "recorded_unreviewed_games": sorted(
+            str(g) for g in _json_list(meta.get("human_feedback_unreviewed_games"))
+        ),
+        "recorded_stale_reviews": _json_map(meta.get("human_feedback_stale_reviews")),
+    }
+
+
+def _artifact_state(p0: dict[str, Any], sqlite_info: dict[str, Any]) -> tuple[str, list[str]]:
+    """Combine P0 + SQLite + optional eval freshness into one state + targets."""
+    targets: list[str] = []
+    states: list[str] = []
+    if p0.get("state") != "fresh":
+        targets.append("p0")
+        states.append(str(p0.get("state")))
+    eval_info = p0.get("eval") or {}
+    if eval_info.get("present") and eval_info.get("state") != "fresh":
+        targets.append("p0.eval")
+        states.append(str(eval_info.get("state")))
+    if sqlite_info.get("state") != "fresh":
+        targets.append("sqlite")
+        states.append(str(sqlite_info.get("state")))
+    if not states:
+        return "fresh", targets
+    if any(state in ("stale", "unreadable") for state in states):
+        return "stale", targets
+    # Only "missing" states remain; both required artifacts absent = never built.
+    required_missing = int(p0.get("state") == "missing") + int(
+        sqlite_info.get("state") == "missing"
+    )
+    if required_missing == 2:
+        return "not_built", targets
+    return "partial", targets
+
+
+def feedback_status(*, data_dir: str | None = None, db_path: str | None = None) -> dict[str, Any]:
+    """Read-only freshness + coverage snapshot of the S-layer archive."""
+    paths = resolve_paths(data_dir, db_path)
+    events, games, sources, warnings = build_event_store(paths["data_dir"])
+    note_docs, note_warnings = _load_note_docs(paths["data_dir"])
+    warnings = [*warnings, *note_warnings]
+    live_hash = dataset_hash(events, games) if (events or games) else None
+
+    reviewed_ids = {str(game.get("game_id") or "") for game in games}
+    review_notes_updated = {
+        str(source.get("game_id") or ""): source.get("notes_updated") for source in sources
+    }
+    stale_reviews = _live_stale_reviews(note_docs, reviewed_ids, review_notes_updated)
+    gap = build_gap_report(events, games)
+
+    p0 = _p0_freshness(paths["out_dir"], live_hash)
+    sqlite_info = _sqlite_freshness(paths["db_path"], live_hash)
+
+    if not events and not games and not note_docs:
+        state = "no_data"
+        stale_targets: list[str] = []
+    else:
+        artifact_state, stale_targets = _artifact_state(p0, sqlite_info)
+        if not events and not games:
+            # Raw notes exist but no review has been generated yet.
+            state = "needs_review"
+        elif artifact_state == "fresh":
+            state = "needs_review" if stale_reviews else "fresh"
+        else:
+            state = artifact_state
+
+    next_actions: list[str] = []
+    if state != "no_data":
+        if any(target in ("p0", "p0.eval", "sqlite") for target in stale_targets) and (
+            events or games
+        ):
+            next_actions.append("sync")
+        if stale_reviews:
+            next_actions.append("review")
+
+    return {
+        "schema": STATUS_SCHEMA,
+        "action": "status",
+        "status": "ok",
+        "state": state,
+        "dataset_sha256": live_hash,
+        "counts": {
+            "note_files": len(note_docs),
+            "reviewed_games": len(games),
+            "events": len(events),
+            "flagged_total": gap["totals"]["flagged_total"],
+            "commented_flags": gap["totals"]["commented_flags"],
+            "missing_flags": gap["totals"]["missing_flags"],
+            "comment_coverage": gap["totals"]["comment_coverage"],
+            "unreviewed_games": sorted(
+                game_id for game_id, reason in stale_reviews.items() if reason == "review_missing"
+            ),
+        },
+        "freshness": {
+            "stale_targets": stale_targets,
+            "p0_store": p0,
+            "sqlite_archive": sqlite_info,
+            "reviews": {
+                "reviewed_games": len(games),
+                "note_files": len(note_docs),
+                "current": not stale_reviews,
+                "stale_reviews": stale_reviews,
+            },
+        },
+        "next_actions": next_actions,
+        "warnings": warnings,
+    }
+
+
+def feedback_sync(
+    *, include_eval: bool = False, data_dir: str | None = None, db_path: str | None = None
+) -> dict[str, Any]:
+    """Rebuild derived S-layer artifacts (P0 files + SQLite human_* tables)."""
+    paths = resolve_paths(data_dir, db_path)
+    events, games, sources, warnings = build_event_store(paths["data_dir"])
+    if not events and not games:
+        return {
+            "schema": SYNC_SCHEMA,
+            "action": "sync",
+            "status": "error",
+            "reason": "no_reviewed_games",
+            "detail": "No human_review + report pairs found; nothing was written.",
+            "dataset_sha256": None,
+            "written": {},
+            "warnings": warnings,
+        }
+    live_hash = dataset_hash(events, games)
+    gap = build_gap_report(events, games)
+    eval_path = os.path.join(paths["out_dir"], "eval_report.json")
+    # A previously generated eval report must not silently become stale.
+    refresh_eval = bool(include_eval) or os.path.isfile(eval_path)
+    eval_report = evaluate_retrieval(events, games) if refresh_eval else None
+    written = write_outputs(
+        paths["out_dir"],
+        events,
+        games,
+        sources=sources,
+        warnings=warnings,
+        gap_report=gap,
+        eval_report=eval_report,
+    )
+
+    sqlite_result: dict[str, Any]
+    try:
+        from scripts.analytics_db import sync_human_feedback  # noqa: PLC0415
+
+        synced = sync_human_feedback(paths["db_path"], paths["data_dir"])
+        sqlite_result = {
+            "ok": bool(synced.get("ok", True)),
+            "db_path": paths["db_path"],
+            **{key: value for key, value in synced.items() if key != "ok"},
+        }
+    except Exception as exc:  # noqa: BLE001 - report partial sync, never lose P0 result
+        sqlite_result = {
+            "ok": False,
+            "db_path": paths["db_path"],
+            "error": f"{type(exc).__name__}: {exc}",
+        }
+
+    eval_summary: dict[str, Any]
+    if eval_report is None:
+        eval_summary = {"written": False, "reason": "not_requested"}
+    else:
+        eval_summary = {
+            "written": True,
+            "dataset_sha256": eval_report.get("dataset_sha256"),
+            "n_queries": eval_report.get("n_queries"),
+            "n_evaluated": eval_report.get("n_evaluated"),
+            "hits_at_5": eval_report.get("hits_at_5"),
+            "mrr_at_5": eval_report.get("mrr_at_5"),
+        }
+    return {
+        "schema": SYNC_SCHEMA,
+        "action": "sync",
+        "status": "ok" if sqlite_result.get("ok") else "partial",
+        "dataset_sha256": live_hash,
+        "events": len(events),
+        "games": len(games),
+        "gap": gap["totals"],
+        "written": written,
+        "eval_report": eval_summary,
+        "sqlite": sqlite_result,
+        "warnings": warnings,
+    }
+
+
+def _invalid_search(
+    reason: str, detail: str, query: str, filters: dict[str, Any]
+) -> dict[str, Any]:
+    return {
+        "schema": SEARCH_SCHEMA,
+        "action": "search",
+        "status": "error",
+        "matched": False,
+        "reason": reason,
+        "detail": detail,
+        "query": query,
+        "filters": filters,
+        "count": 0,
+        "results": [],
+        "abstained": True,
+    }
+
+
+def feedback_search(
+    query: str = "",
+    *,
+    top_k: int = 5,
+    filters: dict[str, Any] | None = None,
+    data_dir: str | None = None,
+) -> dict[str, Any]:
+    """Search live event cards with BM25 + filters + RRF and abstention."""
+    paths = resolve_paths(data_dir)
+    cleaned: dict[str, Any] = {}
+    for key, value in (filters or {}).items():
+        if value is None or value == "":
+            continue
+        cleaned[str(key)] = value
+    unknown = sorted(set(cleaned) - ALLOWED_FILTERS)
+    if unknown:
+        env = _invalid_search(
+            "unknown_filter", f"unknown filters: {', '.join(unknown)}", query, cleaned
+        )
+        env["unknown_filters"] = unknown
+        return env
+    color = cleaned.get("color")
+    if color is not None and color not in _COLOR_VALUES:
+        return _invalid_search("invalid_filter", "color must be 'white' or 'black'", query, cleaned)
+    for key in _BOOL_FILTERS:
+        if key in cleaned and not isinstance(cleaned[key], bool):
+            return _invalid_search("invalid_filter", f"{key} must be a boolean", query, cleaned)
+
+    events, games, _sources, warnings = build_event_store(paths["data_dir"])
+    live_hash = dataset_hash(events, games) if (events or games) else None
+    result = search_events(events, query, filters=cleaned, top_k=top_k)
+    out: dict[str, Any] = {
+        "schema": SEARCH_SCHEMA,
+        "action": "search",
+        "status": "ok",
+        "dataset_sha256": live_hash,
+        "n_events": len(events),
+        **result,
+    }
+    if warnings:
+        out["warnings"] = warnings
+    return out
+
+
+def feedback_gaps(*, data_dir: str | None = None) -> dict[str, Any]:
+    """Read-only annotation gap report from live event cards."""
+    paths = resolve_paths(data_dir)
+    events, games, _sources, warnings = build_event_store(paths["data_dir"])
+    gap = build_gap_report(events, games)
+    out: dict[str, Any] = {
+        "schema": GAPS_VIEW_SCHEMA,
+        "action": "gaps",
+        "status": "ok",
+        "dataset_sha256": dataset_hash(events, games) if (events or games) else None,
+        "summary": format_gap_summary(gap),
+        "gap": gap,
+    }
+    if warnings:
+        out["warnings"] = warnings
+    return out
+
+
+__all__ = [
+    "GAPS_VIEW_SCHEMA",
+    "SEARCH_SCHEMA",
+    "STATUS_SCHEMA",
+    "SYNC_SCHEMA",
+    "feedback_gaps",
+    "feedback_search",
+    "feedback_status",
+    "feedback_sync",
+    "resolve_paths",
+]

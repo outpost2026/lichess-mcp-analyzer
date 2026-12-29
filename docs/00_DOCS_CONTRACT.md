@@ -7,12 +7,12 @@
 
 ## 1. Read order (nová session)
 
-1. `README.md` (root) — rychlý přehled, proč a jak, 18 toolů, CLI příklady.
+1. `README.md` (root) — rychlý přehled, proč a jak, 19 toolů, CLI příklady.
 2. `docs/SESSION_HANDOFF_2026-12-27.md` — **current state + jediný verzový snapshot** (P127/P128): kontrakty, příkazy, poslední ověření, otevřené položky, pravidla pro agenta.
 3. `docs/05_LLM_NARRATIVE_COACHING.md` — **kánon LLM narativního coachingu**: kontrakt a hranice, fact pack `narrative_fact_vector`, compact/deep pipeline, volba provideru/modelu a klíčů, cache identita, reanalýza na vyšší hloubku a per-pozice deep-dive. Číst před prací na promptu, fact packu, validátoru, providerovi nebo pozicové analýze.
 4. `docs/03_ASPIRATIONAL_ROADMAP.md` — **forward-looking**: aspirační záměry, komparace původních roadmap, hranice a decisiony D42-D71. Číst před jakýmkoliv novým záměrem.
 5. `docs/COMPACT_JSON_FOR_LLM.md` — **runtime kontrakt** compact 3.0 + Appendix A (`game_full` 1.0). Číst vždy před prací s payloadem.
-6. `docs/CLI_USAGE.md` — konkrétní volání 18 MCP toolů, PowerShell quoting, exit codes.
+6. `docs/CLI_USAGE.md` — konkrétní volání 19 MCP toolů, PowerShell quoting, exit codes.
 7. `docs/AUDIT_INTEGRATION_2026-11-13.md` — **závazná rozhodnutí D1–D71** (§16 = D42+; při rozhodování o změně kontraktu nebo plánu).
 8. `docs/PATTERN_DISCOVERY_METHODOLOGY.md` — **závazná metodologie v1.7** (při práci s patterny).
 9. `docs/01_EVIDENCE_DIGEST.md` — historická evidence, root causes a decision provenance. **Číst jen pro pochopení, proč věci jsou jak jsou** — nikdy jako aktuální kontrakt.

@@ -775,3 +775,17 @@ def test_sync_human_feedback_survives_duplicate_raw_note(tmp_path):
             "SELECT text FROM human_notes WHERE note_id='GameA001:move:3'"
         ).fetchone()[0]
     assert text == "second wins"
+
+def test_sync_human_feedback_empty_data_dir_does_not_wipe_tables(tmp_path):
+    data = _archive_fixture(tmp_path)
+    db = str(tmp_path / "analytics.db")
+    sync_human_feedback(db, str(data))
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    result = sync_human_feedback(db, str(empty))
+    assert result["ok"] is False
+    assert result["skipped"] is True
+    assert result["reason"] == "no_source_data"
+    with sqlite3.connect(db) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM human_notes").fetchone()[0] == 4
+        assert conn.execute("SELECT COUNT(*) FROM human_events").fetchone()[0] == 1
