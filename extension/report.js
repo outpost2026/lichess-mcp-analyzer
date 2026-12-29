@@ -1002,7 +1002,6 @@ function renderHero(data) {
     link.textContent = "Lichess ↗";
     meta.append(link);
   }
-  $("pov-name").textContent = POV === "white" ? "bílého" : "černého";
   $("legend-note").textContent =
     "plný kruh = bílý, kroužek = černý · nahoře = vyšší šance na výhru (" +
     (POV === "white" ? "bílý" : "černý") +
@@ -1012,6 +1011,119 @@ function renderHero(data) {
     `Vývoj pravděpodobnosti výhry v průběhu hry z perspektivy ${povLabel}; ` +
       "markery označují závažnost chyby a hráče (plný kruh bílý, kroužek černý)"
   );
+}
+
+const QUALITY_CLASSES = new Set(["best", "good", "inaccuracy", "mistake", "blunder"]);
+
+function qualityCountsForPov(data) {
+  const counts = {
+    best: 0,
+    good: 0,
+    inaccuracy: 0,
+    mistake: 0,
+    blunder: 0,
+    total: 0,
+    share: null,
+  };
+  for (const ply of data?.plies || []) {
+    if (ply.mover_color !== POV || ply.analyzed !== true || isBookPly(ply)) continue;
+    const cls = ply.class;
+    if (!QUALITY_CLASSES.has(cls)) continue;
+    counts[cls] += 1;
+    counts.total += 1;
+  }
+  if (counts.total) counts.share = (counts.best + counts.good) / counts.total;
+  return counts;
+}
+
+function qualityShareText(share) {
+  if (share === null || share === undefined || !Number.isFinite(Number(share))) return "–";
+  return `${num(Number(share) * 100, 1)} %`;
+}
+
+function renderQualityForGame(data) {
+  const q = qualityCountsForPov(data);
+  const value = qualityShareText(q.share);
+  const sub = q.total
+    ? `best ${q.best} · good ${q.good} · ${q.total} tahů`
+    : "žádné měřené tahy";
+  const title =
+    "Kvalita tahů = podíl tahů best + good na všech měřených tazích hráče " +
+    "(stejná definice jako v toastu; gambitové book tahy se nepočítají).";
+  for (const [id, subId] of [
+    ["hero-quality-game", "hero-quality-game-sub"],
+    ["quality-game", "quality-game-sub"],
+  ]) {
+    const valueNode = $(id);
+    const subNode = $(subId);
+    if (valueNode) {
+      valueNode.textContent = value;
+      valueNode.title = title;
+    }
+    if (subNode) subNode.textContent = sub;
+  }
+  return q;
+}
+
+function renderFlowSummary(data) {
+  const node = $("flow-summary");
+  if (!node) return;
+  const game = data?.game || {};
+  const q = qualityCountsForPov(data);
+  const eco = game.eco ? `${game.eco} · ` : "";
+  const opening = game.opening || "Otevírání neuvedeno";
+  const quality = q.total
+    ? `kvalita tahů ${qualityShareText(q.share)} (best ${q.best} · good ${q.good})`
+    : "kvalita tahů –";
+  node.textContent = `${eco}${opening} · ${quality}`;
+  node.title = node.textContent;
+}
+
+function qualityAggregate(rows) {
+  const shares = (rows || [])
+    .map((game) => Number(game.quality_share))
+    .filter((value) => Number.isFinite(value) && value >= 0 && value <= 1);
+  if (!shares.length) return { share: null, n: 0, trend: null };
+  const mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
+  const recent = shares.slice(-5);
+  const previous = shares.slice(-10, -5);
+  const trend =
+    recent.length >= 2 && previous.length >= 2 ? mean(recent) - mean(previous) : null;
+  return { share: mean(shares), n: shares.length, trend };
+}
+
+function renderQualityAggregate(rows) {
+  const stats = qualityAggregate(rows);
+  const value = qualityShareText(stats.share);
+  let sub = "žádná hra s kvalitou tahů";
+  let kind = "";
+  if (stats.n) {
+    sub = `aritmetický průměr ${stats.n} her`;
+    if (stats.trend === null) {
+      sub += " · trend: málo dat";
+    } else {
+      const delta = Math.abs(stats.trend) * 100;
+      sub += ` · trend ${stats.trend >= 0 ? "+" : "-"}${num(delta, 1)} p.b. (5 vs 5)`;
+      kind = stats.trend > 0 ? "good" : stats.trend < 0 ? "bad" : "";
+    }
+  }
+  for (const [id, subId] of [
+    ["hero-quality-agg", "hero-quality-agg-sub"],
+    ["quality-agg", "quality-agg-sub"],
+  ]) {
+    const valueNode = $(id);
+    const subNode = $(subId);
+    if (valueNode) {
+      valueNode.textContent = value;
+      valueNode.className =
+        (id.startsWith("hero-") ? "hero-stat-value" : "stat-value") +
+        (kind ? " " + kind : "");
+      valueNode.title =
+        "Dlouhodobá kvalita tahů = aritmetický průměr quality_share přes hry " +
+        "s dostupnou kvalitou (každá hra má stejnou váhu; trend = posledních 5 vs předchozích 5).";
+    }
+    if (subNode) subNode.textContent = sub;
+  }
 }
 
 function effectiveAcplForPov(data) {
@@ -1211,6 +1323,7 @@ async function renderTally() {
   const cumFrom = cumulativeStart || (Number.isFinite(firstTs) ? firstTs : null);
   LAST_ROWS = cumRows;
   LAST_ACPL = computeAcpl(cumRows);
+  renderQualityAggregate(cumRows);
   $("cross-count").textContent = `(n=${cumRows.length})`;
   const cum = tally(cumRows);
   const cumSub =
@@ -1693,6 +1806,7 @@ function renderSwings(data) {
     const card = document.createElement("div");
     card.className = "swing-card";
     card.dataset.mover = color;
+    card.dataset.class = ply.class || "";
     card.setAttribute("role", "group");
     const label = document.createElement("span");
     label.className = "swing-card-label";
@@ -1700,7 +1814,8 @@ function renderSwings(data) {
     const side = document.createElement("span");
     side.className = "swing-side";
     side.textContent =
-      `${swing.mine ? "moje" : "soupeř"} · ${color === "white" ? "bílý" : "černý"}`;
+      `${swing.mine ? "moje" : "soupeř"} · ${color === "white" ? "bílý" : "černý"}` +
+      (CLASS_LABEL[ply.class] ? ` · ${CLASS_LABEL[ply.class]}` : "");
     const value = document.createElement("span");
     value.className = "swing-card-value";
     value.textContent = `${Math.round(swing.magnitude * 100)} p.b.`;
@@ -3890,9 +4005,12 @@ async function render(data) {
     applyAnimSpeed("normal");
     applyBoardSize(320);
   }
+  await initRailResize();
   renderHero(data);
   renderGameInfo(data);
   renderGameStat(data);
+  renderQualityForGame(data);
+  renderFlowSummary(data);
   drawChart(data);
   renderErrors(data);
   await loadHumanNotes();
@@ -4549,7 +4667,73 @@ function applyBoardSize(size) {
   $("board-resize").style.height = value + "px";
   $("board-resize").setAttribute("aria-valuenow", String(Math.round(value)));
   syncFlowFit();
+  if (RAIL_WIDTH > 0) applyRailWidth(RAIL_WIDTH);
   queueChartRedraw();
+}
+
+const RAIL_MIN = 280;
+const RAIL_MAX = 680;
+let RAIL_WIDTH = 0;
+
+function railBounds() {
+  const flow = $("game-flow");
+  if (!flow) return null;
+  const boardW =
+    flow.querySelector(".board-col")?.getBoundingClientRect().width ||
+    (parseFloat(getComputedStyle($("board")).width) || 320) + 72;
+  const gap = parseFloat(getComputedStyle(flow).columnGap) || 16;
+  const max = Math.max(
+    RAIL_MIN,
+    Math.min(RAIL_MAX, Math.floor(flow.clientWidth - boardW - 2 * gap - 260))
+  );
+  return { min: RAIL_MIN, max };
+}
+
+function railDefaultWidth() {
+  const flow = $("game-flow");
+  if (!flow) return 460;
+  const boardW =
+    flow.querySelector(".board-col")?.getBoundingClientRect().width ||
+    (parseFloat(getComputedStyle($("board")).width) || 320) + 72;
+  const gap = parseFloat(getComputedStyle(flow).columnGap) || 16;
+  const balanced = (flow.clientWidth - boardW - 2 * gap) / 2;
+  return Math.round(Math.max(RAIL_MIN, Math.min(RAIL_MAX, balanced)));
+}
+
+function applyRailWidth(value, opts = {}) {
+  const bounds = railBounds();
+  if (!bounds) return 0;
+  const px = Math.round(
+    Math.max(bounds.min, Math.min(bounds.max, Number(value) || railDefaultWidth()))
+  );
+  RAIL_WIDTH = px;
+  const flow = $("game-flow");
+  if (flow) flow.style.setProperty("--rail-w", `${px}px`);
+  const handle = $("rail-resize");
+  if (handle) {
+    handle.setAttribute("aria-valuenow", String(px));
+    handle.setAttribute("aria-valuemin", String(bounds.min));
+    handle.setAttribute("aria-valuemax", String(bounds.max));
+  }
+  if (opts.persist) {
+    try {
+      chrome.storage.local.set({ railWidth: px });
+    } catch (error) {
+      // Storage unavailable: keep the in-memory width for this page.
+    }
+  }
+  return px;
+}
+
+async function initRailResize() {
+  let saved = 0;
+  try {
+    const stored = await chrome.storage.local.get({ railWidth: 0 });
+    saved = Number(stored.railWidth) || 0;
+  } catch (error) {
+    saved = 0;
+  }
+  applyRailWidth(saved || railDefaultWidth());
 }
 
 // Pick the stage layout that fits the current width: three columns
@@ -4619,11 +4803,72 @@ $("board-resize").addEventListener("pointerdown", (event) => {
   document.addEventListener("pointerup", up);
 });
 
+const railResize = $("rail-resize");
+if (railResize) {
+  const railActive = () => {
+    const flow = $("game-flow");
+    return Boolean(
+      flow &&
+        window.matchMedia("(min-width: 1160px)").matches &&
+        !flow.classList.contains("flow-stack") &&
+        !flow.classList.contains("flow-cramped")
+    );
+  };
+  railResize.addEventListener("dblclick", () => {
+    if (!railActive()) return;
+    applyRailWidth(railDefaultWidth(), { persist: true });
+  });
+  railResize.addEventListener("keydown", (event) => {
+    if (!railActive()) return;
+    const keys = ["ArrowLeft", "ArrowRight", "Home", "End"];
+    if (!keys.includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const bounds = railBounds();
+    if (!bounds) return;
+    const current = RAIL_WIDTH || railDefaultWidth();
+    const step = event.shiftKey ? 40 : 20;
+    const next =
+      event.key === "Home"
+        ? bounds.min
+        : event.key === "End"
+          ? bounds.max
+          : event.key === "ArrowLeft"
+            ? current + step
+            : current - step;
+    applyRailWidth(next, { persist: true });
+  });
+  railResize.addEventListener("pointerdown", (event) => {
+    if (!railActive()) return;
+    event.preventDefault();
+    railResize.setPointerCapture?.(event.pointerId);
+    railResize.classList.add("dragging");
+    const startX = event.clientX;
+    const startWidth = $("detail-col")?.getBoundingClientRect().width || RAIL_WIDTH || 460;
+    const move = (e) => applyRailWidth(startWidth + (startX - e.clientX));
+    const up = (e) => {
+      document.removeEventListener("pointermove", move);
+      document.removeEventListener("pointerup", up);
+      document.removeEventListener("pointercancel", up);
+      railResize.classList.remove("dragging");
+      applyRailWidth(startWidth + (startX - e.clientX), { persist: true });
+      try {
+        railResize.releasePointerCapture?.(event.pointerId);
+      } catch (error) {
+        // Pointer capture may already be released by the browser.
+      }
+    };
+    document.addEventListener("pointermove", move);
+    document.addEventListener("pointerup", up);
+    document.addEventListener("pointercancel", up);
+  });
+}
+
 document.addEventListener("keydown", (event) => {
   const target = event.target && event.target.nodeType === 1 ? event.target : null;
   if (
     target &&
-    target.matches("input, select, textarea, #board-resize, [contenteditable='true']")
+    target.matches("input, select, textarea, #board-resize, #rail-resize, [contenteditable='true']")
   ) {
     return;
   }

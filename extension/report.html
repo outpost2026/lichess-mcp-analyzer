@@ -117,7 +117,7 @@
       }
       .hero-stats {
         display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-columns: repeat(6, minmax(0, 1fr));
         gap: 10px;
         margin-top: 12px;
       }
@@ -182,7 +182,7 @@
       /* ---- shared lists / cross-game trend ---- */
       .stats {
         display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-columns: repeat(6, minmax(0, 1fr));
         gap: 12px;
         margin-bottom: 14px;
       }
@@ -1007,7 +1007,9 @@
         transition: border-color 0.15s ease, transform 0.15s ease;
       }
       .swing-card:hover {
-        border-color: var(--accent);
+        border-top-color: var(--accent);
+        border-right-color: var(--accent);
+        border-bottom-color: var(--accent);
         transform: translateY(-1px);
       }
       .swing-card[data-mover="white"] {
@@ -1015,6 +1017,15 @@
       }
       .swing-card[data-mover="black"] {
         border-top: 2px solid #8a8a8a;
+      }
+      .swing-card[data-class="inaccuracy"] {
+        border-left: 3px solid #66c2d4;
+      }
+      .swing-card[data-class="mistake"] {
+        border-left: 3px solid #f09a4a;
+      }
+      .swing-card[data-class="blunder"] {
+        border-left: 3px solid #f06666;
       }
       .swing-side {
         display: block;
@@ -1948,6 +1959,16 @@
             <b id="hero-acpl" class="hero-stat-value">–</b>
             <span id="hero-acpl-sub" class="hero-stat-sub">–</span>
           </div>
+          <div class="hero-stat">
+            <span class="hero-stat-label">kvalita tahů · tato hra</span>
+            <b id="hero-quality-game" class="hero-stat-value">–</b>
+            <span id="hero-quality-game-sub" class="hero-stat-sub">–</span>
+          </div>
+          <div class="hero-stat">
+            <span class="hero-stat-label">kvalita tahů · dlouhodobě</span>
+            <b id="hero-quality-agg" class="hero-stat-value">–</b>
+            <span id="hero-quality-agg-sub" class="hero-stat-sub">–</span>
+          </div>
         </div>
         <div id="players" class="players"></div>
         <div id="meta" class="meta"></div>
@@ -2029,9 +2050,7 @@
         <section class="panel" id="flow">
           <div class="panel-head">
             <h2>Vývoj hry</h2>
-            <span class="axis-note">
-              osa Y: pravděpodobnost výhry <b id="pov-name">–</b> v %
-            </span>
+            <span id="flow-summary" class="axis-note flow-summary"></span>
           </div>
           <div id="game-flow" class="game-flow">
             <div class="board-col">
@@ -2099,7 +2118,19 @@
                 <span class="note" id="legend-note"></span>
               </div>
             </div>
-            <div class="detail-col">
+            <div class="detail-col" id="detail-col">
+              <div
+                id="rail-resize"
+                class="rail-resize"
+                role="separator"
+                tabindex="0"
+                aria-orientation="vertical"
+                aria-label="Změnit šířku pravého panelu"
+                aria-valuemin="280"
+                aria-valuemax="680"
+                aria-valuenow="460"
+                title="Táhni pro změnu šířky pravého panelu (dvojklik = výchozí)"
+              ></div>
               <div
                 id="detail"
                 class="detail"
@@ -2201,6 +2232,16 @@
             <strong id="acpl-agg" class="stat-value">–</strong>
             <span id="acpl-sub" class="stat-sub">–</span>
             <svg id="acpl-spark" class="spark" viewBox="0 0 240 46" aria-hidden="true"></svg>
+          </div>
+          <div class="stat">
+            <span class="stat-label">kvalita tahů · tato hra</span>
+            <strong id="quality-game" class="stat-value">–</strong>
+            <span id="quality-game-sub" class="stat-sub">–</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">kvalita tahů dlouhodobě</span>
+            <strong id="quality-agg" class="stat-value">–</strong>
+            <span id="quality-agg-sub" class="stat-sub">–</span>
           </div>
         </section>
 

@@ -8,6 +8,14 @@ single-game pipeline, ne balíčku `0.1.0` (ten zůstává beze změny).
 > svůj obsah v git historii a unikátní fakta v `docs/01_EVIDENCE_DIGEST.md`.
 > Historické záznamy se mají číst jako dobové, nikoli jako živé odkazy.
 
+## [REPORT-RAIL-UX-QUALITY] 2026-12-29: resizable rail, opening+kvalita v hlavičce, 6 KPI a severity hrany (extension 0.9.7)
+
+- **Resizable pravý rail:** `#rail-resize` na levé hraně `.detail-col` (jen >=1160 px v třísloupcovém stage) mění šířku `--rail-w` tažením, dvojklikem vrátí výchozí vyváženou šířku, klávesy `←/→` (Shift = 40 px), `Home/End` min/max; šířka se persistuje do `chrome.storage.local.railWidth`; `detail`/`moment-card` jsou `width:100%`, takže žádná karta nezůstává v užším fixním bloku.
+- **Hlavička Vývoje hry:** pryč je `osa Y: pravděpodobnost výhry…`; místo ní `#flow-summary` ukazuje ECO + název otevírání + kvalitu tahů hráče (`best+good / měřené tahy`, stejná definice jako toast, bez gambit book tahů).
+- **Hero + Statistiky:** 6 KPI místo 4: přidána `kvalita tahů · tato hra` a `kvalita tahů · dlouhodobě`; dlouhodobá hodnota = aritmetický průměr `quality_share` přes hry s dostupnou kvalitou (každá hra stejná váha), subřádek nese n a trend posledních 5 vs předchozích 5.
+- **Kritické zlomy (swing karty):** vrácen subtilní severity signál `border-left` podle třídy tahu (cyan/orange/red) + třída v textu `moje · bílý · chyba`; hover už levý border nepřepisuje.
+- **Ověřeno:** nový statický guard; `node --check`; plný fast gate 1092 passed; docs/version gates.
+
 ## [REPORT-RAIL-REGRESSION] 2026-12-29: pravý panel vrací plnou šířku (extension 0.9.6)
 
 - **Regrese z 0.9.5:** `report-modern.css` dělil `.detail-col` na 2 sloupce ve všech šířkách >=820 px, včetně třísloupcového desktopového stage >=1160 px. Pravý rail se tak zúžil na ~230 px: HUD metriky se složily pod sebe, navigace „předchozí/další“ se láme po znacích, textarea komentáře je úzká a je vidět jen ~1,5 řádku.

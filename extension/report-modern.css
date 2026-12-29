@@ -27,10 +27,58 @@ main { max-width: 1040px; }
 /* Game-flow: board first, then chart, detail last on narrow/stacked layouts.
    The inline 1160px three-column rule keeps higher specificity and wins. */
 .game-flow {
+  --rail-w: 460px;
   grid-template-areas:
     "board"
     "chart"
     "detail";
+}
+.detail-col { position: relative; }
+.detail,
+.moment-card { width: 100%; box-sizing: border-box; }
+.moment-col { width: 100%; }
+.rail-resize { display: none; }
+.flow-summary {
+  max-width: 62%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (min-width: 1160px) {
+  .game-flow:not(.flow-stack):not(.flow-cramped) {
+    grid-template-columns: minmax(0, 1fr) auto minmax(280px, var(--rail-w));
+  }
+  .game-flow:not(.flow-stack):not(.flow-cramped) .rail-resize {
+    display: block;
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -10px;
+    z-index: 5;
+    width: 16px;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .rail-resize::after {
+    content: "";
+    position: absolute;
+    top: 8px;
+    bottom: 8px;
+    left: 7px;
+    width: 2px;
+    border-radius: 2px;
+    background: transparent;
+    transition: background var(--lcb-dur-fast) ease;
+  }
+  .rail-resize:hover::after,
+  .rail-resize:focus-visible::after,
+  .rail-resize.dragging::after {
+    background: var(--lcb-accent);
+  }
+  .rail-resize:focus-visible {
+    outline: 2px solid var(--lcb-focus);
+    outline-offset: 2px;
+  }
 }
 @media (min-width: 820px) {
   .game-flow:not(.flow-stack) {

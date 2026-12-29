@@ -329,6 +329,38 @@ def test_design_audit_p1_regressions_are_guarded():
     assert "color-scheme" not in TOKENS and "body" not in TOKENS
 
 
+def test_report_quality_kpi_resizable_rail_and_swing_severity():
+    # Hero and stats carry six KPIs including game and long-term move quality.
+    assert 'id="hero-quality-game"' in REPORT_HTML
+    assert 'id="hero-quality-agg"' in REPORT_HTML
+    assert 'id="quality-game"' in REPORT_HTML
+    assert 'id="quality-agg"' in REPORT_HTML
+    assert REPORT_HTML.count("repeat(6, minmax(0, 1fr))") >= 2
+    assert "function qualityCountsForPov(" in REPORT
+    assert "function qualityAggregate(" in REPORT
+    assert "function renderQualityForGame(" in REPORT
+    assert "function renderQualityAggregate(" in REPORT
+    assert "aritmetický průměr" in REPORT
+    assert "posledních 5 vs předchozích 5" in REPORT
+    # Flow header replaces the stray axis note with opening + quality.
+    assert "osa Y: pravděpodobnost výhry" not in REPORT_HTML
+    assert 'id="flow-summary"' in REPORT_HTML
+    assert "function renderFlowSummary(" in REPORT
+    assert "pov-name" not in REPORT and "pov-name" not in REPORT_HTML
+    # Resizable right rail: handle + persisted width + full-width cards.
+    assert 'id="rail-resize"' in REPORT_HTML
+    assert "minmax(280px, var(--rail-w))" in REPORT_MODERN
+    assert "function initRailResize(" in REPORT
+    assert "function applyRailWidth(" in REPORT
+    assert "railWidth: px" in REPORT
+    assert "width: 100%;" in REPORT_MODERN
+    # Swing cards carry a subtle severity left border (plus the class label).
+    assert 'card.dataset.class = ply.class || "";' in REPORT
+    assert '.swing-card[data-class="inaccuracy"]' in REPORT_HTML
+    assert '.swing-card[data-class="mistake"]' in REPORT_HTML
+    assert '.swing-card[data-class="blunder"]' in REPORT_HTML
+
+
 def test_board_san_resolution_is_legal_and_best_uses_fen_before():
     assert "function squareAttacked(" in REPORT
     assert "function applyMoveToCells(" in REPORT
