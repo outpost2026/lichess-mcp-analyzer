@@ -679,6 +679,8 @@ def test_sync_human_feedback_builds_correlation_tables(tmp_path):
     assert first["unreviewed_games"] == ["GameB002"]
     assert first["stale_reviews"] == ["GameB002"]
     assert first["warnings"] == []
+    assert first["noop"] is False
+    assert first["notes_sha256"]
 
     with sqlite3.connect(db) as conn:
         conn.row_factory = sqlite3.Row
@@ -738,13 +740,32 @@ def test_sync_human_feedback_builds_correlation_tables(tmp_path):
     assert archive["unreviewed_games"] == ["GameB002"]
     assert archive["stale_reviews"] == {"GameB002": "review_missing"}
 
-    # Idempotent: derived S-layer tables are replaced, not duplicated.
+    # P103: unchanged inputs -> 0 writes (tables, meta and timestamp preserved).
+    with sqlite3.connect(db) as conn:
+        synced_before = conn.execute(
+            "SELECT value FROM store_meta WHERE key='human_feedback_synced_ts'"
+        ).fetchone()[0]
+        meta_before = dict(conn.execute("SELECT key, value FROM store_meta").fetchall())
     second = sync_human_feedback(db, str(data))
+    assert second["noop"] is True
     assert second["human_notes"] == first["human_notes"]
     assert second["human_events"] == first["human_events"]
     with sqlite3.connect(db) as conn:
         assert conn.execute("SELECT COUNT(*) FROM human_notes").fetchone()[0] == 4
         assert conn.execute("SELECT COUNT(*) FROM human_events").fetchone()[0] == 1
+        assert (
+            conn.execute(
+                "SELECT value FROM store_meta WHERE key='human_feedback_synced_ts'"
+            ).fetchone()[0]
+            == synced_before
+        )
+        assert dict(conn.execute("SELECT key, value FROM store_meta").fetchall()) == meta_before
+        assert meta_before["human_feedback_notes_sha256"] == first["notes_sha256"]
+        # Tampered row counts disable the no-op shortcut (self-healing sync).
+        conn.execute("DELETE FROM human_notes WHERE game_id='GameA001'")
+        conn.commit()
+    healed = sync_human_feedback(db, str(data))
+    assert healed["noop"] is False and healed["human_notes"] == 4
 
     # Freshness guard: a note edit newer than the review marks the review stale.
     path = data / "human_notes" / "GameA001.json"
@@ -752,6 +773,7 @@ def test_sync_human_feedback_builds_correlation_tables(tmp_path):
     doc["updated"] = "2026-12-28T15:00:00Z"
     path.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
     third = sync_human_feedback(db, str(data))
+    assert third["noop"] is False
     assert sorted(third["stale_reviews"]) == ["GameA001", "GameB002"]
     with sqlite3.connect(db) as conn:
         row = conn.execute(
@@ -775,6 +797,7 @@ def test_sync_human_feedback_survives_duplicate_raw_note(tmp_path):
             "SELECT text FROM human_notes WHERE note_id='GameA001:move:3'"
         ).fetchone()[0]
     assert text == "second wins"
+
 
 def test_sync_human_feedback_empty_data_dir_does_not_wipe_tables(tmp_path):
     data = _archive_fixture(tmp_path)

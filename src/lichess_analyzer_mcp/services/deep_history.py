@@ -8,7 +8,12 @@ snapshot when checking a deep narrative cache row (GT-139 / P58).
 from __future__ import annotations
 
 import os
+import sys
 from typing import Any
+
+from lichess_analyzer_mcp.services.logger import get_logger
+
+log = get_logger("deep_history")
 
 _EMPTY_HISTORY: dict[str, Any] = {"available": False, "prior_games": 0, "patterns": {}}
 
@@ -48,6 +53,13 @@ def deep_history_facts(
         if isinstance(pattern, dict) and pattern.get("pattern_id")
     ]
     try:
+        # scripts/ lives in the repo root; the installed MCP server only has
+        # <repo>/src on sys.path, so make the root importable explicitly (GT-029).
+        repo_root = os.path.dirname(
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        )
+        if repo_root not in sys.path:
+            sys.path.insert(0, repo_root)
         from scripts.analytics_db import player_history
 
         history = player_history(
@@ -56,6 +68,8 @@ def deep_history_facts(
             pattern_ids=pattern_ids,
             detector_version=detector_version or None,
         )
-    except Exception:  # noqa: BLE001 - optional local context must not fail analysis
+    except Exception as exc:  # noqa: BLE001 - optional local context must not fail analysis
+        # P55/P67: never silent - a hidden failure would look like "no history".
+        log.warning("history facts unavailable: %s: %s", type(exc).__name__, exc)
         history = _EMPTY_HISTORY
     return build_history_facts(patterns, history)

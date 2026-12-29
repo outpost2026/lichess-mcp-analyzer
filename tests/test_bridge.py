@@ -2237,3 +2237,17 @@ def test_position_deep_dive_job_and_validation(bridge):
         status, payload, _ = call(bridge["base"], "/jobs", method="POST", token=TOKEN, body=body)
         assert status == 400
         assert payload["error"] == error
+
+def test_human_feedback_sync_failure_is_recorded_not_silent(tmp_path, monkeypatch):
+    def boom(*args, **kwargs):
+        raise RuntimeError("db locked")
+
+    monkeypatch.setattr(bridge_module, "sync_human_feedback", boom)
+    analytics = str(tmp_path / "analytics.db")
+    bridge_module._sync_human_feedback_safe(analytics, str(tmp_path))
+    failures = tmp_path / "analytics_failures.jsonl"
+    assert failures.is_file()
+    entry = json.loads(failures.read_text(encoding="utf-8").splitlines()[-1])
+    assert entry["operation"] == "sync_human_feedback"
+    assert "RuntimeError: db locked" in entry["error"]
+    assert entry["ts"]

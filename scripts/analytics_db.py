@@ -264,6 +264,15 @@ def _ensure_columns(conn: sqlite3.Connection, table: str, columns: dict[str, str
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {declaration}")
 
 
+def _meta_json(value: Any, expected: type) -> Any:
+    """Defensive store_meta JSON parse (P4): corrupt value -> empty container."""
+    try:
+        parsed = json.loads(value) if isinstance(value, str) else value
+    except (TypeError, ValueError):
+        return expected()
+    return parsed if isinstance(parsed, expected) else expected()
+
+
 def _connect(db_path: str) -> sqlite3.Connection:
     parent = os.path.dirname(os.path.abspath(db_path))
     os.makedirs(parent, exist_ok=True)
@@ -648,15 +657,16 @@ def human_archive_summary(db_path: str) -> dict[str, Any]:
         "synced": bool(synced),
         "synced_ts": int(synced) if synced else None,
         "dataset_sha256": meta.get("human_feedback_dataset_sha256"),
+        "notes_sha256": meta.get("human_feedback_notes_sha256"),
         "notes": notes,
         "events": events,
         "games": games,
         "flag_comment_coverage": (
             round(events["noted_flags"] / events["flags"], 4) if events["flags"] else None
         ),
-        "unreviewed_games": json.loads(meta.get("human_feedback_unreviewed_games") or "[]"),
-        "stale_reviews": json.loads(meta.get("human_feedback_stale_reviews") or "{}"),
-        "warnings": json.loads(meta.get("human_feedback_warnings") or "[]"),
+        "unreviewed_games": _meta_json(meta.get("human_feedback_unreviewed_games"), list),
+        "stale_reviews": _meta_json(meta.get("human_feedback_stale_reviews"), dict),
+        "warnings": _meta_json(meta.get("human_feedback_warnings"), list),
     }
 
 
@@ -1110,12 +1120,60 @@ def _color_from_latest_report(game_id: str, reports_dir: str) -> str | None:
     return None
 
 
-def sync_human_feedback(db_path: str, data_dir: str | None = None) -> dict[str, Any]:
+def _s_layer_noop_result(db_path: str, dataset_sha: str, notes_sha: str) -> dict[str, Any] | None:
+    """P103: unchanged inputs + intact tables -> 0 writes (return stored summary)."""
+    with _connect(db_path) as conn:
+        meta = {
+            str(row["key"]): row["value"]
+            for row in conn.execute("SELECT key, value FROM store_meta").fetchall()
+        }
+        if meta.get("archive_schema_version") != ARCHIVE_SCHEMA_VERSION:
+            return None
+        if (
+            meta.get("human_feedback_dataset_sha256") != dataset_sha
+            or meta.get("human_feedback_notes_sha256") != notes_sha
+        ):
+            return None
+        stored = _meta_json(meta.get("human_feedback_counts"), dict)
+        if not stored:
+            return None
+        for table in ("human_notes", "human_games", "human_events"):
+            actual = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            if actual != int(stored.get(table, -1)):
+                return None
+        return {
+            "ok": True,
+            "skipped": False,
+            "noop": True,
+            "human_notes": int(stored.get("human_notes", 0)),
+            "human_games": int(stored.get("human_games", 0)),
+            "human_events": int(stored.get("human_events", 0)),
+            "unreviewed_games": sorted(
+                str(g) for g in _meta_json(meta.get("human_feedback_unreviewed_games"), list)
+            ),
+            "stale_reviews": sorted(
+                _meta_json(meta.get("human_feedback_stale_reviews"), dict).keys()
+            ),
+            "warnings": _meta_json(meta.get("human_feedback_warnings"), list),
+            "notes_sha256": notes_sha,
+        }
+
+
+def sync_human_feedback(
+    db_path: str,
+    data_dir: str | None = None,
+    *,
+    events: list[dict[str, Any]] | None = None,
+    games: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     """Refresh the correlation-ready S-layer archive from human files (offline).
 
     Reads raw ``human_notes`` + existing ``human_review`` + deterministic P0
     event store (reports/PGN clocks). It never mutates source files and never
-    calls an LLM. Idempotent: derived S-layer tables are replaced atomically.
+    calls an LLM. Idempotent: derived S-layer tables are replaced atomically,
+    and identical inputs (dataset + raw notes hash, intact row counts) perform
+    zero writes and return ``noop=True`` (P103). ``events``/``games`` may be
+    passed by callers that already built the event store (avoids a second pass).
     """
     data_dir = data_dir or os.path.join(ROOT, "data")
     notes_dir = os.path.join(data_dir, "human_notes")
@@ -1124,11 +1182,16 @@ def sync_human_feedback(db_path: str, data_dir: str | None = None) -> dict[str, 
     from lichess_analyzer_mcp.services.human_feedback_retrieval import (  # noqa: PLC0415
         build_event_store,
         dataset_hash,
+        notes_sources_sha256,
     )
 
-    events, games, _sources, warnings = build_event_store(data_dir)
+    if events is None or games is None:
+        events, games, _sources, warnings = build_event_store(data_dir)
+    else:
+        warnings = []
     now = int(time.time() * 1000)
     dataset_sha = dataset_hash(events, games)
+    notes_sha = notes_sources_sha256(notes_dir)
     games_by_id = {str(game.get("game_id") or ""): game for game in games}
     reviews_by_game = _latest_review_docs(reviews_dir)
 
@@ -1148,16 +1211,21 @@ def sync_human_feedback(db_path: str, data_dir: str | None = None) -> dict[str, 
         return {
             "ok": False,
             "skipped": True,
+            "noop": False,
             "reason": "no_source_data",
             "human_notes": 0,
             "human_games": 0,
             "human_events": 0,
             "unreviewed_games": [],
             "stale_reviews": [],
+            "notes_sha256": notes_sha,
             "warnings": sorted(
                 set([*warnings, f"no human_notes/human_review files under {data_dir}"])
             ),
         }
+    noop = _s_layer_noop_result(db_path, dataset_sha, notes_sha)
+    if noop is not None:
+        return noop
     color_by_game: dict[str, str | None] = {}
     for gid in raw_docs:
         color = (games_by_id.get(gid) or {}).get("color")
@@ -1421,6 +1489,7 @@ def sync_human_feedback(db_path: str, data_dir: str | None = None) -> dict[str, 
                 ensure_ascii=False,
                 separators=(",", ":"),
             ),
+            "human_feedback_notes_sha256": notes_sha,
             "human_feedback_unreviewed_games": json.dumps(sorted(unreviewed_games)),
             "human_feedback_stale_reviews": json.dumps(stale_games, sort_keys=True),
             "human_feedback_warnings": json.dumps(warnings, ensure_ascii=False),
@@ -1434,11 +1503,13 @@ def sync_human_feedback(db_path: str, data_dir: str | None = None) -> dict[str, 
     return {
         "ok": True,
         "skipped": False,
+        "noop": False,
         "human_notes": len(note_rows),
         "human_games": len(human_games),
         "human_events": len(human_events),
         "unreviewed_games": sorted(unreviewed_games),
         "stale_reviews": sorted(stale_games),
+        "notes_sha256": notes_sha,
         "warnings": warnings,
     }
 

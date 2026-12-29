@@ -1314,6 +1314,27 @@ def dataset_hash(events: list[dict[str, Any]], games: list[dict[str, Any]]) -> s
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def notes_sources_sha256(notes_dir: str | Path) -> str:
+    """Content identity of raw ``human_notes/*.json`` files (sorted, byte-exact).
+
+    Review-derived events do not include raw note text, so the SQLite S-layer
+    needs its own input hash: a raw note edit changes ``human_notes`` rows even
+    when the event dataset hash is unchanged (P58 / GT-139).
+    """
+    root = Path(notes_dir)
+    digest = hashlib.sha256()
+    if root.is_dir():
+        for path in sorted(root.glob("*.json"), key=lambda item: item.name):
+            digest.update(path.name.encode("utf-8"))
+            digest.update(b"\0")
+            try:
+                digest.update(path.read_bytes())
+            except OSError:
+                digest.update(b"<unreadable>")
+            digest.update(b"\0")
+    return digest.hexdigest()
+
+
 def write_outputs(
     out_dir: str | Path,
     events: list[dict[str, Any]],
@@ -1426,6 +1447,7 @@ __all__ = [
     "generate_auto_queries",
     "load_events_jsonl",
     "normalize_text",
+    "notes_sources_sha256",
     "parse_pgn_clocks",
     "search_events",
     "tokenize",

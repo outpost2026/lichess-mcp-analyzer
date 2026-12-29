@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
@@ -569,3 +570,19 @@ def test_write_outputs_cli_and_dataset_hash(tmp_path, capsys):
     code_gaps = cli.main(["gaps", "--data-dir", str(tmp_path)])
     assert code_gaps == 0
     assert "GameC003" in capsys.readouterr().out
+
+def test_notes_sources_sha256_is_content_identity(tmp_path):
+    notes = tmp_path / "human_notes"
+    assert hfr.notes_sources_sha256(notes) == hashlib.sha256(b"").hexdigest()
+    notes.mkdir()
+    first_file = notes / "GameA001.json"
+    first_file.write_text('{"text": "a"}', encoding="utf-8")
+    first = hfr.notes_sources_sha256(notes)
+    assert hfr.notes_sources_sha256(notes) == first
+    # Byte-exact content change (same filename, same size) changes the identity.
+    first_file.write_text('{"text": "b"}', encoding="utf-8")
+    second = hfr.notes_sources_sha256(notes)
+    assert second != first
+    # Adding/removing a notes file changes the identity too.
+    (notes / "GameB002.json").write_text("{}", encoding="utf-8")
+    assert hfr.notes_sources_sha256(notes) != second

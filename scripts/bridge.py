@@ -81,7 +81,7 @@ COACH = os.path.join(ROOT, "scripts", "coach_single.py")
 COACH_FULL = os.path.join(ROOT, "scripts", "coach.py")
 POSITION_SCRIPT = os.path.join(ROOT, "scripts", "analyze_position.py")
 
-VERSION = "0.9.3"
+VERSION = "0.9.4"
 # Narrative generation always runs as an async /jobs task in the extension.
 # Both depths use the deep coach budget (120 s total, 85 s engine) so a cold
 # long-game analysis can complete and be cached instead of leaving only a few
@@ -1658,12 +1658,33 @@ def run_timeline(
     return payload
 
 
+def _record_analytics_failure(analytics_path: str, operation: str, exc: BaseException) -> None:
+    """Record a derived-archive failure to a JSONL sidecar (P5/P55: never silent)."""
+    try:
+        data_dir = os.path.dirname(os.path.abspath(analytics_path))
+        os.makedirs(data_dir, exist_ok=True)
+        target = os.path.join(data_dir, "analytics_failures.jsonl")
+        entry = {
+            "ts": datetime.now(UTC).isoformat(),
+            "operation": operation,
+            "error": f"{type(exc).__name__}: {exc}"[:500],
+        }
+        with open(target, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
 def _sync_human_feedback_safe(analytics_path: str, data_dir: str) -> None:
-    """Best-effort S-layer archive refresh; must never fail a bridge request/job."""
+    """Best-effort S-layer archive refresh; must never fail a bridge request/job.
+
+    A failure is recorded in ``analytics_failures.jsonl`` next to the DB so the
+    derived archive can never degrade silently.
+    """
     try:
         sync_human_feedback(analytics_path, data_dir)
-    except Exception:  # noqa: BLE001 - analytics archive is derived, never fatal
-        pass
+    except Exception as exc:  # noqa: BLE001 - analytics archive is derived, never fatal
+        _record_analytics_failure(analytics_path, "sync_human_feedback", exc)
 
 
 def worker_loop(
@@ -1756,8 +1777,8 @@ def worker_loop(
             store.set_state(job_id, "done", result=result)
             try:
                 ingest_report(analytics_path, out_path)
-            except Exception:  # noqa: BLE001 - analytics must never fail a job
-                pass
+            except Exception as exc:  # noqa: BLE001 - analytics must never fail a job
+                _record_analytics_failure(analytics_path, "ingest_report", exc)
             _sync_human_feedback_safe(
                 analytics_path, os.path.dirname(os.path.abspath(analytics_path))
             )
@@ -2995,8 +3016,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if existing:
             try:
                 ingest_report(self.server.analytics_path, existing)
-            except Exception:  # noqa: BLE001 - dedup must still return the file
-                pass
+            except Exception as exc:  # noqa: BLE001 - dedup must still return the file
+                _record_analytics_failure(self.server.analytics_path, "ingest_report", exc)
             _sync_human_feedback_safe(self.server.analytics_path, self.server.data_dir)
             self._json(
                 202,

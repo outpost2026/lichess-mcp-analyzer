@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import subprocess
 import sys
 
 import pytest
@@ -333,7 +334,9 @@ def test_sync_builds_p0_and_sqlite_then_status_is_fresh(data_dir):
 
     sync = hf.feedback_sync()
     assert sync["status"] == "ok"
+    assert sync["noop"] is False
     assert sync["events"] == 2 and sync["games"] == 1
+    assert sync["notes_sha256"]
     assert sync["gap"] == {
         "flagged_total": 2,
         "commented_flags": 1,
@@ -343,12 +346,15 @@ def test_sync_builds_p0_and_sqlite_then_status_is_fresh(data_dir):
     assert sync["eval_report"] == {"written": False, "reason": "not_requested"}
     for key in ("events", "games", "gap_report", "dataset_meta"):
         assert os.path.isfile(sync["written"][key])
+    assert "eval_report" not in sync["written"]
     assert not (data_dir / "human_retrieval" / "eval_report.json").exists()
     assert sync["sqlite"]["ok"] is True
     assert sync["sqlite"]["skipped"] is False
+    assert sync["sqlite"]["noop"] is False
     assert sync["sqlite"]["human_notes"] == 4
     assert sync["sqlite"]["human_games"] == 2
     assert sync["sqlite"]["human_events"] == 2
+    assert sync["sqlite"]["notes_sha256"] == sync["notes_sha256"]
     assert sync["sqlite"]["unreviewed_games"] == ["GameB002"]
 
     meta = json.loads(
@@ -374,8 +380,12 @@ def test_sync_builds_p0_and_sqlite_then_status_is_fresh(data_dir):
 
     with_eval = hf.feedback_sync(include_eval=True)
     assert with_eval["status"] == "ok"
+    assert with_eval["noop"] is False
     assert with_eval["eval_report"]["written"] is True
     assert with_eval["eval_report"]["dataset_sha256"] == with_eval["dataset_sha256"]
+    assert list(with_eval["written"]) == ["eval_report"]
+    assert with_eval["sqlite"]["ok"] is True and with_eval["sqlite"]["noop"] is True
+    assert with_eval["sqlite"]["reason"] == "up_to_date"
     assert os.path.isfile(data_dir / "human_retrieval" / "eval_report.json")
     eval_doc = json.loads(
         (data_dir / "human_retrieval" / "eval_report.json").read_text(encoding="utf-8")
@@ -421,14 +431,25 @@ def test_status_detects_notes_newer_than_review(data_dir):
 
     status = hf.feedback_status()
     assert status["freshness"]["p0_store"]["state"] == "fresh"
-    assert status["freshness"]["sqlite_archive"]["state"] == "fresh"
+    # Raw note change also changes the raw-notes content hash -> SQLite S-layer stale.
+    sqlite_info = status["freshness"]["sqlite_archive"]
+    assert sqlite_info["state"] == "stale"
+    assert sqlite_info["reason"] == "notes_changed_since_sync"
     assert status["freshness"]["reviews"]["stale_reviews"] == {
         "GameA001": "notes_newer_than_review",
         "GameB002": "review_missing",
     }
-    assert status["state"] == "needs_review"
-    assert status["freshness"]["stale_targets"] == []
-    assert status["next_actions"] == ["review"]
+    assert status["state"] == "stale"
+    assert status["freshness"]["stale_targets"] == ["sqlite"]
+    assert status["next_actions"] == ["sync", "review"]
+    # After SQLite sync the raw notes are archived; the review is still pending.
+    resynced = hf.feedback_sync()
+    assert resynced["status"] == "ok" and resynced["sqlite"]["noop"] is False
+    after_sync = hf.feedback_status()
+    assert after_sync["freshness"]["sqlite_archive"]["state"] == "fresh"
+    assert after_sync["freshness"]["stale_targets"] == []
+    assert after_sync["state"] == "needs_review"
+    assert after_sync["next_actions"] == ["review"]
 
 
 def _table_names(db_path) -> list[str]:
@@ -577,3 +598,128 @@ async def test_tool_dispatch_registry_and_audit(data_dir, monkeypatch):
     status_after = await lichess_human_feedback(action="STATUS")
     assert status_after["action"] == "status"
     assert status_after["freshness"]["p0_store"]["state"] == "fresh"
+
+
+def test_sync_second_call_is_noop_with_zero_writes(data_dir):
+    first = hf.feedback_sync(include_eval=True)
+    assert first["noop"] is False
+    db = data_dir / "analytics.db"
+    meta_files = [
+        data_dir / "human_retrieval" / name
+        for name in (
+            "events.jsonl",
+            "games.jsonl",
+            "gap_report.json",
+            "dataset_meta.json",
+            "eval_report.json",
+        )
+    ]
+    before_mtimes = {path.name: path.stat().st_mtime_ns for path in meta_files}
+    conn = sqlite3.connect(str(db))
+    try:
+        synced_ts_before = conn.execute(
+            "SELECT value FROM store_meta WHERE key='human_feedback_synced_ts'"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+
+    second = hf.feedback_sync(include_eval=True)
+    assert second["status"] == "ok"
+    assert second["noop"] is True
+    assert second["written"] == {}
+    assert second["sqlite"]["ok"] is True and second["sqlite"]["noop"] is True
+    assert second["sqlite"]["reason"] == "up_to_date"
+    assert second["eval_report"]["written"] is False
+    assert second["eval_report"]["reason"] == "up_to_date"
+    assert {path.name: path.stat().st_mtime_ns for path in meta_files} == before_mtimes
+    conn = sqlite3.connect(str(db))
+    try:
+        synced_ts_after = conn.execute(
+            "SELECT value FROM store_meta WHERE key='human_feedback_synced_ts'"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert synced_ts_after == synced_ts_before
+
+
+def test_raw_note_edit_without_timestamp_change_marks_sqlite_stale(data_dir):
+    assert hf.feedback_sync()["status"] == "ok"
+    notes_path = data_dir / "human_notes" / "GameA001.json"
+    doc = json.loads(notes_path.read_text(encoding="utf-8"))
+    # Text edit keeps the ``updated`` timestamp: review-drift check cannot see it,
+    # the content hash of raw notes must (P58 / GT-139).
+    doc["move_notes"][0]["text"] = "tichá editace bez změny timestampu"
+    notes_path.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+
+    stale = hf.feedback_status()
+    assert stale["freshness"]["p0_store"]["state"] == "fresh"
+    sqlite_info = stale["freshness"]["sqlite_archive"]
+    assert sqlite_info["state"] == "stale"
+    assert sqlite_info["reason"] == "notes_changed_since_sync"
+    assert sqlite_info["matches_live"] is True
+    assert sqlite_info["notes_matches_live"] is False
+    assert stale["freshness"]["reviews"]["stale_reviews"] == {"GameB002": "review_missing"}
+    assert stale["freshness"]["stale_targets"] == ["sqlite"]
+    assert stale["state"] == "stale"
+    assert stale["next_actions"] == ["sync", "review"]
+
+    dataset_meta = data_dir / "human_retrieval" / "dataset_meta.json"
+    dataset_mtime = dataset_meta.stat().st_mtime_ns
+    synced = hf.feedback_sync()
+    assert synced["status"] == "ok" and synced["noop"] is False
+    assert synced["written"] == {}  # P0 store was already fresh
+    assert synced["sqlite"]["noop"] is False
+    assert dataset_meta.stat().st_mtime_ns == dataset_mtime
+    conn = sqlite3.connect(str(data_dir / "analytics.db"))
+    try:
+        text = conn.execute(
+            "SELECT text FROM human_notes WHERE note_id='GameA001:move:3'"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert text == "tichá editace bez změny timestampu"
+    fresh = hf.feedback_status()
+    assert fresh["freshness"]["sqlite_archive"]["state"] == "fresh"
+    assert fresh["freshness"]["stale_targets"] == []
+
+
+def test_search_top_k_clamp_is_reported(data_dir):
+    high = hf.feedback_search("test", top_k=500)
+    assert high["clamped"] == {"top_k": {"requested": 500, "applied": 50}}
+    low = hf.feedback_search("test", top_k=0)
+    assert low["clamped"] == {"top_k": {"requested": 0, "applied": 1}}
+    assert len(low["results"]) <= 1
+    plain = hf.feedback_search("test", top_k=3)
+    assert "clamped" not in plain
+
+
+def test_sync_sqlite_works_without_repo_root_on_sys_path(tmp_path):
+    data = tmp_path / "data"
+    _make_fixture(data)
+    workdir = tmp_path / "elsewhere"
+    workdir.mkdir()
+    script = workdir / "run_sync.py"
+    script.write_text(
+        "import json\n"
+        "from lichess_analyzer_mcp.services import human_feedback as hf\n"
+        "r = hf.feedback_sync()\n"
+        "print(json.dumps({'status': r['status'], 'sqlite': r['sqlite']}))\n",
+        encoding="utf-8",
+    )
+    env = dict(os.environ)
+    env["LICHESS_DATA_DIR"] = str(data)
+    env.pop("LICHESS_ANALYTICS_DB", None)
+    env["PYTHONIOENCODING"] = "utf-8"
+    completed = subprocess.run(
+        [sys.executable, "-X", "utf8", str(script)],
+        cwd=str(workdir),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert completed.returncode == 0, completed.stderr
+    result = json.loads(completed.stdout.strip().splitlines()[-1])
+    assert result["status"] == "ok"
+    assert result["sqlite"]["ok"] is True
+    assert result["sqlite"]["human_events"] == 2

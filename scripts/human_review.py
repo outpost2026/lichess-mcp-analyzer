@@ -51,8 +51,8 @@ def _sync_archive_best_effort(review_path: str) -> None:
         from scripts.analytics_db import sync_human_feedback  # noqa: PLC0415
 
         sync_human_feedback(os.path.join(data_dir, "analytics.db"), data_dir)
-    except Exception:  # noqa: BLE001 - DB archive is derived, never fatal for the review
-        pass
+    except Exception as exc:  # noqa: BLE001 - DB archive is derived, never fatal for the review
+        print(f"warning: sqlite archive sync failed: {type(exc).__name__}: {exc}", file=sys.stderr)
 
 
 def _load_env() -> None:
